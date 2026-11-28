@@ -32,7 +32,7 @@ from .settings import effective_layout
 def binding_fingerprint(plugin, handler, ancestry, params):
     function = handler.handler
     if type(function) is functools.partial:
-        # AstrBot 4.28.1 binds exactly the live Star instance after plugin loading.
+        # AstrBot 4.29.4 binds exactly the live Star instance after plugin loading.
         if len(function.args) != 1 or function.args[0] is not getattr(plugin, "star_cls", None) or function.keywords:
             return None
         function = function.func

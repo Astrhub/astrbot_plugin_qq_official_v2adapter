@@ -8,7 +8,7 @@
 
 | 依赖 | 版本要求 | 说明 |
 | --- | --- | --- |
-| AstrBot | `>= 4.24.2` | 平台注册与 Plugin Pages |
+| AstrBot | `>= 4.29.4` | 官方便携按钮层与 Plugin Pages |
 
 **平台支持**：QQ 官方 WebSocket、QQ 官方 Webhook。
 

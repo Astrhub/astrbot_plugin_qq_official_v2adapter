@@ -20,7 +20,7 @@ def signing_key(secret):
 
 
 async def bounded_body(request, limit=1024 * 1024):
-    """AstrBot 4.28.1 DashboardRequest wraps a Starlette Request with streaming support."""
+    """AstrBot 4.29.4 DashboardRequest wraps a Starlette Request with streaming support."""
     try:
         length = request.headers.get("content-length")
         if length is not None and (int(length) < 0 or int(length) > limit):

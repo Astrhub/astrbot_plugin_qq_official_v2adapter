@@ -13,7 +13,7 @@ This file defines the shared contribution and review contract. Base requirements
 
 ## Build, Test, and Development Commands
 
-Use Python 3.12+ and AstrBot 4.28.1+. Load the plugin from AstrBot's `data/plugins/` through WebUI. No separate build step is required.
+Use Python 3.12+ and AstrBot 4.29.4+. Load the plugin from AstrBot's `data/plugins/` through WebUI. No separate build step is required.
 
 Follow `.github/workflows/tests.yml` for the pinned AstrBot revision and dependency setup. Tests require Linux, bubblewrap, and Node 24. With the workflow's host checkout at `.host-source`, run from the repository root:
 
