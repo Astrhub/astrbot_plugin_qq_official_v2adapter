@@ -2,6 +2,8 @@
 
 本文说明如何从 AstrBot 插件发送 QQ 原生 Json 卡片和受控按钮。按钮回调默认关闭，先在 Pages 本地设置中启用 `keyboard_enabled`。
 
+宿主消息链里的便携 `ActionRow`/`Button` 不受 `keyboard_enabled` 影响：群和 C2C 的 Markdown 消息会把它们转换成 QQ 内联键盘，回调数据由宿主注册表编码成不透明令牌。
+
 ## 发送一张卡片
 
 ```python

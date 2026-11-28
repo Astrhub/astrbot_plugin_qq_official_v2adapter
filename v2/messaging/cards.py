@@ -3,7 +3,8 @@ import copy
 import json
 from urllib.parse import urlsplit
 
-from astrbot.core.message.components import Json
+from astrbot.core.message.components import ActionRow, Button, Json
+from astrbot.core.platform.button_interaction import encode_button_callback
 
 from ..errors import unsupported
 from ..media.types import MediaInput, native_media_input
@@ -138,6 +139,47 @@ def keyboard_body(route, keyboard, callbacks=None):
     except (TypeError, ValueError, RecursionError):
         invalid("Keyboard must contain only JSON-compatible fields.")
     return body, tokens
+
+
+PORTABLE_KEYBOARD_ROWS = 5
+PORTABLE_KEYBOARD_BUTTONS = 5
+PORTABLE_KEYBOARD_LABEL = 10
+PORTABLE_KEYBOARD_ACTION_BYTES = 1024
+PORTABLE_BUTTON_STYLES = {Button.Style.DEFAULT: 0, Button.Style.PRIMARY: 3,
+                          Button.Style.SUCCESS: 1, Button.Style.DANGER: 0}
+
+
+def portable_keyboard(rows):
+    """Convert portable action rows into one QQ inline keyboard payload."""
+    if not 1 <= len(rows) <= PORTABLE_KEYBOARD_ROWS:
+        invalid("Portable action rows span 1..5 keyboard rows.")
+    content, seen = [], set()
+    for row in rows:
+        if not isinstance(row, ActionRow) or not 1 <= len(row.buttons) <= PORTABLE_KEYBOARD_BUTTONS:
+            invalid("Portable action rows carry 1..5 buttons each.")
+        buttons = []
+        for button in row.buttons:
+            if not isinstance(button, Button) or button.id in seen:
+                invalid("Portable button IDs must be unique within one keyboard.")
+            seen.add(button.id)
+            style = PORTABLE_BUTTON_STYLES.get(button.style)
+            if style is None:
+                invalid("Portable button style is unsupported.")
+            if isinstance(button.action, Button.CallbackAction):
+                kind = 1
+                data = encode_button_callback(button.id, button.action.data, expires_at=row.action_expires_at)
+            elif isinstance(button.action, Button.UrlAction):
+                kind, data = 0, button.action.url
+            else:
+                invalid("Portable button actions are callbacks or URLs.")
+            if len(data.encode("utf-8")) > PORTABLE_KEYBOARD_ACTION_BYTES:
+                invalid("Portable button action data exceeds 1024 bytes.")
+            label = button.label[:PORTABLE_KEYBOARD_LABEL]
+            buttons.append({"id": button.id,
+                            "render_data": {"label": label, "visited_label": label, "style": style},
+                            "action": {"type": kind, "permission": {"type": 2}, "data": data}})
+        content.append({"buttons": buttons})
+    return {"content": {"rows": content}}
 
 
 def card_body(route, payload, store, callbacks=None):

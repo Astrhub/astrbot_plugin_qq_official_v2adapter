@@ -194,7 +194,7 @@ async def test_reply_indices_at_and_markdown_matrix(sending):
 
 
 def test_cq_single_decode_and_auto_escape():
-    atoms, md = parse_message("a&#91;b&#93;&amp;[CQ:at,qq=id&#44;two]", onebot=True)
+    atoms, md, _ = parse_message("a&#91;b&#93;&amp;[CQ:at,qq=id&#44;two]", onebot=True)
     assert atoms == [("text", "a[b]&"), ("at", "id,two")] and not md
     assert parse_message("[CQ:at,qq=x]&amp;", onebot=True, auto_escape=True)[0] == [("text", "[CQ:at,qq=x]&amp;")]
     assert parse_message({"type": "text", "data": {"text": "&#91;"}}, onebot=True)[0] == [("text", "&#91;")]

@@ -99,7 +99,7 @@ async def test_local_soft_limit_defaults_to_documented_file_fallback(media, tmp_
     try:
         assert prepared.kind == "file" and prepared.input.kind == "image"
         assert prepared.blob.size == 20_000_001
-        atoms, _ = parse_message([{"type": "image", "data": {"file": str(path)}}])
+        atoms, _, _ = parse_message([{"type": "image", "data": {"file": str(path)}}])
         assert atoms[0][1].allow_file_fallback is True
     finally:
         prepared.close()

@@ -151,7 +151,9 @@ class StreamingCore:
                         chain = MessageChain([Plain("\n")])
                     if not chain.chain:
                         continue
-                    atoms, markdown = parse_message(chain, default=format_md if format_md is not None else stream_default)
+                    atoms, markdown, rows = parse_message(chain, default=format_md if format_md is not None else stream_default)
+                    if rows:
+                        raise unsupported("Streams cannot carry portable action rows.")
                     if any(kind not in {"text", "markdown"} for kind, _ in atoms):
                         raise unsupported("Streams cannot silently drop media, mentions or references.")
                     raw = "".join(value for _, value in atoms)

@@ -17,7 +17,7 @@
 - WebSocket 接收：主动连接 QQ 官方网关，支持自动分片、手动分片、心跳和断线恢复。
 - Webhook 接收：验签后把原始事件写入持久收件箱，再交给 AstrBot 处理。
 - 消息场景：群聊、C2C、频道文字子频道和频道私信。
-- 消息格式：文本、Markdown、At、Reply、QQ 原生 Json 卡片、键盘和模板卡片。
+- 消息格式：文本、Markdown、At、Reply、QQ 原生 Json 卡片、键盘、模板卡片，以及宿主便携按钮（`ActionRow` 转 QQ 内联键盘）。
 - 媒体发送：群/C2C 支持图片、语音、视频和文件；频道支持图片 URL 或本地 multipart；DM 支持图片 URL。
 - 流式与输入状态：C2C 使用 QQ 原生流；其他场景可配置有界聚合或明确拒绝，C2C typing 受 `typing_enabled` 控制。
 - 管理能力：群成员、禁言、踢出、黑名单、入群申请、频道管理、撤回、菜单和面板。

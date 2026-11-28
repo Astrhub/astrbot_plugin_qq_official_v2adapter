@@ -18,6 +18,7 @@ class MyStar(Star):
 互动 11/12 先独立 ACK，再运行业务回调；业务最多 8 并发。满载时仍 ACK 并记录 `not_executed`，不自动重放。QQ 管理员身份不等于 AstrBot 管理员身份。
 
 卡片发送只接受一条完整 Json 组件；按钮、媒体和流式片段不能随意混合。发送 unknown 时先查询原操作，不要重新激活票据。
+宿主消息链里的便携 `ActionRow`/`Button` 在群和 C2C 的 Markdown 消息中转换为 QQ 内联键盘，回调数据由宿主 `button_interaction` 注册表编码成不透明令牌；裸 `Button`、超限行钮、频道/DM、非 Markdown 和与 Json 卡片同发都直接拒绝。
 
 完整用户用法见 [按钮说明](../BUTTONS.md)。
 
