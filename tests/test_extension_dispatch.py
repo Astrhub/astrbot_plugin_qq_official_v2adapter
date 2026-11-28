@@ -349,6 +349,10 @@ async def test_retained_rows_without_button_identity_keep_the_original_scope_che
         metadata.pop("button_data_digest")
         s.owner.messages.db.execute("UPDATE extension_events SET metadata=? WHERE event_key=?", (json.dumps(metadata), key))
     # A row written before buttons were fingerprinted keeps the original scope comparison.
+    changed = interaction(s.config, actor="user-two", token="qv2cb.first", button_id="confirm")
+    with pytest.raises(Exception) as error:
+        s.service.accept(changed, NOW)
+    assert error.value.code == "extension_event_conflict"
     assert s.service.accept(payload, NOW)
     await settle(s)
     assert len(s.calls) == 1 and s.instance._event_queue.empty()

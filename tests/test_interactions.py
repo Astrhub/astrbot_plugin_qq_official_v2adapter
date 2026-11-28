@@ -46,6 +46,15 @@ def test_executable_callback_rejects_a_conflicting_data_type(config, kind):
     assert exc.value.code == "invalid_extension_event"
 
 
+@pytest.mark.parametrize("value", [float("nan"), float("infinity"), 7, ["qv2cb.first"], None])
+def test_callback_data_reaches_the_retained_digest_only_as_a_string(config, value):
+    payload = interaction(config, token="qv2cb.first")
+    payload["d"]["data"]["resolved"]["button_data"] = value
+    with pytest.raises(V2Error) as exc:
+        ExtensionEvent.parse(InstanceKey.from_config(config), payload, NOW)
+    assert exc.value.code == "invalid_extension_event"
+
+
 def test_interaction_ids_and_typed_source_are_not_chat_ids(config):
     identity = InstanceKey.from_config(config)
     event = ExtensionEvent.parse(identity, interaction(config), NOW)

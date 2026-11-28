@@ -69,6 +69,9 @@ class ExtensionEvent:
         if not isinstance(nested, dict) or not isinstance(nested.get("resolved", {}), dict):
             raise V2Error("invalid_extension_event", "Interaction data is malformed.")
         resolved = nested.get("resolved", {})
+        # The retained identity digests callback data as JSON, so only a string may reach it.
+        if "button_data" in resolved and not isinstance(resolved["button_data"], str):
+            raise V2Error("invalid_extension_event", "Interaction callback data must be a string.")
         # Authorization notices carry subtypes such as outer 20 / inner 2001.
         if data["type"] in {11, 12} and nested.get("type", data["type"]) != data["type"]:
             raise V2Error("invalid_extension_event", "Interaction type fields disagree.")
