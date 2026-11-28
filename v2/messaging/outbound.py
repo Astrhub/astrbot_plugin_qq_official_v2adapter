@@ -11,7 +11,9 @@ from urllib.parse import quote, unquote_plus
 from uuid import uuid4
 
 from astrbot.core.message.components import (
+    ActionRow,
     At,
+    Button,
     File,
     Image,
     Json,
@@ -94,7 +96,7 @@ def parse_message(message, *, onebot=False, auto_escape=False, markdown=None, de
         segments = [segments]
     if not isinstance(segments, list) or not 1 <= len(segments) <= 64:
         invalid()
-    atoms, markdown_segments = [], 0
+    atoms, markdown_segments, rows = [], 0, []
     for segment in segments:
         if type(segment) is Json:
             kind, value = "card", segment.data
@@ -108,6 +110,11 @@ def parse_message(message, *, onebot=False, auto_escape=False, markdown=None, de
             kind, value = "media", segment.validate()
         elif isinstance(segment, (Image, Record, Video, File)):
             kind, value = "media", native_media_input(segment)
+        elif isinstance(segment, ActionRow):
+            rows.append(segment)
+            continue
+        elif isinstance(segment, Button):
+            invalid("A portable Button must be placed inside an ActionRow.")
         elif isinstance(segment, dict) and segment.keys() <= {"type", "data"}:
             kind = segment.get("type")
             data = segment.get("data")
@@ -143,9 +150,9 @@ def parse_message(message, *, onebot=False, auto_escape=False, markdown=None, de
     if use_md is None:
         # An unspecified format follows the instance default; media and cards keep their native type.
         use_md = default and not any(kind in {"media", "card"} for kind, _ in atoms)
-    if any(kind == "card" for kind, _ in atoms) and (len(atoms) != 1 or onebot or markdown is not None or use_md):
+    if any(kind == "card" for kind, _ in atoms) and (rows or len(atoms) != 1 or onebot or markdown is not None or use_md):
         raise unsupported("A QQ card must be the sole native Json component with no stream/OneBot/text overrides.")
-    return atoms, use_md
+    return atoms, use_md, rows
 
 
 class MarkupCheck(HTMLParser):
@@ -271,8 +278,8 @@ class SendingCore:
         self.check(route, source)
         if len(self.tasks) >= 32:
             raise V2Error("send_capacity", "Too many pending sends.", status=429)
-        atoms, use_md = parse_message(message, onebot=onebot, auto_escape=auto_escape, markdown=markdown,
-                                      default=self.markdown_default and not onebot)
+        atoms, use_md, rows = parse_message(message, onebot=onebot, auto_escape=auto_escape, markdown=markdown,
+                                            default=self.markdown_default and not onebot)
         op_id = uuid4().hex if operation_id is None else text_id(operation_id)
         cards = [value for kind, value in atoms if kind == "card"]
         callback_actions, callback_tokens = [], []
@@ -291,6 +298,20 @@ class SendingCore:
                 if not isinstance(keyboard, OwnedKeyboard) or not use_md or route.scene not in {"group", "c2c"}:
                     raise unsupported("Only owned group/C2C Markdown keyboards are supported.")
                 keyboard.validate(route)
+            portable = None
+            if rows:
+                if keyboard is not None:
+                    invalid("A message can carry only one keyboard.")
+                # Portable rows keep the owned-keyboard boundary: group/C2C Markdown only.
+                if not use_md or route.scene not in {"group", "c2c"}:
+                    raise unsupported("Portable action rows require Markdown sending in groups and C2C.")
+                from .cards import portable_keyboard
+                portable = portable_keyboard(rows)
+                if not any(kind in {"text", "at", "markdown"} for kind, _ in atoms):
+                    # Official parity: the first row's fallback text, else the labels; labels are not Markdown.
+                    fallback = next((row.fallback_text for row in rows if row.fallback_text), "") or " / ".join(
+                        button.label for row in rows for button in row.buttons)
+                    atoms = [*atoms, ("text", html.escape(fallback, quote=False))]
             media = [value for kind, value in atoms if kind == "media"]
             if media:
                 if self.media is None:
@@ -308,6 +329,8 @@ class SendingCore:
                     body = {"message_reference": {"message_id": self.store.reference(route, ordinary[0][1])}} if ordinary else {}
             else:
                 body = build_body(route, atoms, use_md, self.store)
+                if portable is not None:
+                    body["keyboard"] = portable
             if keyboard is not None:
                 body["keyboard"] = keyboard.validate(route)
         task = asyncio.current_task()

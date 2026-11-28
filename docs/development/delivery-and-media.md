@@ -2,7 +2,7 @@
 
 ## 统一发送核心
 
-`SendingCore` 负责 Plain/Markdown/At/Reply/CQ/Json/媒体的组合校验、路由、来源、序号和写账本。一条消息链无法完整映射到 QQ 时直接失败，不静默丢媒体、不伪造引用、不自动拆多条。
+`SendingCore` 负责 Plain/Markdown/At/Reply/CQ/Json/媒体/便携按钮（`ActionRow`）的组合校验、路由、来源、序号和写账本。一条消息链无法完整映射到 QQ 时直接失败，不静默丢媒体、不伪造引用、不自动拆多条。
 
 发送结果包含 `operation_id` 和 `delivery` 摘要。`MessageStore` 持久化来源、去重键、消息序号、请求阶段和结果。相同 operation ID 的目标、来源或内容改变会报冲突。
 

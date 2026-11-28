@@ -612,8 +612,8 @@ async def test_slow_callback_business_does_not_occupy_ack_intake(dispatch, monke
     started = 0
     original_acknowledge = s.service.acknowledge
 
-    async def track_ack(key, event):
-        result = await original_acknowledge(key, event)
+    async def track_ack(key, event, code=0):
+        result = await original_acknowledge(key, event, code)
         if event.interaction_id == "fresh-menu" and result:
             fresh_acked.set()
         return result

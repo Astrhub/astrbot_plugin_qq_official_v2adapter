@@ -59,7 +59,8 @@ def test_outline_and_trace_are_read_only_views_using_event_local_self(config, mo
     EventBus._print_event(None, event, "selected profile")
     logs = [r.getMessage() for r in caplog.records if getattr(r, "category", None) == "user_chat"]
     assert logs[-1].endswith(expected) and logs[-1].count(f"[At:{own}]") == 1
-    assert len(calls) == 5 and all(v is not event and v.message_obj is not message for v in calls)
+    # 4.29.4 records event_received in __init__ (astr_message_event.py:136-143), one extra call.
+    assert len(calls) == 6 and all(v is not event and v.message_obj is not message for v in calls)
     assert event.message_obj is message and event.get_messages() is chain
     assert event.message_str == text and vars(message) == before
     assert event.raw_data == raw and event.bot._source is chat.source and event.route is chat.route
@@ -90,7 +91,8 @@ def test_outline_uses_public_host_api_without_requiring_outline_chain(config, mo
     monkeypatch.setattr(AstrMessageEvent, "get_message_outline", public_outline)
     event = make_event(chat)
     assert event.trace.message_outline == event.get_message_outline() == "body"
-    assert len(calls) == 2 and len(event.get_messages()) == 2
+    # __init__ also records event_received through the same public call in 4.29.4.
+    assert len(calls) == 3 and len(event.get_messages()) == 2
 
 
 @pytest.mark.parametrize("name", ["AT_MESSAGE_CREATE", "MESSAGE_CREATE", "DIRECT_MESSAGE_CREATE", "C2C_MESSAGE_CREATE"])
@@ -158,6 +160,8 @@ async def test_real_empty_mention_waiter_consumes_v2_chain(config, host_config, 
     from types import SimpleNamespace
 
     from astrbot.builtin_stars.astrbot.main import Main
+    from astrbot.core.pipeline.context import PipelineContext
+    from astrbot.core.pipeline.process_stage.stage import ProcessStage
     from astrbot.core.utils.session_waiter import FILTERS, USER_SESSIONS, SessionWaiter
     host_config["platform_settings"].update(empty_mention_waiting=enabled, empty_mention_waiting_need_reply=False)
     queue, registered = asyncio.Queue(), asyncio.Event()
@@ -180,7 +184,13 @@ async def test_real_empty_mention_waiter_consumes_v2_chain(config, host_config, 
             await asyncio.wait_for(registered.wait(), 2)
             waiter = USER_SESSIONS[event.unified_msg_origin]
             followup = make_event(make_chat(config, own=None, bot_id=GROUP_BOT, text="next message"))
-            await builtin.handle_session_control_agent(followup)
+            # 4.29.2 moved waiter consumption into the core pipeline dispatch.
+            await wake(followup, host_config, monkeypatch)
+            dispatch = ProcessStage()
+            manager = SimpleNamespace(context=SimpleNamespace(
+                conversation_manager=None, get_config=lambda **kwargs: host_config))
+            await dispatch.initialize(PipelineContext(host_config, manager, "selected-profile"))
+            assert [step async for step in dispatch.process(followup)] == []
             resumed = await asyncio.wait_for(queue.get(), 2)
             assert resumed is not followup and resumed.message_str == "next message"
             assert isinstance(resumed.get_messages()[0], At) and resumed.get_messages()[0].qq == GROUP_BOT

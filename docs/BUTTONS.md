@@ -2,6 +2,10 @@
 
 本文说明如何从 AstrBot 插件发送 QQ 原生 Json 卡片和受控按钮。按钮回调默认关闭，先在 Pages 本地设置中启用 `keyboard_enabled`。
 
+宿主消息链里的便携 `ActionRow`/`Button` 不受 `keyboard_enabled` 影响：群和 C2C 的 Markdown 消息会把它们转换成 QQ 内联键盘，回调数据由宿主注册表编码成不透明令牌。
+用户点击后 QQ 回调先 ACK 再进入宿主管线：`astrbot:` 令牌解出 action_id 与 data，交给 `register_button_action` 注册的处理器；外部模板按钮的裸数据按官方模型取 button_id 或 button_data 作为 action_id。
+本插件的帮助菜单与确认卡就用这套构造：票据按钮是便携 `CallbackAction`（data 为 `qv2.` 票据），预填按钮保留原生 type 2 与 actor 绑定，两类按钮排在同一行。点击回到宿主管线后由插件注册的 `button_action` 处理器接管，票据在处理器内完成 actor、单次消费与合约复验；便携行 permission 是 type 2，失效票据只回一句提示。
+
 ## 发送一张卡片
 
 ```python

@@ -465,7 +465,7 @@ async def test_owned_keyboard_is_preserved_and_rechecked_before_active_attempt(s
     service = SimpleNamespace(adapter=SimpleNamespace(identity=s.core.identity), settings=lambda: settings)
     body = {"content": {"rows": [{"buttons": [{"id": "prefill", "render_data": {"label": "help", "style": 0},
         "action": {"type": 2, "data": "/help", "enter": False, "permission": {"type": 0, "specify_user_ids": ["user-one"]}}}]}]}}
-    keyboard = OwnedKeyboard(service, chat.route, 1, s.core.identity.generation, body, [])
+    keyboard = OwnedKeyboard(service, chat.route, "user-one", 1, s.core.identity.generation, body, [])
     original = s.store.block_source
     def block(*args, **kwargs):
         original(*args, **kwargs)

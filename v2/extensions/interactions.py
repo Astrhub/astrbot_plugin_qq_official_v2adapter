@@ -1,18 +1,34 @@
 """Durable extension intake and an ACK lane independent of ordinary sends and downloads."""
 import asyncio
 import json
+from dataclasses import dataclass
 from urllib.parse import quote
+
+from astrbot.core.platform.button_interaction import BUTTON_CALLBACK_PREFIX, decode_button_callback
 
 from ..errors import V2Error
 from ..messaging.store import robot_key
 from ..models import text_id
 from ..protocol import RequestSpec
-from .callbacks import CallbackTickets
+from .callbacks import CallbackTickets, PortableButtonEvent
 from .events import ExtensionEvent
 from .keyboard import TicketStore, make_keyboard
 from .management import empty
 from .projection import CommandProjection
 from .state import digest
+
+OWNED_CLICK_REJECTED = "按钮已失效，请重新打开帮助菜单。"
+
+
+@dataclass(frozen=True)
+class PortableClick:
+    """Decoded portable button click and the official ACK result it requires."""
+
+    ack_code: int
+    action_id: str | None = None
+    data: object = None
+    callback_data: str | None = None
+    error: str | None = None
 
 
 class ExtensionDispatcher:
@@ -90,9 +106,9 @@ class ExtensionDispatcher:
         task.add_done_callback(finished)
         return True
 
-    async def acknowledge(self, key, event):
+    async def acknowledge(self, key, event, code=0):
         op_id = "ack-" + digest(event.interaction_id)
-        spec = RequestSpec(self.adapter.identity.robot.environment, "PUT", "/interactions/" + quote(event.interaction_id, safe=""), json_body={"code": 0})
+        spec = RequestSpec(self.adapter.identity.robot.environment, "PUT", "/interactions/" + quote(event.interaction_id, safe=""), json_body={"code": code})
         deadline = min(event.sent_at, event.received_at) + 3
         remaining = deadline - self.store.now()
         if remaining <= 0:
@@ -188,12 +204,114 @@ class ExtensionDispatcher:
             self.update(key, ack=retained if retained in ("unknown", "not_sent", "rejected") else "unknown")
             raise
 
+    def portable_click(self, event):
+        """Classify one type-11 click; ticket lanes return None and keep their own ACK code."""
+        token = event.payload["d"].get("data", {}).get("resolved", {}).get("button_data")
+        token = token if isinstance(token, str) else ""
+        if token.startswith(("qv2.", "qv2cb.")):
+            return None
+        if token.startswith(BUTTON_CALLBACK_PREFIX):
+            try:
+                action_id, data = decode_button_callback(token, allow_expired=True)
+            except ValueError:
+                return PortableClick(1, error="portable_callback_invalid")
+            return PortableClick(0, action_id, data, token)
+        action_id = event.button_id or token
+        if not action_id:
+            return PortableClick(1, error="portable_button_missing")
+        return PortableClick(0, action_id, token or None)
+
+    def admit_portable(self, key, event, click):
+        """Admit one decoded click to the host pipeline after its ACK lane succeeded."""
+        slots = self.adapter.owner.delivery_slots
+        if not slots.available(self.adapter._event_queue):
+            raise V2Error("delivery_backpressure", "The host queue is full; this click did not execute.", status=503)
+        projected = PortableButtonEvent(self.adapter, event, click)
+        self.store.register_event_source(projected.bot._source)
+        self.update(key, business="queued")
+        slots.admit(projected)
+        release = projected.delivery_finished
+        def completed():
+            release()
+            if projected.ledger_owned:
+                return
+            self.update(key, business="finished_unconfirmed" if projected.button_admitted else "rejected",
+                        error=None if projected.button_admitted else {"code": "button_not_admitted"})
+        projected.delivery_finished = completed
+        try:
+            self.adapter.commit_event(projected)
+        except BaseException:
+            release()
+            self.update(key, business="not_executed")
+            raise
+
+    async def handle_owned_click(self, event):
+        """Run an owned menu click inside the host pipeline; the ticket layer keeps every check."""
+        interaction = event.click_source
+        component = event.get_button_interaction()
+        token = component.data if component is not None and isinstance(component.data, str) else ""
+        if not token.startswith("qv2."):
+            return
+        key = "interaction:" + interaction.interaction_id
+        try:
+            ticket = self.tickets.redeem(token, interaction, consume=False)
+            slots = self.adapter.owner.delivery_slots
+            if ticket["intent"] != "confirm" and not slots.available(self.adapter._event_queue):
+                raise V2Error("delivery_backpressure", "The host queue is full; this click did not execute and its ticket remains available.", status=503)
+            ticket = self.tickets.redeem(token, interaction)
+            projected = CommandProjection(self.adapter, interaction, ticket, self.tickets)
+            self.store.register_event_source(projected.bot._source)
+            event.ledger_owned = True
+            if ticket["intent"] == "confirm":
+                await self.confirm(projected, ticket)
+                self.update(key, business="confirmation_sent")
+                return
+            # The durable marker precedes queue admission; restart never re-executes a possibly admitted command.
+            self.update(key, business="queued")
+            slots.admit(projected)
+            release = projected.delivery_finished
+            def completed():
+                release()
+                self.update(key, business="finished_unconfirmed" if projected.command_admitted else "rejected",
+                            error={"code": projected.projection_error or "command_not_admitted"} if not projected.command_admitted else None)
+            projected.delivery_finished = completed
+            try:
+                self.adapter.commit_event(projected)
+            except BaseException:
+                release()
+                self.update(key, business="not_executed")
+                raise
+        except asyncio.CancelledError:
+            self.update(key, business="unknown", error={"code": "extension_cancelled"})
+            raise
+        except V2Error as exc:
+            self.last_error = exc.code
+            event.ledger_owned = True
+            self.update(key, business="unknown" if exc.phase == "result_unknown" else "rejected", error=exc.as_dict())
+            await self.reject_owned_click(event)
+        except Exception:
+            self.last_error = "owned_click_failed"
+            event.ledger_owned = True
+            self.update(key, business="unknown", error={"code": self.last_error})
+            await self.reject_owned_click(event)
+
+    async def reject_owned_click(self, event):
+        """Answer one failed owned click with a bounded hint; ticket details never reach the chat."""
+        from astrbot.core.message.components import Plain
+        from astrbot.core.message.message_event_result import MessageChain
+
+        try:
+            await event.send(MessageChain([Plain(OWNED_CLICK_REJECTED)]).use_markdown(False))
+        except V2Error as exc:
+            self.last_error = exc.code
 
     async def process(self, key, event):
         task = asyncio.current_task()
         try:
+            click = self.portable_click(event) if event.interaction_type == 11 else None
             try:
-                if event.interaction_type in {11, 12} and not await self.acknowledge(key, event):
+                if event.interaction_type in {11, 12} and not await self.acknowledge(
+                        key, event, code=click.ack_code if click is not None else 0):
                     return
             finally:
                 self.intake.discard(task)
@@ -204,10 +322,16 @@ class ExtensionDispatcher:
             if event.interaction_type != 11:
                 self.update(key, business="typed_notice")
                 return
+            if click is not None and click.error is not None:
+                self.update(key, business="rejected", error={"code": click.error})
+                return
             if len(self.business) >= 8:
                 self.update(key, business="not_executed", error={"code": "callback_business_capacity"})
                 return
             self.business.add(task)
+            if click is not None:
+                self.admit_portable(key, event, click)
+                return
             token = event.payload["d"].get("data", {}).get("resolved", {}).get("button_data")
             if isinstance(token, str) and token.startswith("qv2cb."):
                 self.update(key, business="admitted")

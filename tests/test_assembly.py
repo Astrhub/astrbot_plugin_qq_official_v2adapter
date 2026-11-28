@@ -7,6 +7,7 @@ import sys
 import time
 from functools import partial
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 import jwt
@@ -221,12 +222,12 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             # Real page discovery, injected SDK, assets and traversal rejection.
             page = await client.get("/api/v1/plugins/page", params={"plugin_id": PLUGIN_NAME, "page_name": "control"}, headers=headers)
             assert page.status_code == 200 and page.json()["status"] == "ok", page.text
-            asset_params = {"plugin_id": PLUGIN_NAME, "page_name": "control", "asset_path": "index.html"}
-            content = await client.get("/api/v1/plugins/page/assets", params=asset_params, headers=headers)
+            # 4.29.4 serves view assets only through the signed path-token URL.
+            view_path = urlsplit(page.json()["data"]["content_path"]).path
+            content = await client.get(view_path, headers=headers)
             assert content.status_code == 200 and "bridge-sdk.js" in content.text
             assert "window.AstrBotPluginView" in content.text and "window.AstrBotPluginPage" in content.text
-            asset_params["asset_path"] = "../../main.py"
-            response = await client.get("/api/v1/plugins/page/assets", params=asset_params, headers=headers)
+            response = await client.get(view_path + "%2E%2E/%2E%2E/main.py", headers=headers)
             assert response.status_code != 200 or "QQOfficialV2" not in response.text
             # API switch persists in the host plugin config and can be recovered there.
             response = await client.post(prefix + "/flags", json={"csrf": boot["csrf"], "revision": boot["flags_revision"],

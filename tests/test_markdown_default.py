@@ -121,15 +121,15 @@ async def test_default_on_does_not_convert_cards_or_explicit_mixes(md):
 
 async def test_parse_message_resolves_default_only_for_unspecified_chains():
     from astrbot.core.message.components import Plain
-    atoms, use_md = parse_message(MessageChain([Plain("x")]), default=True)
+    atoms, use_md, _ = parse_message(MessageChain([Plain("x")]), default=True)
     assert use_md is True
-    atoms, use_md = parse_message(MessageChain([Plain("x")]), default=False)
+    atoms, use_md, _ = parse_message(MessageChain([Plain("x")]), default=False)
     assert use_md is False
-    atoms, use_md = parse_message(MessageChain([Plain("x")]).use_markdown(False), default=True)
+    atoms, use_md, _ = parse_message(MessageChain([Plain("x")]).use_markdown(False), default=True)
     assert use_md is False
-    atoms, use_md = parse_message("plain string", default=True)
+    atoms, use_md, _ = parse_message("plain string", default=True)
     assert use_md is False
-    atoms, use_md = parse_message(MessageChain([Image.fromURL("https://fixture.invalid/i.png")]), default=True)
+    atoms, use_md, _ = parse_message(MessageChain([Image.fromURL("https://fixture.invalid/i.png")]), default=True)
     assert use_md is False
 
 

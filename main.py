@@ -18,6 +18,7 @@ from .v2 import PLATFORM_TYPE, PLATFORM_TYPES, PLUGIN_NAME, WEBHOOK_TYPE
 from .v2.adapter import DEFAULT_PLATFORM_CONFIG, V2Adapter
 from .v2.connections import Connections
 from .v2.errors import V2Error
+from .v2.extensions.keyboard import handle_owned_button
 from .v2.extensions.state import ExtensionStore
 from .v2.group_tools import GroupTools
 from .v2.help import send_help
@@ -151,6 +152,11 @@ class QQOfficialV2(Star):
     async def addressed(self, event: AstrMessageEvent):
         """由真实@事件唤醒，不生成缺失的Bot ID或At结构。"""
         pass
+
+    @filter.button_action()
+    async def owned_button(self, event: AstrMessageEvent):
+        """自有便携按钮的点击经票据层校验后进入宿主管线。"""
+        await handle_owned_button(event)
 
     async def _tool_json(self, event, name, **args):
         if self.group_tools is None:
