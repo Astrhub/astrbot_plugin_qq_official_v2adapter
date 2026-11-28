@@ -86,6 +86,18 @@ async def test_portable_rows_without_text_use_fallback_then_labels(button_receiv
 
 
 @pytest.mark.asyncio
+async def test_empty_text_atoms_still_take_the_row_fallback(button_receiver):
+    _, instance, seen, _ = button_receiver
+    route = instance.client.route_for("c2c", "user-one")
+    await instance.client.send(route, MessageChain([Plain(""), ActionRow(buttons=[callback("fallback")])]).use_markdown(True))
+    assert [body["markdown"]["content"] for _, _, body in seen] == ["fallback"]
+    # Whitespace is content for the official adapter too, so no fallback is synthesized for it.
+    with pytest.raises(RuntimeError) as blank:
+        await instance.client.send(route, MessageChain([Plain(" "), ActionRow(buttons=[callback("spaced")])]).use_markdown(True))
+    assert blank.value.code == "invalid_message" and len(seen) == 1
+
+
+@pytest.mark.asyncio
 async def test_row_action_timeout_reaches_the_host_callback_registry(button_receiver):
     _, instance, seen, _ = button_receiver
     route = instance.client.route_for("group", "group-one")

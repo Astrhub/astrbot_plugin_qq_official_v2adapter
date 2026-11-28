@@ -6,6 +6,7 @@ from ..errors import V2Error
 from ..messaging.convert import bounded_structure
 from ..models import SessionRoute, text_id
 from .management import timestamp
+from .state import digest
 
 
 @dataclass(frozen=True)
@@ -96,4 +97,9 @@ class ExtensionEvent:
         if self.name == "GROUP_JOIN_REQUEST":
             result.update({"join_request_id": self.payload["d"]["join_request_id"], "apply_source": self.payload["d"]["apply_source"],
                            "auto_approved": self.payload["d"].get("auto_approved") is not None})
+        if self.name == "INTERACTION_CREATE":
+            # A click is identified by its button id and by the callback data it carries, which is retained as a digest.
+            resolved = self.payload["d"].get("data", {}).get("resolved", {})
+            result.update({"button_id": self.button_id,
+                           "button_data_digest": digest(resolved["button_data"]) if "button_data" in resolved else None})
         return result
