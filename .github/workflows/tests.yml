@@ -39,8 +39,8 @@ jobs:
           sudo apparmor_parser -r /etc/apparmor.d/bwrap
       - name: Install host test dependencies (no project build hooks)
         working-directory: .host-source
-        # AstrBot v4.29.4 ships uv.lock, so install the locked set instead of resolving fresh
-        run: uv sync --group dev --frozen --no-install-project --python /usr/bin/python3.12
+        # Upstream does not ship uv.lock at this ref either, so resolve fresh instead of --frozen
+        run: uv sync --group dev --no-install-project --python /usr/bin/python3.12
       - name: Network-isolated prototype and host assembly tests
         env:
           ASTRBOT_SOURCE: ${{ github.workspace }}/.host-source
