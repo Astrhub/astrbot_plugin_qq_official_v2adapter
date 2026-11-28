@@ -17,6 +17,8 @@ from .management import empty
 from .projection import CommandProjection
 from .state import digest
 
+OWNED_CLICK_REJECTED = "按钮已失效，请重新打开帮助菜单。"
+
 
 @dataclass(frozen=True)
 class PortableClick:
@@ -231,6 +233,8 @@ class ExtensionDispatcher:
         release = projected.delivery_finished
         def completed():
             release()
+            if projected.ledger_owned:
+                return
             self.update(key, business="finished_unconfirmed" if projected.button_admitted else "rejected",
                         error=None if projected.button_admitted else {"code": "button_not_admitted"})
         projected.delivery_finished = completed
@@ -240,6 +244,66 @@ class ExtensionDispatcher:
             release()
             self.update(key, business="not_executed")
             raise
+
+    async def handle_owned_click(self, event):
+        """Run an owned menu click inside the host pipeline; the ticket layer keeps every check."""
+        interaction = event.click_source
+        component = event.get_button_interaction()
+        token = component.data if component is not None and isinstance(component.data, str) else ""
+        if not token.startswith("qv2."):
+            return
+        key = "interaction:" + interaction.interaction_id
+        try:
+            ticket = self.tickets.redeem(token, interaction, consume=False)
+            slots = self.adapter.owner.delivery_slots
+            if ticket["intent"] != "confirm" and not slots.available(self.adapter._event_queue):
+                raise V2Error("delivery_backpressure", "The host queue is full; this click did not execute and its ticket remains available.", status=503)
+            ticket = self.tickets.redeem(token, interaction)
+            projected = CommandProjection(self.adapter, interaction, ticket, self.tickets)
+            self.store.register_event_source(projected.bot._source)
+            event.ledger_owned = True
+            if ticket["intent"] == "confirm":
+                await self.confirm(projected, ticket)
+                self.update(key, business="confirmation_sent")
+                return
+            # The durable marker precedes queue admission; restart never re-executes a possibly admitted command.
+            self.update(key, business="queued")
+            slots.admit(projected)
+            release = projected.delivery_finished
+            def completed():
+                release()
+                self.update(key, business="finished_unconfirmed" if projected.command_admitted else "rejected",
+                            error={"code": projected.projection_error or "command_not_admitted"} if not projected.command_admitted else None)
+            projected.delivery_finished = completed
+            try:
+                self.adapter.commit_event(projected)
+            except BaseException:
+                release()
+                self.update(key, business="not_executed")
+                raise
+        except asyncio.CancelledError:
+            self.update(key, business="unknown", error={"code": "extension_cancelled"})
+            raise
+        except V2Error as exc:
+            self.last_error = exc.code
+            event.ledger_owned = True
+            self.update(key, business="unknown" if exc.phase == "result_unknown" else "rejected", error=exc.as_dict())
+            await self.reject_owned_click(event)
+        except Exception:
+            self.last_error = "owned_click_failed"
+            event.ledger_owned = True
+            self.update(key, business="unknown", error={"code": self.last_error})
+            await self.reject_owned_click(event)
+
+    async def reject_owned_click(self, event):
+        """Answer one failed owned click with a bounded hint; ticket details never reach the chat."""
+        from astrbot.core.message.components import Plain
+        from astrbot.core.message.message_event_result import MessageChain
+
+        try:
+            await event.send(MessageChain([Plain(OWNED_CLICK_REJECTED)]).use_markdown(False))
+        except V2Error as exc:
+            self.last_error = exc.code
 
     async def process(self, key, event):
         task = asyncio.current_task()

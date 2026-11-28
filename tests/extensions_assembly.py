@@ -69,16 +69,26 @@ async def extension_roundtrip(lifecycle, client, headers, owner, instance, callb
             await asyncio.wait_for(asyncio.gather(*tuple(instance.extensions.tasks)), 5)
         return body, event
 
+    async def click(payload):
+        """Post one portable click and separate its button event from the command projection."""
+        req = signed(payload, appid="new-fixture-app", secret="new-fixture-secret", now=int(time.time()))
+        assert (await client.post(callback, content=req.raw, headers=dict(req.headers))).status_code == 200
+        body = await asyncio.wait_for(replies.get(), 5)
+        events = [await asyncio.wait_for(completed.get(), 5), await asyncio.wait_for(completed.get(), 5)]
+        assert sorted(item.get_extra("qq_source_kind") for item in events) == ["interaction_button", "interaction_projection"]
+        return body, next(item for item in events if item.get_extra("qq_source_kind") == "interaction_projection")
+
     body, event = await receive(chat_payload(message_id="assembly-keyboard", timestamp=time.time(), text="/v2menu kb home 0"))
     assert body["msg_type"] == 2 and "keyboard" in body
     rows = body["keyboard"]["content"]["rows"]
     assert 1 <= len(rows) <= 5 and all(1 <= len(row["buttons"]) <= 5 for row in rows)
-    token = rows[0]["buttons"][0]["action"]["data"]
+    portable = [button for row in rows for button in row["buttons"] if button["action"]["type"] == 1]
+    assert portable and all(button["action"]["permission"] == {"type": 2} for button in portable)
     before = [tuple(r) for r in owner.messages.db.execute("SELECT * FROM identities")]
     cfg = {"appid": "new-fixture-app"}
-    frame = interaction(cfg, token=token, event_id="assembly-outer", interaction_id="assembly-inner")
+    frame = interaction(cfg, token=portable[0]["action"]["data"], event_id="assembly-outer", interaction_id="assembly-inner")
     frame["d"]["timestamp"] = datetime.now(UTC).isoformat()
-    body, projected = await receive(frame)
+    body, projected = await click(frame)
     assert probe.acks == ["/interactions/assembly-inner"]
     assert body["event_id"] == "assembly-outer" and "msg_id" not in body and "keyboard" in body
     assert projected.command_admitted and not projected.call_llm and projected._has_send_oper
@@ -93,19 +103,26 @@ async def extension_roundtrip(lifecycle, client, headers, owner, instance, callb
     catalog = instance.extensions.tickets.catalog(event.route)
     sid = next(n for n in catalog["nodes"] if n["command"] == "/sid")
     detail, detail_event = await receive(chat_payload(message_id="assembly-detail", timestamp=time.time(), text="/v2menu kb detail " + help_module.node_token(sid) + " 0"))
-    button = next(b for row in detail["keyboard"]["content"]["rows"] for b in row["buttons"] if b["render_data"]["label"] == "请求执行")
+    detail_buttons = [button for row in detail["keyboard"]["content"]["rows"] for button in row["buttons"]]
+    prefill = next(button for button in detail_buttons if button["render_data"]["label"] == "预填指令")
+    assert prefill["action"]["type"] == 2 and prefill["action"]["enter"] is False
+    assert prefill["action"]["permission"] == {"type": 0, "specify_user_ids": ["user-one"]}
+    button = next(button for button in detail_buttons if button["render_data"]["label"] == "请求执行")
+    assert button["action"]["permission"] == {"type": 2}
     confirm = interaction(cfg, token=button["action"]["data"], event_id="assembly-confirm-outer", interaction_id="assembly-confirm-inner")
     confirm["d"]["timestamp"] = datetime.now(UTC).isoformat()
     confirmation, _ = await receive(confirm, pipeline=False)
-    assert instance.extensions.records()[0]["business"] == "confirmation_sent" and completed.empty()
+    settled = await asyncio.wait_for(completed.get(), 5)
+    assert settled.get_extra("qq_source_kind") == "interaction_button"
+    assert instance.extensions.records()[0]["business"] == "confirmation_sent"
     run_button = confirmation["keyboard"]["content"]["rows"][0]["buttons"][0]
+    assert run_button["render_data"]["label"] == "确认执行" and run_button["action"]["permission"] == {"type": 2}
     execution = interaction(cfg, token=run_button["action"]["data"], event_id="assembly-execute-outer", interaction_id="assembly-execute-inner")
     execution["d"]["timestamp"] = datetime.now(UTC).isoformat()
-    output, executed = await receive(execution)
+    output, executed = await click(execution)
     assert "UMO:" in output["markdown"]["content"] and "user-one" in output["markdown"]["content"]
     assert executed.command_admitted and not executed.call_llm
     assert [h.handler_name for h in executed.get_extra("activated_handlers")] == ["sid"]
-
     from astrbot.core.star.filter.permission import PermissionType, PermissionTypeFilter
     handler = next(h for h in projected.get_extra("activated_handlers") if h.handler_name == "menu")
     config = owner.context.get_config()

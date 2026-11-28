@@ -5,8 +5,12 @@ import json
 import secrets
 from dataclasses import dataclass
 
+from astrbot.core.message.components import ActionRow, Button
+from astrbot.core.platform.button_interaction import decode_button_callback
+
 from ..commands import collect_catalog
 from ..errors import V2Error, unsupported
+from ..messaging.cards import portable_keyboard
 from ..messaging.store import robot_key
 from ..models import SessionRoute, text_id
 
@@ -105,6 +109,7 @@ class TicketStore:
 class OwnedKeyboard:
     service: TicketStore
     route: SessionRoute
+    actor: str
     revision: int
     generation: str
     body: dict
@@ -112,7 +117,8 @@ class OwnedKeyboard:
 
     def validate(self, route):
         settings = self.service.settings()
-        if route.robot != self.service.adapter.identity.robot or route != self.route or self.generation != self.service.adapter.identity.generation or self.revision != settings["applied_revision"]:
+        if (route.robot != self.service.adapter.identity.robot or route != self.route
+                or self.generation != self.service.adapter.identity.generation or self.revision != settings["applied_revision"]):
             raise V2Error("keyboard_scope_mismatch", "Keyboard cannot cross routes, generations or applied versions.", status=409)
         content = self.body.get("content") if isinstance(self.body, dict) else None
         rows = content.get("rows") if isinstance(content, dict) else None
@@ -127,22 +133,34 @@ class OwnedKeyboard:
                 if not isinstance(button, dict) or not isinstance(button.get("render_data"), dict) or not isinstance(button.get("action"), dict):
                     raise V2Error("invalid_keyboard", "Keyboard buttons require render and action objects.")
                 render, action = button["render_data"], button["action"]
-                if not isinstance(button.get("id"), str) or button["id"] in ids or not isinstance(render.get("label"), str) or not 1 <= len(render["label"]) <= 10 or type(render.get("style")) is not int or render["style"] not in {0, 1, 3, 4}:
+                if (not isinstance(button.get("id"), str) or button["id"] in ids or not isinstance(render.get("label"), str)
+                        or not 1 <= len(render["label"]) <= 10 or type(render.get("style")) is not int or render["style"] not in {0, 1, 3, 4}):
                     raise V2Error("invalid_keyboard", "Keyboard IDs, labels or official styles are invalid.")
                 ids.add(button["id"])
                 permission = action.get("permission")
-                if type(action.get("type")) is not int or action["type"] not in {1, 2} or action.get("enter", False) is not False or not isinstance(permission, dict) or type(permission.get("type")) is not int or permission["type"] != 0:
-                    raise V2Error("invalid_keyboard", "Owned keyboards require explicit actors and cannot auto-enter commands.")
-                if action["type"] == 1:
-                    token = action.get("data")
-                    if not isinstance(token, str) or token not in self.tokens:
-                        raise V2Error("invalid_keyboard", "Callback data must be owned by this card.")
-                    row = self.service.store.db.execute("SELECT * FROM keyboard_tickets WHERE token=?", (hashlib.sha256(token.encode()).hexdigest(),)).fetchone()
-                    if not row or row["used"] or row["expires"] <= self.service.store.now():
-                        raise V2Error("ticket_unavailable", "A keyboard ticket is no longer publishable.", status=409)
-                    body = json.loads(row["body"])
-                    if self.service.check_contract(body) != route or action["permission"].get("specify_user_ids") != [body["actor"]]:
-                        raise V2Error("keyboard_scope_mismatch", "Keyboard permission does not match its ticket.", status=403)
+                if (type(action.get("type")) is not int or action["type"] not in {1, 2}
+                        or action.get("enter", False) is not False or not isinstance(permission, dict)):
+                    raise V2Error("invalid_keyboard", "Owned keyboards carry callbacks or prefill commands and cannot auto-enter.")
+                if action["type"] == 2:
+                    if permission != {"type": 0, "specify_user_ids": [self.actor]}:
+                        raise V2Error("keyboard_scope_mismatch", "Prefill buttons belong to the issuing actor.", status=403)
+                    continue
+                # Portable callbacks carry the owned ticket inside the host button token; the actor is checked by redeem.
+                if permission != {"type": 2}:
+                    raise V2Error("keyboard_scope_mismatch", "Portable buttons never name explicit users.", status=403)
+                try:
+                    action_id, token = decode_button_callback(action.get("data"), allow_expired=True)
+                except ValueError:
+                    raise V2Error("invalid_keyboard", "Callback data is not a host portable button token.") from None
+                if action_id != button["id"] or not isinstance(token, str) or token not in self.tokens:
+                    raise V2Error("invalid_keyboard", "Callback data must be owned by this card.")
+                record = self.service.store.db.execute("SELECT expires,used,body FROM keyboard_tickets WHERE token=?",
+                                                       (hashlib.sha256(token.encode()).hexdigest(),)).fetchone()
+                if not record or record["used"] or record["expires"] <= self.service.store.now():
+                    raise V2Error("ticket_unavailable", "A keyboard ticket is no longer publishable.", status=409)
+                ticket = json.loads(record["body"])
+                if ticket["actor"] != self.actor or self.service.check_contract(ticket) != route:
+                    raise V2Error("keyboard_scope_mismatch", "Keyboard ticket does not match its actor or route.", status=403)
         return copy.deepcopy(self.body)
 
     def revoke(self):
@@ -150,27 +168,34 @@ class OwnedKeyboard:
 
 
 def make_keyboard(service, event, catalog, page, *, confirmation=None):
+    """Build one owned keyboard: portable callback rows plus native prefill buttons."""
     settings = service.settings()
     route, actor = event.route, event.get_sender_id()
     nodes = {node["id"]: node for node in catalog["nodes"]}
     menu = next(node for node in catalog["nodes"] if node["menu_entry"] and node["enabled"])
-    buttons, tokens = [], []
-    def button(label, command, node, intent):
+    ttl = settings["applied"]["extensions"].get("ticket_ttl", 120)
+    native_style = 1 if page["layout"]["style"] == "heading" else 0
+    style = Button.Style.SUCCESS if native_style else Button.Style.DEFAULT
+    entries, tokens = [], []
+    def prefill(label, command):
         if not command or len(command) > 100:
             return
-        action = {"permission": {"type": 0, "specify_user_ids": [actor]}, "unsupport_tips": "请使用文本帮助"}
-        if intent == "prefill":
-            action.update({"type": 2, "data": command, "enter": False})
-        else:
-            token = service.issue(route, actor, node, command, intent, catalog["version"])
-            tokens.append(token)
-            action.update({"type": 1, "data": token})
-        buttons.append({"id": str(len(buttons)), "render_data": {"label": label[:10], "visited_label": label[:10], "style": 1 if page["layout"]["style"] == "heading" else 0}, "action": action})
+        entries.append({"id": str(len(entries)),
+                        "render_data": {"label": label[:10], "visited_label": label[:10], "style": native_style},
+                        "action": {"type": 2, "permission": {"type": 0, "specify_user_ids": [actor]},
+                                   "data": command, "enter": False, "unsupport_tips": "请使用文本帮助"}})
+    def callback(label, command, node, intent):
+        if not command or len(command) > 100:
+            return
+        token = service.issue(route, actor, node, command, intent, catalog["version"])
+        tokens.append(token)
+        entries.append(Button(id=str(len(entries)), label=label[:10], style=style,
+                              action=Button.CallbackAction(data=token)))
     try:
         if confirmation:
             node = nodes[confirmation["handler"]]
-            button("确认执行", node["command"], node, "execute")
-            button("返回首页", menu["command"] + " kb home 0", menu, "navigate")
+            callback("确认执行", node["command"], node, "execute")
+            callback("返回首页", menu["command"] + " kb home 0", menu, "navigate")
         else:
             for item in page["items"]:
                 command = item["command"]
@@ -178,22 +203,42 @@ def make_keyboard(service, event, catalog, page, *, confirmation=None):
                     continue
                 node = nodes.get(item["id"])
                 if node and command == node["command"]:
-                    button("预填指令", command, node, "prefill")
+                    prefill("预填指令", command)
                     if settings["applied"]["extensions"].get("keyboard_execute") and not node["parameters"] and not node["group"]:
-                        button("请求执行", command, node, "confirm")
+                        callback("请求执行", command, node, "confirm")
                 else:
                     prefix = menu["command"] + (" md " if page["markdown"] else " ")
                     if not command.startswith(prefix):
                         raise V2Error("invalid_keyboard_command", "Navigation must come from the real menu.")
-                    button(item["label"], menu["command"] + " kb " + command[len(prefix):], menu, "navigate")
+                    callback(item["label"], menu["command"] + " kb " + command[len(prefix):], menu, "navigate")
             for label, command in page.get("navigation", []):
                 prefix = menu["command"] + (" md " if page["markdown"] else " ")
-                button(label, menu["command"] + " kb " + command[len(prefix):], menu, "navigate")
+                callback(label, menu["command"] + " kb " + command[len(prefix):], menu, "navigate")
         columns = page["layout"]["columns"]
-        if len(buttons) > columns * 5 or not buttons:
+        if len(entries) > columns * 5 or not entries:
             raise V2Error("keyboard_limit", "Navigation and confirmation must fit the real button budget.")
-        body = {"content": {"rows": [{"buttons": buttons[i:i + columns]} for i in range(0, len(buttons), columns)]}}
-        return OwnedKeyboard(service, route, settings["applied_revision"], service.adapter.identity.generation, body, tokens)
+        rows = []
+        for start in range(0, len(entries), columns):
+            chunk = entries[start:start + columns]
+            portable = [item for item in chunk if isinstance(item, Button)]
+            wire = (portable_keyboard([ActionRow(buttons=portable, action_timeout=ttl)])["content"]["rows"][0]["buttons"]
+                    if portable else [])
+            converted = iter(wire)
+            rows.append({"buttons": [next(converted) if isinstance(item, Button) else item for item in chunk]})
+        body = {"content": {"rows": rows}}
+        return OwnedKeyboard(service, route, actor, settings["applied_revision"], service.adapter.identity.generation, body, tokens)
     except BaseException:
         service.revoke(tokens)
         raise
+
+
+async def handle_owned_button(event):
+    """Send one owned portable click into the ticket lane; every other button is left alone."""
+    from .callbacks import PortableButtonEvent
+
+    if not isinstance(event, PortableButtonEvent):
+        return
+    dispatcher = getattr(getattr(event.bot, "_state", None), "extensions", None)
+    if dispatcher is None:
+        return
+    await dispatcher.handle_owned_click(event)

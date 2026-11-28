@@ -93,6 +93,7 @@ class PortableButtonEvent(V2MessageEvent):
         message.message_str = ""
         message.raw_message = {**copy.deepcopy(interaction.payload), "derived_from_interaction": True}
         message.timestamp, message.v2_source = int(interaction.sent_at), source
+        self.click_source, self.ledger_owned = interaction, False
         self.button_admitted = False
         super().__init__(message, adapter.meta(), adapter.client, route)
         self.set_extra("qq_interaction", interaction.metadata())
