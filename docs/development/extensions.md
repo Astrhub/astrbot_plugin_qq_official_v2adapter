@@ -19,6 +19,7 @@ class MyStar(Star):
 
 卡片发送只接受一条完整 Json 组件；按钮、媒体和流式片段不能随意混合。发送 unknown 时先查询原操作，不要重新激活票据。
 宿主消息链里的便携 `ActionRow`/`Button` 在群和 C2C 的 Markdown 消息中转换为 QQ 内联键盘，回调数据由宿主 `button_interaction` 注册表编码成不透明令牌；裸 `Button`、超限行钮、频道/DM、非 Markdown 和与 Json 卡片同发都直接拒绝。
+点击回到入站时，`astrbot:` 令牌先经宿主注册表解码再以 `ButtonInteraction` 事件进入管线；未知或非法令牌按官方语义 ACK 1 并拒绝，过期令牌照常提交，由宿主 `WakingCheckStage` 复验并提示。
 
 完整用户用法见 [按钮说明](../BUTTONS.md)。
 

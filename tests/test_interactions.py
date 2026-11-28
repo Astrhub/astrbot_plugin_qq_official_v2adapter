@@ -9,11 +9,14 @@ from v2.messaging.store import MessageStore
 from v2.models import InstanceKey, SessionRoute
 
 
-def interaction(config, *, kind=11, actor="user-one", target="group-one", token="", event_id="outer-event", interaction_id="inner-interaction"):
+def interaction(config, *, kind=11, actor="user-one", target="group-one", token="", event_id="outer-event", interaction_id="inner-interaction", button_id=None):
+    resolved = {"button_data": token, "message_id": "real-operated-message"}
+    if button_id is not None:
+        resolved["button_id"] = button_id
     return {"op": 0, "s": 10, "t": "INTERACTION_CREATE", "id": event_id, "d": {
         "id": interaction_id, "application_id": config["appid"], "type": kind, "scene": "group", "chat_type": 1,
         "group_openid": target, "group_member_openid": actor, "timestamp": "2027-01-15T08:00:00+00:00",
-        "data": {"type": kind, "resolved": {"button_data": token, "message_id": "real-operated-message"}}}}
+        "data": {"type": kind, "resolved": resolved}}}
 
 
 def authorization_notice():

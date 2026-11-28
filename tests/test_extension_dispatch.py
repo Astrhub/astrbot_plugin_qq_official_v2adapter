@@ -73,7 +73,7 @@ async def test_ack_lane_preempts_backpressure_and_uses_inner_id_without_chat_ide
     for _ in range(128):
         s.instance._event_queue.put_nowait(None)
     accept(s.owner, s.instance, message_id="blocked-chat")
-    frame = interaction(s.config)
+    frame = interaction(s.config, token="qv2cb.fixture")
     s.owner.inbox.accept(s.instance.identity.settings_key, RawEnvelope(frame, NOW))
     assert s.instance.consumer.step()  # Receives the interaction before the older blocked chat.
     await settle(s)
@@ -92,7 +92,8 @@ async def test_ack_lane_preempts_backpressure_and_uses_inner_id_without_chat_ide
 @pytest.mark.parametrize("kind,acks", [(11, 1), (12, 1), (13, 0), (16, 0)])
 async def test_only_documented_types_ack_and_duplicates_never_execute(dispatch, kind, acks):
     s = dispatch
-    payload = interaction(s.config, kind=kind)
+    # Ticket-lane data keeps the ACK at code 0; a click with no button identity is ACKed 1 like the official adapter.
+    payload = interaction(s.config, kind=kind, token="qv2cb.fixture" if kind == 11 else "")
     assert s.service.accept(payload, NOW)
     await settle(s)
     assert s.service.accept(payload, NOW)
@@ -130,7 +131,7 @@ async def test_ack_unknown_is_durable_and_not_replayed(dispatch):
     s.modes[:] = ["wait"]
     deadline = asyncio.timeout(None)
     s.service.timeout_factory = lambda seconds: deadline
-    payload = interaction(s.config)
+    payload = interaction(s.config, token="qv2cb.fixture")
     assert s.service.accept(payload, NOW)
     await asyncio.wait_for(s.entered.wait(), 2)
     deadline.reschedule(asyncio.get_running_loop().time() - 1)
@@ -215,10 +216,10 @@ async def test_queued_interaction_past_original_ack_deadline_never_calls_network
     s.owner.messages.clock = lambda: clock[0]
     entered, resume = asyncio.Event(), asyncio.Event()
     original = s.service.acknowledge
-    async def delayed(key, event):
+    async def delayed(key, event, code=0):
         entered.set()
         await resume.wait()
-        return await original(key, event)
+        return await original(key, event, code)
     monkeypatch.setattr(s.service, "acknowledge", delayed)
     payload = interaction(s.config, kind=12)
     assert s.service.accept(payload, NOW)
@@ -261,8 +262,8 @@ async def test_full_business_pool_still_acks_new_click_and_menu_then_recovers(di
         await release.wait()
         return "finished_unconfirmed"
     original_ack = s.service.acknowledge
-    async def ack(key, event):
-        result = await original_ack(key, event)
+    async def ack(key, event, code=0):
+        result = await original_ack(key, event, code)
         if event.interaction_id == "overflow" and result:
             acked.set()
         if event.interaction_id == "menu-during-busy" and result:

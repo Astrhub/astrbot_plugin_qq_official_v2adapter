@@ -9,6 +9,7 @@ import weakref
 from types import SimpleNamespace
 
 from astrbot.core.config.default import DEFAULT_CONFIG
+from astrbot.core.message.components import ButtonInteraction
 from astrbot.core.pipeline.context_utils import call_handler
 from astrbot.core.pipeline.whitelist_check.stage import WhitelistCheckStage
 from astrbot.core.platform.astrbot_message import AstrBotMessage, MessageMember
@@ -67,6 +68,41 @@ class CallbackEvent(V2MessageEvent):
         self.set_extra("qq_button_data", copy.deepcopy(data))
         self.set_extra("qq_source_kind", "interaction_callback")
         self.should_call_llm(False)
+
+    def should_call_llm(self, call_llm):
+        super().should_call_llm(False)
+
+
+class PortableButtonEvent(V2MessageEvent):
+    """A host portable button click delivered through the normal chat pipeline."""
+
+    def __init__(self, adapter, interaction, click):
+        route = interaction.route(adapter.identity, isolated=adapter.session_isolated)
+        source = EventReplySource(route, adapter.identity.generation, interaction.event_id, interaction.interaction_id,
+                                  interaction.sent_at, interaction.received_at)
+        message = AstrBotMessage()
+        message.type = MessageType.GROUP_MESSAGE if route.scene == "group" else MessageType.FRIEND_MESSAGE
+        message.session_id = route.public_session(adapter.identity.platform_id, sender=interaction.actor).session_id
+        message.self_id, message.message_id = adapter.bot_id, ""
+        message.sender = MessageMember(interaction.actor, None)
+        message.group_id = route.target if route.scene == "group" else ""
+        message.message = [ButtonInteraction(action_id=click.action_id, data=copy.deepcopy(click.data),
+                                             interaction_id=interaction.interaction_id,
+                                             source_message_id=interaction.message_id,
+                                             callback_data=click.callback_data)]
+        message.message_str = ""
+        message.raw_message = {**copy.deepcopy(interaction.payload), "derived_from_interaction": True}
+        message.timestamp, message.v2_source = int(interaction.sent_at), source
+        self.button_admitted = False
+        super().__init__(message, adapter.meta(), adapter.client, route)
+        self.set_extra("qq_interaction", interaction.metadata())
+        self.set_extra("qq_source_kind", "interaction_button")
+        self.should_call_llm(False)
+
+    def set_extra(self, key, value):
+        if key == "activated_handlers" and value:
+            self.button_admitted = True
+        super().set_extra(key, value)
 
     def should_call_llm(self, call_llm):
         super().should_call_llm(False)

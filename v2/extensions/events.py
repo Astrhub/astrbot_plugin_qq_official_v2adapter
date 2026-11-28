@@ -42,6 +42,7 @@ class ExtensionEvent:
     target: str | None = None
     actor: str | None = None
     sent_at: float | None = None
+    button_id: str | None = None
 
     @classmethod
     def parse(cls, identity, payload, received):
@@ -80,7 +81,8 @@ class ExtensionEvent:
             raise V2Error("invalid_extension_event", "Interaction timestamp is outside the accepted clock bound.")
         return cls(name, outer, interaction, text_id(resolved["message_id"]) if resolved.get("message_id") else None,
                    received, copy.deepcopy(payload), data["type"], scene,
-                   text_id(target) if target is not None else None, text_id(actor) if actor is not None else None, sent)
+                   text_id(target) if target is not None else None, text_id(actor) if actor is not None else None, sent,
+                   text_id(resolved["button_id"]) if resolved.get("button_id") else None)
 
     def route(self, identity, *, isolated=False):
         if self.scene not in {"group", "c2c"} or not self.target or not self.actor or not self.event_id:
