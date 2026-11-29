@@ -242,11 +242,15 @@ def build_body(route, atoms, markdown, store):
 
 
 class SendingCore:
-    def __init__(self, identity, http, store, *, guard=lambda: None, is_online=lambda: False, ws_online=lambda: False, media=None, markdown_default=False):
+    def __init__(self, identity, http, store, *, guard=lambda: None, is_online=lambda: False, ws_online=lambda: False, media=None,
+                 markdown_default=False, reply_markdown=None, materials=None, materials_enabled=False):
         self.identity, self.http, self.store, self.guard = identity, http, store, guard
         self.is_online, self.ws_online = is_online, ws_online
         self.media = media
+        self.materials = materials
+        self.materials_enabled = materials_enabled
         self.markdown_default = markdown_default
+        self.reply_markdown = markdown_default if reply_markdown is None else reply_markdown
         self.callbacks = None
         self.tasks = set()
         self.closed = False
@@ -278,8 +282,10 @@ class SendingCore:
         self.check(route, source)
         if len(self.tasks) >= 32:
             raise V2Error("send_capacity", "Too many pending sends.", status=429)
+        # Direct replies follow reply_markdown; the proactive session tool keeps use_markdown.
+        format_default = self.markdown_default if session is not None else self.reply_markdown
         atoms, use_md, rows = parse_message(message, onebot=onebot, auto_escape=auto_escape, markdown=markdown,
-                                            default=self.markdown_default and not onebot)
+                                            default=format_default and not onebot)
         op_id = uuid4().hex if operation_id is None else text_id(operation_id)
         cards = [value for kind, value in atoms if kind == "card"]
         callback_actions, callback_tokens = [], []
@@ -313,6 +319,13 @@ class SendingCore:
                         button.label for row in rows for button in row.buttons)
                     atoms = [*atoms, ("text", html.escape(fallback, quote=False))]
             media = [value for kind, value in atoms if kind == "media"]
+            if (media and use_md and self.materials_enabled and self.materials is not None
+                    and len(media) == 1 and media[0].kind == "image" and route.scene in {"group", "c2c"}):
+                # Markdown renders only material references, so the image is uploaded and inlined at its own pixel size.
+                snippet = await self.materials.snippet(media[0])
+                atoms = [(kind, value) for kind, value in atoms if kind != "media"]
+                atoms.append(("text", "\n\n" + snippet))
+                media = []
             if media:
                 if self.media is None:
                     raise unsupported("This client has no owned media service.")

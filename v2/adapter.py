@@ -14,6 +14,7 @@ from .connection_config import DEFAULT_INTENTS, normalize_connection, receiver_c
 from .errors import V2Error
 from .extensions.interactions import ExtensionDispatcher
 from .extensions.management import Management
+from .media.materials import MaterialLibrary
 from .media.service import MediaService
 from .messaging.delivery import ChatConsumer
 from .messaging.diagnostics import log_send_failure
@@ -35,7 +36,7 @@ from .transport.webhook import Webhook
 
 DEFAULT_PLATFORM_CONFIG = {
     "id": "qq_v2", "type": PLATFORM_TYPE, "enable": False,
-    "appid": "", "secret": "", "use_markdown": True,
+    "appid": "", "secret": "", "use_markdown": True, "reply_markdown": True, "markdown_image_material": True,
     "intents": DEFAULT_INTENTS, "shard_mode": "auto", "webhook_uuid": "",
 }
 
@@ -76,7 +77,10 @@ class V2Adapter(Platform):
         self.failure_details = None
         self.local_settings = self.owner.store.get(identity.settings_key)["applied"]
         self.config_fingerprint = self.owner.control.fingerprint(platform_config)
-        self.markdown_default = normalize_connection(platform_config)["use_markdown"]
+        normalized = normalize_connection(platform_config)
+        self.markdown_default = normalized["use_markdown"]
+        self.markdown_image_material = normalized["markdown_image_material"]
+        self.reply_markdown = normalized["reply_markdown"]
         self.session_sources = SessionSourceIndex(identity, capacity=self.owner.messages.source_capacity)
         self.client = V2Client(identity)
         self.bot_id = ""
@@ -111,10 +115,13 @@ class V2Adapter(Platform):
         self.webhook = Webhook(identity.robot.appid, platform_config["secret"], self.ingress, guard=self.check_generation) if identity.transport == "webhook" else None
         self.media = MediaService(identity, self.http, self.owner.extension_state, self.owner.media_pool,
             settings=lambda: self.owner.store.get(identity.settings_key)["applied"].get("extensions", {}), guard=self.check_generation)
+        self.materials = MaterialLibrary(identity, self.http, self.owner.extension_state, self.owner.media_pool,
+                                         guard=self.check_generation, transfer=self.media.transfer)
         self.sender = SendingCore(identity, self.http, self.owner.messages, guard=self.check_generation,
             is_online=lambda: self.runtime_status()["message_ready"],
             ws_online=lambda: self.runtime_status()["ws_available"], media=self.media,
-            markdown_default=self.markdown_default)
+            markdown_default=self.markdown_default, materials=self.materials,
+            materials_enabled=self.markdown_image_material, reply_markdown=self.reply_markdown)
         self.client._state.sender = self.sender
         self.streaming = StreamingCore(self.sender, self.owner.extension_state, settings=self.media.settings)
         self.typing = TypingCore(self.sender, settings=self.media.settings)

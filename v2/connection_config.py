@@ -30,6 +30,12 @@ def normalize_connection(config):
     use_markdown = value.get("use_markdown", True)
     if type(use_markdown) is not bool:
         raise V2Error("invalid_config", "use_markdown must be a boolean.")
+    image_material = value.get("markdown_image_material", True)
+    if type(image_material) is not bool:
+        raise V2Error("invalid_config", "markdown_image_material must be a boolean.")
+    reply_markdown = value.get("reply_markdown", True)
+    if type(reply_markdown) is not bool:
+        raise V2Error("invalid_config", "reply_markdown must be a boolean.")
     mode = value.get("shard_mode", "manual" if "shard" in value else "auto")
     shard = value.get("shard", [0, 1])
     if mode not in {"auto", "manual"}:
@@ -51,7 +57,8 @@ def normalize_connection(config):
             if name in stated:
                 intents = (intents | (1 << bit)) if stated[name] else intents & ~(1 << bit)
     value.update(type=WEBHOOK_TYPE if transport == "webhook" else PLATFORM_TYPE, transport=transport,
-                 environment="production", use_markdown=use_markdown, shard_mode=mode,
+                 environment="production", use_markdown=use_markdown, reply_markdown=reply_markdown,
+                 markdown_image_material=image_material, shard_mode=mode,
                  shard=list(shard), intents=intents, **intent_switches(intents))
     return value
 

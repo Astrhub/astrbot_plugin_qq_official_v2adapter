@@ -95,7 +95,8 @@ const state = reactive({
   panelTargets: "",
   menuOnly: false,
   form: {
-    appid: "", use_markdown: true, type: "qq_official_v2", intents: 1174409216,
+    appid: "", use_markdown: true, reply_markdown: true, markdown_image_material: true,
+    type: "qq_official_v2", intents: 1174409216,
     shard_mode: "auto", shardIndex: 0, shardCount: 1, enable: false,
   },
 });
@@ -129,6 +130,8 @@ const connectionDirty = computed(() => {
     const base = {
       appid: state.view.fields?.appid || "",
       use_markdown: state.view.fields?.use_markdown !== false,
+      reply_markdown: state.view.fields?.reply_markdown !== false,
+      markdown_image_material: state.view.fields?.markdown_image_material !== false,
       type: state.view.fields?.type || "qq_official_v2",
       intents: Number(state.view.fields?.intents ?? 1174409216),
       shard_mode: state.view.fields?.shard_mode || "auto",
@@ -174,6 +177,8 @@ function fillConnection(value) {
   state.form = {
     appid: fields.appid || "",
     use_markdown: fields.use_markdown !== false,
+    reply_markdown: fields.reply_markdown !== false,
+    markdown_image_material: fields.markdown_image_material !== false,
     type: fields.type || "qq_official_v2",
     intents: Number(fields.intents ?? 1174409216),
     shard_mode: fields.shard_mode || "auto",

@@ -175,7 +175,10 @@ async def test_both_registered_forms_leave_shared_host_management_metadata_uncha
             meta = next(m for m in platform_registry if m.name == kind)
             template = form["config_template"][kind]
             visible = {k for k in template if not form["items"].get(k, {}).get("invisible")}
-            assert visible - {"logo_url"} == {"id", "enable", "appid", "secret", "use_markdown", *INTENT_BOOL_FIELDS}
+            assert visible - {"logo_url"} == {"id", "enable", "appid", "secret", "use_markdown", "reply_markdown",
+                                              "markdown_image_material", *INTENT_BOOL_FIELDS}
+            for name in ("reply_markdown", "markdown_image_material"):
+                assert form["items"][name]["type"] == "bool" and template[name] is True
             for name in INTENT_BOOL_FIELDS:
                 assert form["items"][name]["type"] == "bool" and template[name] is True
             if "logo_url" in template:

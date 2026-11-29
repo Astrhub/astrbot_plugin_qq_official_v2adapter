@@ -45,7 +45,7 @@ ControlAPI 把预期管理错误和未预期异常写入应用日志，字段为
 连接表单应跟随 `v2/connections.py` 的当前字段：
 
 ```text
-appid, use_markdown, type, intents, shard_mode, shard, enable
+appid, use_markdown, reply_markdown, markdown_image_material, type, intents, shard_mode, shard, enable
 ```
 
 `type` 表示 WebSocket 或 Webhook 平台类型，`shard_mode` 表示自动或手动分片。旧配置中的 `transport`、`environment`、`is_sandbox` 和 `onebot` 由服务端忽略或剥离，Vue 页面不应把它们作为当前表单字段发送。
