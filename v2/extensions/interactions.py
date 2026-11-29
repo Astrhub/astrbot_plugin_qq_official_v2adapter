@@ -71,8 +71,10 @@ class ExtensionDispatcher:
         with self.store.transaction():
             old = self.store.db.execute("SELECT metadata FROM extension_events WHERE robot=? AND event_key=?", (self.robot, key)).fetchone()
             if old:
-                previous = json.loads(old[0])
-                if any(previous.get(field) != event.metadata().get(field) for field in ("interaction_type", "scene", "target", "actor")):
+                previous, current = json.loads(old[0]), event.metadata()
+                # Rows retained before buttons were fingerprinted lack those fields and keep the original scope check.
+                compared = ("interaction_type", "scene", "target", "actor", "button_id", "button_data_digest")
+                if any(field in previous and previous[field] != current.get(field) for field in compared):
                     raise V2Error("extension_event_conflict", "A retained event ID changed its original scope.", status=409)
                 return True
             if event.interaction_type in {11, 12} and min(event.sent_at, event.received_at) + 3 <= self.store.now():

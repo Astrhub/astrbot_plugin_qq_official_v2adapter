@@ -173,10 +173,17 @@ async def test_owned_click_execute_sends_the_confirmation_card_and_consumes_the_
     assert m.instance._event_queue.empty()
     assert m.service.records()[0]["business"] == "rejected"
     assert second.ledger_owned
+    before = len(m.calls)
     executed = await press(m, confirm["action"]["data"], interaction_id="execute-click", event_id="execute-outer")
     projected = m.instance._event_queue.get_nowait()
     assert projected.message_str == "/sid"
-    assert ticket not in str(m.calls[-1][2])
+    projected.set_extra("activated_handlers", [SimpleNamespace(handler_full_name=LEAF["id"])])
+    assert projected.command_admitted
+    projected.delivery_finished()
+    assert m.service.records()[0]["business"] == "finished_unconfirmed"
+    # The consumed ticket travelled in its own confirmation card; the click that redeems it sends only the ACK.
+    assert not [call for call in m.calls[before:] if call[1].endswith("/messages")]
+    assert ticket not in str(m.calls[before:])
     executed.cleanup_temporary_local_files()
     projected.cleanup_temporary_local_files()
 

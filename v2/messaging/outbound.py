@@ -307,8 +307,8 @@ class SendingCore:
                     raise unsupported("Portable action rows require Markdown sending in groups and C2C.")
                 from .cards import portable_keyboard
                 portable = portable_keyboard(rows)
-                if not any(kind in {"text", "at", "markdown"} for kind, _ in atoms):
-                    # Official parity: the first row's fallback text, else the labels; labels are not Markdown.
+                # Official parity: content that accumulates to nothing takes the first row's text, else the labels; labels are not Markdown.
+                if not "".join(value for kind, value in atoms if kind in {"text", "at", "markdown"}):
                     fallback = next((row.fallback_text for row in rows if row.fallback_text), "") or " / ".join(
                         button.label for row in rows for button in row.buttons)
                     atoms = [*atoms, ("text", html.escape(fallback, quote=False))]

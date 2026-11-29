@@ -6,6 +6,7 @@ from ..errors import V2Error
 from ..messaging.convert import bounded_structure
 from ..models import SessionRoute, text_id
 from .management import timestamp
+from .state import digest
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,9 @@ class ExtensionEvent:
         if not isinstance(nested, dict) or not isinstance(nested.get("resolved", {}), dict):
             raise V2Error("invalid_extension_event", "Interaction data is malformed.")
         resolved = nested.get("resolved", {})
+        # The retained identity digests callback data as JSON, so only a string may reach it.
+        if "button_data" in resolved and not isinstance(resolved["button_data"], str):
+            raise V2Error("invalid_extension_event", "Interaction callback data must be a string.")
         # Authorization notices carry subtypes such as outer 20 / inner 2001.
         if data["type"] in {11, 12} and nested.get("type", data["type"]) != data["type"]:
             raise V2Error("invalid_extension_event", "Interaction type fields disagree.")
@@ -96,4 +100,9 @@ class ExtensionEvent:
         if self.name == "GROUP_JOIN_REQUEST":
             result.update({"join_request_id": self.payload["d"]["join_request_id"], "apply_source": self.payload["d"]["apply_source"],
                            "auto_approved": self.payload["d"].get("auto_approved") is not None})
+        if self.name == "INTERACTION_CREATE":
+            # A click is identified by its button id and by the callback data it carries, which is retained as a digest.
+            resolved = self.payload["d"].get("data", {}).get("resolved", {})
+            result.update({"button_id": self.button_id,
+                           "button_data_digest": digest(resolved["button_data"]) if "button_data" in resolved else None})
         return result
