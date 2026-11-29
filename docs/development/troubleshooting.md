@@ -15,6 +15,7 @@
 | `duplicate_receiver` | 同机器人接收模式或分片冲突 | 保留一个实例，修正 shard/transport |
 | `reply_expired` | 被动来源已过期 | 仅按白名单规则选择一次主动发送 |
 | `result_unknown` | QQ 最终结果无法确认 | 查询原 operation ID；禁止自动重放 |
+| `qq_api_error` | QQ 拒绝了请求；未单独处理的业务码会原样写在文案里，例如 `business code 40034006` | 按该业务码查 `docs/qqbot-wiki-v2` 的错误表，不要只按文案推断是权限或格式问题 |
 | `subscription_gap` | SDK 订阅队列/字节预算超限，或回调任务被取消而关闭 | 重新订阅并处理背压；owner 失效另按 `stale_owner`/`stale_generation` 处理 |
 | `stale_owner` | owner 已卸载 | 释放旧句柄，使用当前实例重新获取视图 |
 | `panel_drift` | 远端面板与账本基线不一致 | 暂停同步，人工核对 QQ 实际状态 |

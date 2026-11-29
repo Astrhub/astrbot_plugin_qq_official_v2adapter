@@ -172,7 +172,9 @@ def decode_response(status: int, body: bytes, headers: dict, *, phase="response_
               (code == 50002 and isinstance(path, str) and path.startswith("/v2/users/") and path.endswith("/stream_messages"))):
             error_code, message = "qq_rate_limited", "QQ rate limited the request."
         else:
-            error_code, message = "qq_api_error", "QQ API rejected the request."
+            error_code = "qq_api_error"
+            # Unmapped business codes pass through so a rejection can be looked up without a debugger.
+            message = "QQ API rejected the request." if code is None else f"QQ API rejected the request (business code {code})."
         # Do not echo untrusted bodies, URLs or tokens in error messages.
         error_status = status if status >= 400 else 502
         if error_code != "qq_api_error":

@@ -155,6 +155,7 @@ def test_http_contracts_no_global_base_and_structured_errors():
             decode_response(400, json.dumps({"code": code, "message": "sensitive URL"}).encode(), {"X-Tps-Trace-Id": "trace", "Retry-After": "3"})
         assert exc.value.business_code == code and exc.value.trace_id == "trace"
         assert exc.value.retry_after == "3" and "sensitive" not in str(exc.value)
+        assert f"business code {code}" in str(exc.value)  # Unmapped codes pass through for lookup.
     with pytest.raises(V2Error) as exc:
         decode_response(502, b"<html>upstream</html>", {}, phase="result_unknown")
     assert exc.value.phase == "result_unknown"
