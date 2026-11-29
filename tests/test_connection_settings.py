@@ -466,3 +466,14 @@ async def test_healthy_shard_keeps_delivering_and_replying_during_peer_recovery(
     finally:
         release.set()
         await owner_inst.terminate()
+
+
+async def test_connection_markdown_switches_are_editable_and_returned(owner, config):
+    connections = owner.connections
+    view = connections.view(config["id"])
+    saved = await connections.save(config["id"], view["fingerprint"],
+                                   {"reply_markdown": False, "markdown_image_material": False}, confirm=True)
+    assert saved["fields"]["reply_markdown"] is False
+    assert saved["fields"]["markdown_image_material"] is False
+    persisted = owner.context.get_config()["platform"][0]
+    assert persisted["reply_markdown"] is False and persisted["markdown_image_material"] is False

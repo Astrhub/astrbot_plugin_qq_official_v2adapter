@@ -55,6 +55,8 @@ async with await client.qq.begin_upload(
 
 「Markdown 图片自动转存素材」默认开启。开启后 `MessageChain` 里的单张图片按魔术头判定格式、用 PIL 解码一次确认可读，取原图宽高，上传为素材后写进正文。文件名取自内容摘要，重启后先按同名查回已有素材，避免重复占用 100 张配额；配额满时返回 `material_quota_exhausted`。关闭该开关时，Markdown 消息带图片仍按原样拒绝。
 
+解码前先按头部声明的尺寸拒绝超过 2500 万像素的画布，避免超大图先分配整块位图；同一张图并发发送只上传一次，上传并发上限 4 并计入发送任务上限，缓存条目随素材 TTL 到期失效后重新上传。
+
 预签名 PUT 的 `Content-Type` 必须等于 prepare 声明的 `content_type`，否则 COS 直接 403；complete 的 `md5` 用文件 MD5，服务端与对象 ETag 比对。
 
 「回复消息默认 Markdown」只作用于直接回复；主动工具 `send_by_session` 由「Markdown 默认发送」控制，插件显式调用 `.use_markdown()` 时两者都不生效。

@@ -253,6 +253,7 @@ class SendingCore:
         self.reply_markdown = markdown_default if reply_markdown is None else reply_markdown
         self.callbacks = None
         self.tasks = set()
+        self.converting = 0
         self.closed = False
         self.storage_failed = False
 
@@ -280,7 +281,7 @@ class SendingCore:
             raise V2Error("invalid_params", "Unsupported session send policy.")
         guard()
         self.check(route, source)
-        if len(self.tasks) >= 32:
+        if len(self.tasks) + self.converting >= 32:
             raise V2Error("send_capacity", "Too many pending sends.", status=429)
         # Direct replies follow reply_markdown; the proactive session tool keeps use_markdown.
         format_default = self.markdown_default if session is not None else self.reply_markdown
@@ -321,10 +322,14 @@ class SendingCore:
             media = [value for kind, value in atoms if kind == "media"]
             if (media and use_md and self.materials_enabled and self.materials is not None
                     and len(media) == 1 and media[0].kind == "image" and route.scene in {"group", "c2c"}):
-                # Markdown renders only material references, so the image is uploaded and inlined at its own pixel size.
-                snippet = await self.materials.snippet(media[0])
-                atoms = [(kind, value) for kind, value in atoms if kind != "media"]
-                atoms.append(("text", "\n\n" + snippet))
+                # Markdown renders only material references, so the image becomes one at its own pixel size.
+                self.converting += 1
+                try:
+                    snippet = await self.materials.snippet(media[0])
+                finally:
+                    self.converting -= 1
+                # Keep the caller's component order: the snippet takes the image's own place.
+                atoms = [(("text", snippet) if kind == "media" else (kind, value)) for kind, value in atoms]
                 media = []
             if media:
                 if self.media is None:

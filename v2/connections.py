@@ -21,7 +21,7 @@ from .connection_config import (
 from .errors import V2Error
 from .models import InstanceKey, RobotKey, text_id
 
-EDITABLE = {"appid", "use_markdown", "type", "intents", "shard_mode", "shard", "enable"}
+EDITABLE = {"appid", "use_markdown", "reply_markdown", "markdown_image_material", "type", "intents", "shard_mode", "shard", "enable"}
 LEGACY_FIELDS = {"transport"}
 IGNORED_FIELDS = {"is_sandbox", "environment", "onebot"}
 DEFAULT_CONNECTION = {"type": PLATFORM_TYPE, "enable": False, "appid": "", "secret": "",

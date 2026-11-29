@@ -62,7 +62,7 @@ class StreamingCore:
         total, format_md = "", None
         # One logical stream fixes the instance default once; later config changes must not
         # interrupt or reformat an already started stream.
-        stream_default = self.sender.markdown_default
+        stream_default = self.sender.reply_markdown
         operation, last_id, last_result = None, None, None
         delivery = None
         stream_ref_idx = None

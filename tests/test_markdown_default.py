@@ -299,3 +299,19 @@ async def test_break_only_stream_stays_empty_and_is_never_sent(md):
     with pytest.raises(V2Error) as exc:
         await md.md_stream.send(chat.route, fragments(), operation_id="break-only")
     assert exc.value.code == "stream_empty" and not md.calls
+
+
+async def test_direct_streams_follow_reply_markdown_not_use_markdown(md):
+    core = SendingCore(md.identity, md.http, md.store, is_online=lambda: True, ws_online=lambda: True,
+                       markdown_default=False, reply_markdown=True)
+    stream = StreamingCore(core, md.state)
+    chat = md.observe()
+    try:
+        async def fragments():
+            yield MessageChain([Plain("streamed")])
+
+        await stream.send(chat.route, fragments(), source=chat.source, use_fallback=True, operation_id="reply-md-stream")
+        assert message_bodies(md)[-1]["msg_type"] == 2
+    finally:
+        await stream.close()
+        await core.close()
