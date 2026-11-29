@@ -3,6 +3,14 @@ on:
   pull_request:
   push:
     branches: [master, feat/qq-official-v2-transport, feat/qq-official-v2-messaging, feat/qq-official-v2-extensions, feat/qq-official-v2-p4, feat/qq-official-v2-protocol]
+  # 发版工作流把这里当作发布前的完整检查入口，可用 ref 指定要检查的提交或标签。
+  workflow_call:
+    inputs:
+      ref:
+        description: 要检出的提交或标签，留空则使用触发事件的默认引用
+        type: string
+        required: false
+        default: ""
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,6 +20,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/checkout@v4
         with:
           repository: AstrBotDevs/AstrBot
