@@ -25,6 +25,8 @@ bash scripts/test-isolated.sh -q
 
 Append `-k reply` to select reply-related tests. Plugin runtime dependencies are listed in `requirements.txt`.
 
+Release: pushing a new `version` in `metadata.yaml` to `master` triggers `.github/workflows/release.yml`, which requires a non-empty `## <version>` section in `CHANGELOG.md`, runs `tests.yml` as the pre-release gate, then tags the commit and publishes the plugin ZIP.
+
 ## Coding Style & Naming Conventions
 
 Use four-space Python indentation, `snake_case` functions/modules, `PascalCase` classes, and uppercase constants. Preserve async I/O patterns and relative imports. JavaScript uses two-space indentation and camelCase. No repository formatter or lint configuration is checked in; follow surrounding formatting.

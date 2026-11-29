@@ -3,6 +3,8 @@ on:
   pull_request:
   push:
     branches: [master, feat/qq-official-v2-transport, feat/qq-official-v2-messaging, feat/qq-official-v2-extensions, feat/qq-official-v2-p4, feat/qq-official-v2-protocol]
+  # 发版工作流把这里当作发布前的完整检查入口。
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
