@@ -21,6 +21,8 @@
 | `type` | `qq_official_v2` 或 `qq_official_v2_webhook` |
 | `appid` / `secret` | 必填；secret 不写入日志或错误摘要 |
 | `use_markdown` | 布尔值，默认 `true` |
+| `reply_markdown` | 布尔值，默认 `true`；只管直接回复，主动工具仍看 `use_markdown` |
+| `markdown_image_material` | 布尔值，默认 `true`；Markdown 消息里的图片转存素材后内嵌 |
 | `transport` | WebSocket 或 Webhook，由平台类型归一化 |
 | `shard_mode` | `auto` 或 `manual` |
 | `shard` | 手动模式为 `[index, count]`，`0 <= index < count <= 1024` |

@@ -175,7 +175,10 @@ async def test_both_registered_forms_leave_shared_host_management_metadata_uncha
             meta = next(m for m in platform_registry if m.name == kind)
             template = form["config_template"][kind]
             visible = {k for k in template if not form["items"].get(k, {}).get("invisible")}
-            assert visible - {"logo_url"} == {"id", "enable", "appid", "secret", "use_markdown", *INTENT_BOOL_FIELDS}
+            assert visible - {"logo_url"} == {"id", "enable", "appid", "secret", "use_markdown", "reply_markdown",
+                                              "markdown_image_material", *INTENT_BOOL_FIELDS}
+            for name in ("reply_markdown", "markdown_image_material"):
+                assert form["items"][name]["type"] == "bool" and template[name] is True
             for name in INTENT_BOOL_FIELDS:
                 assert form["items"][name]["type"] == "bool" and template[name] is True
             if "logo_url" in template:
@@ -463,3 +466,14 @@ async def test_healthy_shard_keeps_delivering_and_replying_during_peer_recovery(
     finally:
         release.set()
         await owner_inst.terminate()
+
+
+async def test_connection_markdown_switches_are_editable_and_returned(owner, config):
+    connections = owner.connections
+    view = connections.view(config["id"])
+    saved = await connections.save(config["id"], view["fingerprint"],
+                                   {"reply_markdown": False, "markdown_image_material": False}, confirm=True)
+    assert saved["fields"]["reply_markdown"] is False
+    assert saved["fields"]["markdown_image_material"] is False
+    persisted = owner.context.get_config()["platform"][0]
+    assert persisted["reply_markdown"] is False and persisted["markdown_image_material"] is False

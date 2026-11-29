@@ -147,6 +147,8 @@ export function connectionFields(form) {
   return {
     appid: (form.appid || "").trim(),
     use_markdown: Boolean(form.use_markdown),
+    reply_markdown: Boolean(form.reply_markdown),
+    markdown_image_material: Boolean(form.markdown_image_material),
     type: form.type,
     intents: Number(form.intents),
     shard_mode: mode,

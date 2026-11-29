@@ -42,6 +42,16 @@ def media_url(value, *, upload=False):
         bad("invalid_media_url", "Media requires a bounded HTTP(S) URL without credentials; upload tickets require HTTPS.")
 
 
+def _mime_token(value):
+    """Accept one plain MIME type so an upload header cannot carry anything else."""
+    if not isinstance(value, str) or not 3 <= len(value) <= 100 or value.count("/") != 1:
+        bad("invalid_media_input", "Upload content type must be one plain MIME type.")
+    main, sub = value.split("/")
+    if not (main.isalpha() and sub and all(c.isalnum() or c in "+.-" for c in sub)):
+        bad("invalid_media_input", "Upload content type must be one plain MIME type.")
+    return value
+
+
 class Blob:
     def __init__(self, pool, maximum):
         self.pool, self.maximum = pool, maximum
@@ -226,7 +236,7 @@ class UploadTransfer:
             trust_env=False, cookie_jar=aiohttp.DummyCookieJar(), auto_decompress=False,
             timeout=aiohttp.ClientTimeout(total=30), headers={"Accept-Encoding": "identity"})
 
-    async def put(self, url, *, blob, offset=0, count=None, request_seconds=None):
+    async def put(self, url, *, blob, offset=0, count=None, request_seconds=None, content_type="application/octet-stream"):
         media_url(url, upload=True)
         if self.closed or len(self.tasks) >= self.max_tasks:
             bad("media_transfer_unavailable", "Media upload is closed or at capacity.", status=429)
@@ -235,13 +245,14 @@ class UploadTransfer:
         length = blob.size - offset if count is None else count
         if type(offset) is not int or type(length) is not int or offset < 0 or length <= 0 or offset + length > blob.size:
             bad("invalid_media_slice", "Upload slice is outside the owned file.")
+        content_type = _mime_token(content_type)
         task = asyncio.current_task()
         self.tasks.add(task)
         started = False
         try:
             wait_seconds = self.timeout if request_seconds is None else request_seconds
             async with asyncio.timeout(wait_seconds):
-                headers = {"Accept-Encoding": "identity", "Content-Length": str(length), "Content-Type": "application/octet-stream"}
+                headers = {"Accept-Encoding": "identity", "Content-Length": str(length), "Content-Type": content_type}
                 async with self.session_factory() as session:
                     started = True
                     async with session.request("PUT", url, headers=headers, data=blob.chunks(offset, length), allow_redirects=False,

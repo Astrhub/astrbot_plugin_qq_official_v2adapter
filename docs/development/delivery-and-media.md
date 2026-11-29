@@ -48,6 +48,18 @@ async with await client.qq.begin_upload(
 
 频道只支持图片 URL 或本地 multipart 图片；DM 只支持图片 URL。媒体软上限超过时默认允许按文件发送，可通过 `allow_file_fallback=false` 禁止降级。
 
+
+### Markdown 内嵌图片
+
+素材引用是群聊和单聊里唯一会渲染的图片形式，并且必须带原图尺寸：`![图 #300px #120px](qqbot-media://image/v1/…)`。公网 URL 内嵌发送返回 200 但客户端只显示文字。
+
+「Markdown 图片自动转存素材」默认开启。开启后 `MessageChain` 里的单张图片按魔术头判定格式、用 PIL 解码一次确认可读，取原图宽高，上传为素材后写进正文。文件名取自内容摘要，重启后先按同名查回已有素材，避免重复占用 100 张配额；配额满时返回 `material_quota_exhausted`。关闭该开关时，Markdown 消息带图片仍按原样拒绝。
+
+解码前先按头部声明的尺寸拒绝超过 2500 万像素的画布，避免超大图先分配整块位图；同一张图并发发送只上传一次，上传并发上限 4 并计入发送任务上限，缓存条目随素材 TTL 到期失效后重新上传。
+
+预签名 PUT 的 `Content-Type` 必须等于 prepare 声明的 `content_type`，否则 COS 直接 403；complete 的 `md5` 用文件 MD5，服务端与对象 ETag 比对。
+
+「回复消息默认 Markdown」只作用于直接回复；主动工具 `send_by_session` 由「Markdown 默认发送」控制，插件显式调用 `.use_markdown()` 时两者都不生效。
 ## 原生响应与生命周期
 
 `NativeUploadHandle`、`with_options(owner=...)` 和流任务都绑定平台代次。插件卸载、配置重载或 route 改变后，句柄必须关闭并返回 stale 错误。调用方创建的输入流仍由调用方管理；句柄只关闭适配器创建的临时副本。

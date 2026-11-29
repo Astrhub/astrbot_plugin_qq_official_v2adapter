@@ -45,6 +45,10 @@ INTENT_I18N_RESOURCES = {
     "zh-CN": {
         "appid": {"description": "QQ AppID"},
         "secret": {"description": "QQ AppSecret"},
+        "markdown_image_material": {"description": "Markdown 图片转存素材",
+                                    "hint": "Markdown 消息里的图片会先上传为素材再内嵌，公网图片同样处理；关闭后这类消息仍按原样拒绝。"},
+        "reply_markdown": {"description": "回复消息默认 Markdown",
+                           "hint": "直接回复消息（非主动工具）默认以 Markdown 发送；主动工具仍遵循“Markdown 默认发送”。"},
         "intent_public_guild_messages": {"description": "公域频道消息",
                                          "hint": "接收公域频道中 @ 机器人的消息。"},
         "intent_interaction": {"description": "按钮与指令互动",
@@ -57,6 +61,10 @@ INTENT_I18N_RESOURCES = {
     "en-US": {
         "appid": {"description": "QQ AppID"},
         "secret": {"description": "QQ AppSecret"},
+        "markdown_image_material": {"description": "Store Markdown images as materials",
+                                    "hint": "Images in Markdown messages are uploaded as materials before being inlined, including public URLs; turning this off rejects such messages as before."},
+        "reply_markdown": {"description": "Markdown replies by default",
+                           "hint": "Direct replies, not the proactive tool, follow this default; the proactive tool keeps the Markdown default setting."},
         "intent_public_guild_messages": {"description": "Public guild messages",
                                          "hint": "Receive @-mention messages in public guilds."},
         "intent_interaction": {"description": "Button and command interactions",
@@ -123,6 +131,10 @@ class QQOfficialV2(Star):
                     config_metadata={
                         "secret": {"description": "QQ AppSecret", "type": "string", "secret": True},
                         "appid": {"description": "QQ AppID", "type": "string"},
+                        "markdown_image_material": {"description": "Markdown 图片转存素材", "type": "bool",
+                                                    "hint": "Markdown 消息里的图片会先上传为素材再内嵌，公网图片同样处理。"},
+                        "reply_markdown": {"description": "回复消息默认 Markdown", "type": "bool",
+                                           "hint": "直接回复消息默认以 Markdown 发送，主动工具仍按 Markdown 默认发送设置。"},
                         **{name: {"description": name, "hint": name, "type": "bool"} for name in INTENT_SWITCH_FIELDS},
                         **{key: {"invisible": True} for key in
                            ("environment", "transport", "intents", "shard", "shard_mode", "logo_token")},

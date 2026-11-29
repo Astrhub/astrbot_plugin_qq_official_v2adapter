@@ -106,6 +106,8 @@ function save() {
     const base = {
       appid: props.state.view.fields?.appid || "",
       use_markdown: props.state.view.fields?.use_markdown !== false,
+      reply_markdown: props.state.view.fields?.reply_markdown !== false,
+      markdown_image_material: props.state.view.fields?.markdown_image_material !== false,
       type: props.state.view.fields?.type || "qq_official_v2",
       intents: Number(props.state.view.fields?.intents ?? 1174409216),
       shard_mode: props.state.view.fields?.shard_mode || "auto",
@@ -276,6 +278,14 @@ onBeforeUnmount(() => { window.removeEventListener("pagehide", leave); leave(); 
         <label class="wide check-row">
           <input v-model="state.form.use_markdown" type="checkbox">
           {{ t("conn.useMarkdown") }}
+        </label>
+        <label class="wide check-row">
+          <input v-model="state.form.reply_markdown" type="checkbox">
+          {{ t("conn.replyMarkdown") }}
+        </label>
+        <label class="wide check-row">
+          <input v-model="state.form.markdown_image_material" type="checkbox">
+          {{ t("conn.markdownImageMaterial") }}
         </label>
         <label class="wide check-row">
           <input v-model="state.form.enable" type="checkbox">
