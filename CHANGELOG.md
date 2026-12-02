@@ -1,5 +1,11 @@
 # 更新日志
 
+## v0.9.1
+
+- 适配 AstrBot 4.30.0，宿主最低版本升至 `>=4.30.0`：移除已下线的 `SessionServiceManager` 与 `SessionPluginManager` 导入，会话黑名单与插件开关改按 `context.get_config(umo)` 生效配置判定，并补回宿主移出的 `use_markdown` 平台配置元数据。
+- 兼容 AstrBot 4.30 会话自动命名：新增有界异步显示名缓存（支持群聊、子频道与单聊），通过非阻塞后台预热拉取群名、人数与单聊昵称并填充入站消息与互动事件，使平台会话列表可自动显示 `群名(umo)` / `昵称(umo)` 且不阻塞消息投递。
+- 补充 `host_ready`、`catalog_loaded`、`catalog_unloaded` 生命周期钩子的中文描述，同步 QQ Bot API V2 `20261127` 群消息撤回错误码（`40064009`、`40064010`）文档镜像。
+
 ## v0.9.0
 
 - 宿主最低版本升至 AstrBot `>=4.29.4`；支持宿主便携按钮（`ActionRow`/`Button`）在群聊和单聊 Markdown 消息中转换为 QQ 内联键盘，并将点击回调桥接为宿主 `ButtonInteraction` 事件，自带帮助菜单与确认卡同步迁移至便携按钮。
