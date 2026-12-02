@@ -1,7 +1,13 @@
-<!-- 来源: https://bot.q.qq.com/wiki/develop/api-v2/changelog.html · 抓取 2026-11-24 -->
+<!-- 来源: https://bot.q.qq.com/wiki/develop/api-v2/changelog.html · 抓取 2026-12-02 -->
 
 # 变更记录
 
+
+## 20261127
+
+### 优化
+
+- **群消息撤回**：支持通过错误码区分消息已撤回与被其他成员撤回的场景。
 
 ## 20261117
 

@@ -5,9 +5,9 @@
   "site_version": "v1.51.0",
   "app_js": "https://qq-ai.cdn-go.cn/web/bot-docs/-/v1.51.0/assets/js/app.f79e2409.js",
   "fetched_at": "2026-11-24T08:59:20+08:00",
-  "incremental_fetched_at": "2026-11-16T20:29:16+08:00",
-  "incremental_site_version": "v1.50.0",
-  "incremental_app_js": "https://qq-ai.cdn-go.cn/web/bot-docs/-/v1.50.0/assets/js/app.83c054bf.js",
+  "incremental_fetched_at": "2026-12-02T10:36:00+08:00",
+  "incremental_site_version": "v1.52.0",
+  "incremental_app_js": null,
   "v2_route_count_including_aliases": 210,
   "canonical_page_count": 193,
   "successful_page_count": 193,
@@ -360,8 +360,8 @@
       "page_last_updated": "8/12/2026, 8:40:14 PM",
       "raw_bytes": 19506,
       "raw_sha256": "92854130e87cb45aeb9c2f905260b0360016e9f8574282410aefbb74f4464846",
-      "markdown_bytes": 1728,
-      "markdown_sha256": "de516b160bb71fa549395c22787ae931b47f3627f409a3aeb30d47d430476504",
+      "markdown_bytes": 1967,
+      "markdown_sha256": "772d6f8761781ab4b90060d7b4badf007f49bc35b75118eae650cadf00144238",
       "comparison_with_20260919": "changed"
     },
     {
@@ -1018,8 +1018,8 @@
       "page_last_updated": "11/17/2026, 4:00:17 PM",
       "raw_bytes": 21293,
       "raw_sha256": "f510327ca48e8d84de9ec953450e83e5de73bf7f265e2a94f0ae41d88c2ef7a1",
-      "markdown_bytes": 3320,
-      "markdown_sha256": "29d96cdfc139ebd9760bed91faca8ada7313e8ac712a0b279e2e06867f5576e1",
+      "markdown_bytes": 3449,
+      "markdown_sha256": "38b066265e97319a7fb00a03581a40e317f8fee1e25588873b0e9c884c2688ec",
       "comparison_with_20260919": "changed"
     },
     {
@@ -3105,6 +3105,25 @@
       "develop/api-v2/server-inter/message/material-management.md: official image syntax kept inside a code span",
       "develop/api-v2/server-inter/message/type/markdown.md: emoji link kept as the local link form"
     ]
+  },
+  "comparison_20261202": {
+    "checked_at": "2026-12-02T10:36:00+08:00",
+    "source_checked": "targeted incremental check of changelog, group/c2c recall, error code reference, and message overview pages via web_fetch (no raw HTML full crawl)",
+    "site_version_observed": "v1.52.0",
+    "markdown_updated": [
+      "develop/api-v2/autogen/api/v2_groups_group_openid_messages_message_id.delete.md",
+      "develop/api-v2/changelog.md"
+    ],
+    "checked_unchanged": [
+      "develop/api-v2/autogen/api/v2_users_user_openid_messages_message_id.delete.md",
+      "develop/api-v2/openapi/error/error.md",
+      "develop/api-v2/server-inter/message/overview.md"
+    ],
+    "official_changes": [
+      "changelog 20261127: group message recall distinguishes already-recalled vs recalled-by-other-member via error codes",
+      "v2_groups_group_openid_messages_message_id.delete: added error codes 40064009 (recalled by another member) and 40064010 (already recalled by this bot)"
+    ],
+    "raw_html_metadata_note": "raw_bytes, raw_sha256, last_modified, and page_last_updated retain the 2026-11-24 full crawl values because raw HTML bytes were not fetched in this targeted update"
   },
   "validation_20261025": {
     "validated_at": "2026-10-25T16:40:49+08:00",
