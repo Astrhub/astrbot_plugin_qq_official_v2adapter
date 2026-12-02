@@ -45,6 +45,8 @@ INTENT_I18N_RESOURCES = {
     "zh-CN": {
         "appid": {"description": "QQ AppID"},
         "secret": {"description": "QQ AppSecret"},
+        "use_markdown": {"description": "主动消息使用 Markdown",
+                         "hint": "启用后，机器人主动发送消息默认以 Markdown 模式发送；插件显式调用 use_markdown() 指定行为时不受此配置影响。"},
         "markdown_image_material": {"description": "Markdown 图片转存素材",
                                     "hint": "Markdown 消息里的图片会先上传为素材再内嵌，公网图片同样处理；关闭后这类消息仍按原样拒绝。"},
         "reply_markdown": {"description": "回复消息默认 Markdown",
@@ -61,6 +63,8 @@ INTENT_I18N_RESOURCES = {
     "en-US": {
         "appid": {"description": "QQ AppID"},
         "secret": {"description": "QQ AppSecret"},
+        "use_markdown": {"description": "Markdown proactive messages by default",
+                         "hint": "When enabled, proactive messages default to Markdown unless a plugin explicitly calls use_markdown()."},
         "markdown_image_material": {"description": "Store Markdown images as materials",
                                     "hint": "Images in Markdown messages are uploaded as materials before being inlined, including public URLs; turning this off rejects such messages as before."},
         "reply_markdown": {"description": "Markdown replies by default",
@@ -131,6 +135,8 @@ class QQOfficialV2(Star):
                     config_metadata={
                         "secret": {"description": "QQ AppSecret", "type": "string", "secret": True},
                         "appid": {"description": "QQ AppID", "type": "string"},
+                        "use_markdown": {"description": "主动消息使用 Markdown", "type": "bool",
+                                         "hint": "启用后，机器人主动发送消息默认以 Markdown 模式发送；插件显式调用 use_markdown() 指定行为时不受此配置影响。"},
                         "markdown_image_material": {"description": "Markdown 图片转存素材", "type": "bool",
                                                     "hint": "Markdown 消息里的图片会先上传为素材再内嵌，公网图片同样处理。"},
                         "reply_markdown": {"description": "回复消息默认 Markdown", "type": "bool",

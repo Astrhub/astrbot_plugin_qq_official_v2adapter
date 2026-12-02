@@ -5,7 +5,6 @@ import hashlib
 from datetime import UTC, datetime
 
 from astrbot.core.provider.register import llm_tools
-from astrbot.core.star.session_plugin_manager import SessionPluginManager
 
 from . import PLATFORM_TYPES, PLUGIN_NAME
 from .errors import V2Error, unsupported
@@ -78,7 +77,20 @@ class GroupTools:
     def __init__(self, owner, *, active=None, session_allowed=None):
         self.owner = owner
         self._active = active or self._registered_tool_active
-        self._session_allowed = session_allowed or SessionPluginManager.is_plugin_enabled_for_session
+        self._session_allowed = session_allowed or self._session_plugin_enabled
+
+    async def _session_plugin_enabled(self, umo, plugin_name):
+        config = self.owner.context.get_config(umo)
+        plugin = self.owner.context.get_registered_star(plugin_name)
+        if plugin is not None and plugin.reserved:
+            return True
+        disabled = config.get("disabled_plugins", [])
+        if isinstance(disabled, list) and plugin_name in disabled:
+            return False
+        allowed = config.get("plugin_set", ["*"])
+        if isinstance(allowed, list) and "*" not in allowed and plugin_name not in allowed:
+            return False
+        return True
 
     def _registered_tool_active(self, name):
         module = type(self.owner).__module__

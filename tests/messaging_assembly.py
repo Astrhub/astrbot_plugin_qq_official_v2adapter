@@ -55,6 +55,14 @@ async def messaging_roundtrip(lifecycle, client, headers, owner, instance, callb
             panel_id = "assembly-panel" if panel_requests.count(("POST", "/v2/panels")) == 1 else "assembly-panel-2"
             panels[panel_id] = {**data, "panel_id": panel_id, "version": 1}
             return web.json_response({"panel_id": panel_id})
+        if request.method == "GET" and request.path == "/v2/groups/group-one/info":
+            assert request.headers["X-Union-Appid"] == "new-fixture-app"
+            assert request.headers["Authorization"].startswith("QQBot ")
+            return web.json_response({"group_openid": "group-one", "group_name": "Assembly Group", "group_member_num": 12})
+        if request.method == "GET" and request.path == "/v2/users/user-one/info":
+            assert request.headers["X-Union-Appid"] == "new-fixture-app"
+            assert request.headers["Authorization"].startswith("QQBot ")
+            return web.json_response({"username": "Assembly User", "avatar": "https://q.qlogo.cn/u", "allow_proactive_msg": True})
         assert request.method == "POST" and request.path in {"/v2/groups/group-one/messages", "/v2/users/user-one/messages"}
         assert request.headers["X-Union-Appid"] == "new-fixture-app"
         assert request.headers["Authorization"].startswith("QQBot ")

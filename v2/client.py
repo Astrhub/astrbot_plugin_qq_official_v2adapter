@@ -141,6 +141,7 @@ class ClientState:
         self.history = None
         self.profiles = None
         self.reads = None
+        self.session_names = None
 
     def revoke_owner(self, owner):
         """Invalidate views of an unloaded plugin without retaining live instances."""

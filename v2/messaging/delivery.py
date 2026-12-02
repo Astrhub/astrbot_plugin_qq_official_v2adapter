@@ -5,8 +5,9 @@ import sqlite3
 from ..errors import V2Error
 from ..models import text_id
 from ..profiles.display import enrich_chat
+from ..profiles.session_names import valid_display_name
 from ..protocol import CHAT_EVENTS, RawEnvelope
-from .convert import convert_chat
+from .convert import author_nickname, convert_chat
 from .history import apply_reply_time, record_chat
 
 
@@ -119,6 +120,17 @@ class ChatConsumer:
                 return True
             if profiles := getattr(self.adapter.owner, "profiles", None):
                 enrich_chat(chat, profiles)
+            if session_names := getattr(self.adapter, "session_names", None):
+                if chat.route.scene in {"group", "channel"} and chat.message.group and chat.message.group.group_name:
+                    session_names.remember(
+                        chat.route.scene,
+                        chat.route.target,
+                        name=chat.message.group.group_name,
+                        member_count=chat.message.group.member_count,
+                    )
+                elif chat.route.scene == "c2c" and chat.message.sender and chat.message.sender.nickname:
+                    session_names.remember("c2c", chat.route.target, name=chat.message.sender.nickname)
+                session_names.apply(chat.route, chat.message)
             event = self.adapter.create_event(chat.message)
             self.slots.admit(event)
             unpin = self.store.pin_delivery(chat)
@@ -143,11 +155,70 @@ class ChatConsumer:
         self.state = "idle"
         return did_core
 
+    def _has_cached_c2c_nickname(self, user_id):
+        profiles = getattr(self.adapter.owner, "profiles", None)
+        if profiles is None:
+            return False
+        try:
+            profile = profiles.get_member(
+                self.adapter.identity.robot, "c2c", user_id, user_id, kind="user_openid"
+            )
+            entry = profile["fields"].get("nickname")
+            return bool(entry and isinstance(entry.get("value"), str) and entry["value"].strip())
+        except (V2Error, sqlite3.Error):
+            return False
+
+    async def _warm_next(self):
+        names = getattr(self.adapter, "session_names", None)
+        if names is None or not self.slots.available(self.adapter._event_queue):
+            return
+        core = getattr(self.adapter, "core", None)
+        if core is not None:
+            confirmed = self.inbox.completed_nonchat(self.owner_key)
+            if confirmed and confirmed["payload"].get("t") == "READY":
+                return
+        pending = self.inbox.pending(
+            self.owner_key,
+            1,
+            priority=getattr(self.adapter, "extensions", None) is not None,
+            core_ready=core is not None and core.task is not None,
+        )
+        if not pending:
+            return
+        payload = pending[0]["payload"]
+        if not isinstance(payload, dict) or payload.get("op") != 0 or payload.get("t") not in CHAT_EVENTS:
+            return
+        data = payload.get("d")
+        if not isinstance(data, dict):
+            return
+        _, scene, field = CHAT_EVENTS[payload["t"]]
+        if scene == "group":
+            if valid_display_name(data.get("group_name")):
+                return
+            target = data.get("group_openid")
+        elif scene == "channel":
+            if valid_display_name(data.get("channel_name")):
+                return
+            target = data.get("channel_id")
+        elif scene == "c2c":
+            author = data.get("author")
+            if not isinstance(author, dict) or author_nickname(author, scene):
+                return
+            target = author.get(field)
+            if isinstance(target, str) and target and self._has_cached_c2c_nickname(target):
+                return
+        else:
+            return
+        if not isinstance(target, str) or not target:
+            return
+        await names.warm(scene, target)
+
     async def run(self):
         while not self.closed:
             try:
                 self.adapter.check_generation()
                 if self.adapter.runtime_status()["message_ready"]:
+                    await self._warm_next()
                     if self.step():
                         await self.sleep(0)
                         continue

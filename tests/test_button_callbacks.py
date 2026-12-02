@@ -647,8 +647,6 @@ async def test_slow_callback_business_does_not_occupy_ack_intake(dispatch, monke
 
 
 async def test_group_callback_obeys_profile_allowlist_admin_exemption_and_session_gates(callback_case, monkeypatch):
-
-    from astrbot.core import sp
     s, event, star, seen = callback_case
     config = s.owner.context.get_config()
     umo = event.unified_msg_origin
@@ -682,25 +680,27 @@ async def test_group_callback_obeys_profile_allowlist_admin_exemption_and_sessio
     assert seen == ["admin-allowed", "profile-allowed"]
 
     seen.clear()
-    button = event.qq.callback_button(star.direct, label="确认", data="session-off")
-    await event.send(MessageChain([Json(card(button))]))
-    await sp.put_async("umo", umo, "session_service_config", {"session_enabled": False})
-    try:
-        s.service.accept(interaction(s.config, token=button["action"]["data"], interaction_id="sess-off", event_id="sess-off-env"), NOW)
-        await settle(s)
-        assert not seen and s.service.records()[0]["error"]["code"] == "callback_session_disabled"
-    finally:
-        await sp.remove_async("umo", umo, "session_service_config")
+    for index, blocked in enumerate((umo, "group-one")):
+        button = event.qq.callback_button(star.direct, label="确认", data=f"session-off-{index}")
+        await event.send(MessageChain([Json(card(button))]))
+        profile["platform_settings"]["id_blacklist"] = [blocked]
+        try:
+            s.service.accept(interaction(s.config, token=button["action"]["data"], interaction_id=f"sess-off-{index}", event_id=f"sess-off-env-{index}"), NOW)
+            await settle(s)
+            assert not seen and s.service.records()[0]["error"]["code"] == "callback_session_disabled"
+        finally:
+            profile["platform_settings"].pop("id_blacklist", None)
 
     button = event.qq.callback_button(star.direct, label="确认", data="plugin-off")
     await event.send(MessageChain([Json(card(button))]))
-    await sp.put_async("umo", umo, "session_plugin_config", {umo: {"disabled_plugins": ["third-party-buttons"]}})
+    profile["disabled_plugins"] = ["third-party-buttons"]
     try:
         s.service.accept(interaction(s.config, token=button["action"]["data"], interaction_id="session-plugin", event_id="session-plugin-envelope"), NOW)
         await settle(s)
         assert not seen and s.service.records()[0]["business"] == "rejected"
+        assert s.service.records()[0]["error"]["code"] == "callback_unavailable"
     finally:
-        await sp.remove_async("umo", umo, "session_plugin_config")
+        profile.pop("disabled_plugins", None)
 
 
 async def test_c2c_callback_obeys_friend_allowlist_and_host_admin_exemption(callback_case):

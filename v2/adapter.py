@@ -25,6 +25,7 @@ from .messaging.streaming import StreamingCore
 from .messaging.typing import TypingCore
 from .models import InstanceKey
 from .profiles.service import Profiles
+from .profiles.session_names import SessionDisplayNames
 from .protocol import RequestSpec
 from .sdk.api.groups import GroupReads
 from .sdk.events import EventBus
@@ -95,6 +96,8 @@ class V2Adapter(Platform):
         self.client._state.status = self.runtime_status
         self.http = HTTPTransport(identity, platform_config["secret"], guard=self.check_generation)
         self.client._state.http = self.http
+        self.session_names = SessionDisplayNames(identity, self.http, guard=self.check_generation)
+        self.client._state.session_names = self.session_names
         self.reads = GroupReads(identity, self.http, RequestSpec)
         self.client._state.reads = self.reads
         self.profiles = Profiles(identity, self.owner.profiles, self.reads,
@@ -258,7 +261,7 @@ class V2Adapter(Platform):
                 except Exception:
                     return type(service).__name__
                 return None
-            failures = await asyncio.gather(*(close_one(s) for s in (self.consumer, self.core, self.client._state.events, self.profiles, self.extensions, self.management, self.streaming, self.typing, self.sender, self.media, self.webhook, self.gateway, self.ingress, self.http) if s))
+            failures = await asyncio.gather(*(close_one(s) for s in (self.consumer, self.core, self.client._state.events, self.profiles, self.session_names, self.extensions, self.management, self.streaming, self.typing, self.sender, self.media, self.webhook, self.gateway, self.ingress, self.http) if s))
             if any(failures):
                 self.failure = "cleanup_failed"
                 raise V2Error("cleanup_failed", "Some QQ resources exceeded or failed cleanup: " + ", ".join(f for f in failures if f), status=503)

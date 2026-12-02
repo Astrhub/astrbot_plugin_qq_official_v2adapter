@@ -82,12 +82,16 @@ class V2MessageEvent(AstrMessageEvent):
                     group.group_name = info["group_name"]
                 if type(info.get("group_member_num")) is int and info["group_member_num"] >= 0:
                     group.member_count = info["group_member_num"]
+                if session_names := getattr(self.bot._state, "session_names", None):
+                    session_names.remember("group", target, name=group.group_name, member_count=group.member_count)
             elif self.route.scene == "channel":
                 info = await self.qq.get_channel(target)
                 if info.get("id") != target:
                     raise V2Error("invalid_management_response", "QQ channel identity differs from the requested channel.", status=502)
                 if isinstance(info.get("name"), str):
                     group.group_name = info["name"]
+                if session_names := getattr(self.bot._state, "session_names", None):
+                    session_names.remember("channel", target, name=group.group_name)
                 guild_id = info.get("guild_id") or (self.raw_data if isinstance(self.raw_data, dict) else {}).get("d", {}).get("guild_id") if bound else info.get("guild_id")
                 if isinstance(guild_id, str) and guild_id:
                     guild = await self.qq.get_guild(guild_id)
