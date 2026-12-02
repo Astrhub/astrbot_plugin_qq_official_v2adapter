@@ -392,6 +392,10 @@ def convert_chat(identity, envelope, *, isolated=False, bot_id="", store=None):
     if (scene == "group" and isinstance(group_name, str) and 1 <= len(group_name) <= 256
             and not any(ord(c) < 32 or ord(c) == 127 for c in group_name)):
         message.group.group_name = group_name
+    channel_name = data.get("channel_name")
+    if (scene == "channel" and isinstance(channel_name, str) and 1 <= len(channel_name) <= 256
+            and not any(ord(c) < 32 or ord(c) == 127 for c in channel_name)):
+        message.group.group_name = channel_name
     message.message, message.message_str = parts, "".join(plain)
     message.raw_message, message.timestamp = copy.deepcopy(payload), int(sent_at)
     message.v2_source = source

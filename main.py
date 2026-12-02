@@ -45,6 +45,8 @@ INTENT_I18N_RESOURCES = {
     "zh-CN": {
         "appid": {"description": "QQ AppID"},
         "secret": {"description": "QQ AppSecret"},
+        "use_markdown": {"description": "主动消息使用 Markdown",
+                         "hint": "启用后，机器人主动发送消息默认以 Markdown 模式发送；插件显式调用 use_markdown() 指定行为时不受此配置影响。"},
         "markdown_image_material": {"description": "Markdown 图片转存素材",
                                     "hint": "Markdown 消息里的图片会先上传为素材再内嵌，公网图片同样处理；关闭后这类消息仍按原样拒绝。"},
         "reply_markdown": {"description": "回复消息默认 Markdown",
@@ -61,6 +63,8 @@ INTENT_I18N_RESOURCES = {
     "en-US": {
         "appid": {"description": "QQ AppID"},
         "secret": {"description": "QQ AppSecret"},
+        "use_markdown": {"description": "Markdown proactive messages by default",
+                         "hint": "When enabled, proactive messages default to Markdown unless a plugin explicitly calls use_markdown()."},
         "markdown_image_material": {"description": "Store Markdown images as materials",
                                     "hint": "Images in Markdown messages are uploaded as materials before being inlined, including public URLs; turning this off rejects such messages as before."},
         "reply_markdown": {"description": "Markdown replies by default",
@@ -131,6 +135,8 @@ class QQOfficialV2(Star):
                     config_metadata={
                         "secret": {"description": "QQ AppSecret", "type": "string", "secret": True},
                         "appid": {"description": "QQ AppID", "type": "string"},
+                        "use_markdown": {"description": "主动消息使用 Markdown", "type": "bool",
+                                         "hint": "启用后，机器人主动发送消息默认以 Markdown 模式发送；插件显式调用 use_markdown() 指定行为时不受此配置影响。"},
                         "markdown_image_material": {"description": "Markdown 图片转存素材", "type": "bool",
                                                     "hint": "Markdown 消息里的图片会先上传为素材再内嵌，公网图片同样处理。"},
                         "reply_markdown": {"description": "回复消息默认 Markdown", "type": "bool",
@@ -299,10 +305,12 @@ class QQOfficialV2(Star):
 
     @filter.on_astrbot_loaded()
     async def host_ready(self):
+        """AstrBot 启动完成后标记指令目录已就绪。"""
         self.catalog_ready = True
 
     @filter.on_plugin_loaded()
     async def catalog_loaded(self, plugin):
+        """插件加载后清理面板稳定目录缓存，并在本插件重载后恢复已启用的 QQ V2 平台实例。"""
         if self.panels:
             self.panels.stable.clear()
         if plugin is not self.context.get_registered_star(PLUGIN_NAME):
@@ -319,6 +327,7 @@ class QQOfficialV2(Star):
 
     @filter.on_plugin_unloaded()
     async def catalog_unloaded(self, plugin):
+        """插件卸载后清理面板稳定目录缓存，并回收该插件在各 QQ V2 实例上的事件订阅与归属。"""
         if self.panels:
             self.panels.stable.clear()
 

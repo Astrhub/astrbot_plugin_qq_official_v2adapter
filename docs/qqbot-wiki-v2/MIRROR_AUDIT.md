@@ -75,3 +75,13 @@ changelog 字段已写入对应表格：C2C User 增加 `avatar`；群消息/群
 - 单聊发送页的 `msg_id` 行仍写 5 分钟，与同页 60 分钟被动窗口冲突，新增一条镜像校注说明插件口径，官方行文未改。
 - `20261117` 的群与 C2C 60 分钟窗口已随 `981063d` 落到代码；本分支让重复观察的来源保留最早时间并按当前窗口重算到期，避免旧行沿用 300 秒。上文“插件侧的群来源有效期仍按 300 秒截断”是当次只做文档增量时的状态。
 - 群成员批量移除页删除的 `add_to_member_blacklist` 入参与响应字段已从插件请求和校验里移除，`blacklist` 选择改为显式 `unsupported`。
+
+## 2026-12-02 差异补页
+
+按官方变更记录 `20261127` 增量更新 2 页（`changelog.md` 与 `autogen/api/v2_groups_group_openid_messages_message_id.delete.md`），未整库重抓。
+
+1. `changelog.md` 新增 `20261127` 优化项：群消息撤回支持通过错误码区分消息已撤回与被其他成员撤回的场景。
+2. 撤回群聊消息页错误码表在 `40064004` 与 `50065001` 之间新增 `40064009`（操作失败，消息已被其他成员撤回）与 `40064010`（操作失败，消息已被本机器人撤回，无法重复操作；排查建议为“机器人已经撤回过消息，重复撤回”）。
+3. 同期核对撤回单聊消息页（`v2_users_user_openid_messages_message_id.delete.md`）、公共错误码页（`openapi/error/error.md`）与消息收发概述页（`server-inter/message/overview.md`），这三页未加入上述群撤回错误码。
+
+同日页面静态资源版本为 `v1.52.0`。本轮只核对渲染后的正文，未下载原始 HTML 字节流，因此 `MANIFEST.json` 保留 2026-11-24 全量抓取的 `site_version`/`app_js`/`fetched_at` 与各页 `raw_bytes`/`raw_sha256`/`last_modified`/`page_last_updated`，只更新 `incremental_fetched_at`、`incremental_site_version`、2 个已改写 Markdown 文件的字节数与 SHA-256，并新增 `comparison_20261202`。

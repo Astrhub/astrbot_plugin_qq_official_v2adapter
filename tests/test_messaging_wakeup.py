@@ -27,12 +27,15 @@ GROUP_MEMBER = "FEDCBA9876543210FEDCBA9876543210"
 
 @pytest.fixture
 async def host_waking(monkeypatch):
+    from types import SimpleNamespace
+
     # Use the host's real stage with no plugin filters capable of forcing wake.
     monkeypatch.setattr(waking, "star_handlers_registry", StarHandlerRegistry())
     config = {"platform_settings": {}, "wake_prefix": ["/"], "admins_id": [],
               "plugin_set": ["another-plugin"]}
     stage = waking.WakingCheckStage()
-    await stage.initialize(PipelineContext(config, None, "mention-test"))
+    pm = SimpleNamespace(context=SimpleNamespace(get_config=lambda umo=None: config))
+    await stage.initialize(PipelineContext(config, pm, "mention-test"))
     return stage
 
 
@@ -239,11 +242,14 @@ async def test_group_quote_reply_to_own_message_binds_self_and_wakes(config, hos
 
 
 async def test_c2c_quote_reply_to_own_message_wakes_despite_wake_prefix(config, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
     monkeypatch.setattr(waking, "star_handlers_registry", StarHandlerRegistry())
     c2c_config = {"platform_settings": {"friend_message_needs_wake_prefix": True}, "wake_prefix": ["/"],
                   "admins_id": [], "plugin_set": ["another-plugin"]}
     stage = waking.WakingCheckStage()
-    await stage.initialize(PipelineContext(c2c_config, None, "c2c-quote"))
+    pm = SimpleNamespace(context=SimpleNamespace(get_config=lambda umo=None: c2c_config))
+    await stage.initialize(PipelineContext(c2c_config, pm, "c2c-quote"))
     identity = InstanceKey.from_config(config)
     state = MessageStore(tmp_path / "quote-c2c.sqlite3", clock=lambda: NOW)
     try:

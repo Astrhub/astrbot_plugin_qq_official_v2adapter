@@ -120,12 +120,15 @@ def host_config():
 
 
 async def wake(event, host_config, monkeypatch):
+    from types import SimpleNamespace
+
     from astrbot.core.pipeline.context import PipelineContext
     from astrbot.core.pipeline.waking_check import stage as waking
     from astrbot.core.star.star_handler import StarHandlerRegistry
     monkeypatch.setattr(waking, "star_handlers_registry", StarHandlerRegistry())
     stage = waking.WakingCheckStage()
-    await stage.initialize(PipelineContext(host_config, None, "selected-profile"))
+    pm = SimpleNamespace(context=SimpleNamespace(get_config=lambda umo=None: host_config))
+    await stage.initialize(PipelineContext(host_config, pm, "selected-profile"))
     await stage.process(event)
     return stage
 
@@ -158,6 +161,7 @@ async def test_host_at_all_policy_still_reads_real_chain(config, host_config, mo
 async def test_real_empty_mention_waiter_consumes_v2_chain(config, host_config, monkeypatch, enabled):
     import asyncio
     from types import SimpleNamespace
+    from unittest.mock import AsyncMock
 
     from astrbot.builtin_stars.astrbot.main import Main
     from astrbot.core.pipeline.context import PipelineContext
@@ -165,7 +169,13 @@ async def test_real_empty_mention_waiter_consumes_v2_chain(config, host_config, 
     from astrbot.core.utils.session_waiter import FILTERS, USER_SESSIONS, SessionWaiter
     host_config["platform_settings"].update(empty_mention_waiting=enabled, empty_mention_waiting_need_reply=False)
     queue, registered = asyncio.Queue(), asyncio.Event()
-    builtin = Main(SimpleNamespace(get_config=lambda **kwargs: host_config, astrbot_config_mgr=None, get_event_queue=lambda: queue))
+    builtin = Main(SimpleNamespace(
+        get_config=lambda **kwargs: host_config,
+        get_locale=AsyncMock(return_value="zh-CN"),
+        conversation_manager=None,
+        astrbot_config_mgr=None,
+        get_event_queue=lambda: queue,
+    ))
     chat = make_chat(config, text="")
     event = make_event(chat)
     await wake(event, host_config, monkeypatch)
@@ -189,7 +199,7 @@ async def test_real_empty_mention_waiter_consumes_v2_chain(config, host_config, 
             dispatch = ProcessStage()
             manager = SimpleNamespace(context=SimpleNamespace(
                 conversation_manager=None, get_config=lambda **kwargs: host_config))
-            await dispatch.initialize(PipelineContext(host_config, manager, "selected-profile"))
+            await dispatch.initialize(PipelineContext(host_config, manager, "selected-profile", agent_runtimes={"astrbot": None}))
             assert [step async for step in dispatch.process(followup)] == []
             resumed = await asyncio.wait_for(queue.get(), 2)
             assert resumed is not followup and resumed.message_str == "next message"
@@ -230,7 +240,16 @@ async def test_real_result_decorate_and_respond_reach_v2_http(sending, host_conf
     event = make_event(chat, client)
     host_config["platform_settings"].update(reply_prefix="prefix:", reply_with_mention=mention, reply_with_quote=quote)
     host_config["platform_settings"]["segmented_reply"].update(enable=segmented, only_llm_result=False, interval="0,0")
-    ctx = PipelineContext(host_config, SimpleNamespace(context=SimpleNamespace(get_using_tts_provider_async=AsyncMock(return_value=None))), "selected-profile")
+    ctx = PipelineContext(
+        host_config,
+        SimpleNamespace(
+            context=SimpleNamespace(
+                get_using_tts_provider_async=AsyncMock(return_value=None),
+                get_config=lambda umo=None: host_config,
+            )
+        ),
+        "selected-profile",
+    )
     decorate, respond = decorating.ResultDecorateStage(), RespondStage()
     await decorate.initialize(ctx)
     await respond.initialize(ctx)
@@ -246,7 +265,7 @@ async def test_real_result_decorate_and_respond_reach_v2_http(sending, host_conf
             "channel": "/channels/group-one/messages", "dm": "/dms/group-one/messages"}[chat.route.scene]
     assert [p for p, _ in sending.calls] == [path] * (2 if segmented else 1)
     for index, (_, body) in enumerate(sending.calls):
-        expected = ("prefix:first。" if index == 0 else "second！") if segmented else "prefix:first。second！"
+        expected = ("prefix:first" if index == 0 else "second！") if segmented else "prefix:first。second！"
         if has_mention and index == 0:
             expected = '<qqbot-at-user id="user-one" />\n' + expected
         assert body["content"] == expected and body["msg_id"] == "msg-one"
@@ -271,7 +290,16 @@ async def test_disabled_auto_mention_keeps_explicit_plugin_components(sending, h
     chat, client = sending.observe()
     event = make_event(chat, client)
     host_config["platform_settings"].update(reply_with_mention=mention, reply_with_quote=quote)
-    ctx = PipelineContext(host_config, SimpleNamespace(context=SimpleNamespace(get_using_tts_provider_async=AsyncMock(return_value=None))), "selected-profile")
+    ctx = PipelineContext(
+        host_config,
+        SimpleNamespace(
+            context=SimpleNamespace(
+                get_using_tts_provider_async=AsyncMock(return_value=None),
+                get_config=lambda umo=None: host_config,
+            )
+        ),
+        "selected-profile",
+    )
     decorate, respond = decorating.ResultDecorateStage(), RespondStage()
     await decorate.initialize(ctx)
     await respond.initialize(ctx)
@@ -304,7 +332,16 @@ async def test_host_result_pipeline_keeps_json_card_atomic_with_segmentation_and
     host_config["t2i"] = True
     host_config["platform_settings"].update(reply_prefix="decorated:", reply_with_mention=True, reply_with_quote=True)
     host_config["platform_settings"]["segmented_reply"].update(enable=True, only_llm_result=False, interval="0,0")
-    ctx = PipelineContext(host_config, SimpleNamespace(context=SimpleNamespace(get_using_tts_provider_async=AsyncMock(return_value=None))), "selected-profile")
+    ctx = PipelineContext(
+        host_config,
+        SimpleNamespace(
+            context=SimpleNamespace(
+                get_using_tts_provider_async=AsyncMock(return_value=None),
+                get_config=lambda umo=None: host_config,
+            )
+        ),
+        "selected-profile",
+    )
     decorate, respond = decorating.ResultDecorateStage(), RespondStage()
     await decorate.initialize(ctx)
     await respond.initialize(ctx)

@@ -5,6 +5,7 @@ import sqlite3
 from astrbot.core.message.components import At, Reply
 
 from ..errors import V2Error
+from .session_names import valid_display_name
 
 KIND = {"group": "member_openid", "c2c": "user_openid", "channel": "channel_user_id", "dm": "channel_user_id"}
 
@@ -20,11 +21,11 @@ def enrich_chat(chat, store):
             try:
                 profile = store.get_member(route.robot, route.scene, route.target, user, kind=KIND[route.scene])
                 entry = profile["fields"].get("nickname")
-                names[user] = entry["value"] if entry and isinstance(entry["value"], str) and entry["value"] else None
+                names[user] = entry["value"] if entry and valid_display_name(entry.get("value")) else None
             except (V2Error, sqlite3.Error):
                 names[user] = None
         return names[user]
-    if not chat.message.sender.nickname:
+    if not valid_display_name(chat.message.sender.nickname):
         name = name_for(chat.message.sender.user_id)
         if name:
             chat.message.sender.nickname = name

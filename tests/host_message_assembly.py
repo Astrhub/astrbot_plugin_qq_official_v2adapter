@@ -53,14 +53,16 @@ async def host_message_roundtrip(lifecycle, client, owner, instance, callback, r
         assert event.is_at_or_wake_command and event.get_message_str() == "sid"
         assert len(bodies) == 1 and "UMO: 「webhook-fixture:GroupMessage:group-one」" in bodies[0]["markdown"]["content"]
         assert "message_reference" not in bodies[0] and "qqbot-at-user" not in bodies[0]["markdown"]["content"]
-        from astrbot.core import sp
+        for _ in range(40):
+            if instance.session_names.lookup("group", "group-one"):
+                break
+            await asyncio.sleep(0.02)
+        assert instance.session_names.lookup("group", "group-one") == {"name": "Assembly Group", "member_count": 12}
+        from astrbot.core.session_overrides import update_overrides
         from data.plugins.astrbot_plugin_qq_official_v2adapter.v2 import PLUGIN_NAME
         from data.plugins.astrbot_plugin_qq_official_v2adapter.v2.errors import V2Error
         assert (await owner.group_tools.call(event, "find_known_members", query="absent-name"))["candidates"] == []
-        prior = await sp.get_async("umo", event.unified_msg_origin, "session_plugin_config", default=None)
-        filtered = copy.deepcopy(prior or {})
-        filtered.setdefault(event.unified_msg_origin, {})["disabled_plugins"] = [PLUGIN_NAME]
-        await sp.put_async("umo", event.unified_msg_origin, "session_plugin_config", filtered)
+        await update_overrides(event.unified_msg_origin, {"disabled_plugins": [PLUGIN_NAME]})
         try:
             try:
                 await owner.group_tools.call(event, "find_known_members", query="absent-name")
@@ -69,16 +71,21 @@ async def host_message_roundtrip(lifecycle, client, owner, instance, callback, r
             else:
                 raise AssertionError("Disabled plugin tool executed")
         finally:
-            if prior is None:
-                await sp.remove_async("umo", event.unified_msg_origin, "session_plugin_config")
-            else:
-                await sp.put_async("umo", event.unified_msg_origin, "session_plugin_config", prior)
+            await update_overrides(event.unified_msg_origin, {"disabled_plugins": None})
         event, bodies = await receive("/sid")
         assert not event.is_at_or_wake_command and not bodies
         assert not any(h.handler_name == "sid" for h in event.get_extra("activated_handlers"))
 
         event, bodies = await receive(f"<@{GROUP_BOT}> 你好", mention=True)
         assert event.is_at_or_wake_command and event.get_self_id() == GROUP_BOT != instance.bot_id
+        assert event.message_obj.group.group_name == "Assembly Group" and event.message_obj.group.member_count == 12
+        alias = None
+        for _ in range(40):
+            alias = await lifecycle.db.get_umo_alias(event.unified_msg_origin)
+            if alias and alias.auto_name == "Assembly Group":
+                break
+            await asyncio.sleep(0.05)
+        assert alias is not None and alias.auto_name == "Assembly Group"
         assert event.trace.message_outline == event.get_message_outline() == " 你好"
         assert event.message_str == "你好" and event.message_obj.message_str == " 你好"
         assert any(isinstance(p, At) and p.qq == GROUP_BOT for p in event.get_messages())

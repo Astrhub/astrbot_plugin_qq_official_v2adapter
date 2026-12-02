@@ -169,7 +169,7 @@ async def test_both_registered_forms_leave_shared_host_management_metadata_uncha
     try:
         data = await service.get_astrbot_config()
         form = data["metadata"]["platform_group"]["metadata"]["platform"]
-        for key in ("id", "enable", "unified_webhook_mode", "webhook_uuid", "is_sandbox", "use_markdown"):
+        for key in ("id", "enable", "unified_webhook_mode", "webhook_uuid", "is_sandbox"):
             assert form["items"].get(key) == before.get(key)
         for kind, title in [(PLATFORM_TYPE, "QQ 官方 V2（WebSocket）"), (WEBHOOK_TYPE, "QQ 官方 V2（Webhook）")]:
             meta = next(m for m in platform_registry if m.name == kind)

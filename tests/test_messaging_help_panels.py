@@ -286,7 +286,7 @@ def routed_panels(panel_env, monkeypatch):
     e = panel_env
     default = {"wake_prefix": ["/"], "plugin_set": ["*"]}
     router = UmopConfigRouter(None)
-    manager = AstrBotConfigManager(default, router, None)
+    manager = AstrBotConfigManager(default, router, SimpleNamespace(get=lambda *a, **kw: {}))
     manager.abconf_data = {}
     manager.confs["unrelated"] = {"wake_prefix": ["?"], "plugin_set": []}
     context = SimpleNamespace(_config=default, astrbot_config_mgr=manager)

@@ -16,8 +16,6 @@ from astrbot.core.platform.astrbot_message import AstrBotMessage, MessageMember
 from astrbot.core.platform.message_type import MessageType
 from astrbot.core.star.filter.command import CommandFilter
 from astrbot.core.star.filter.command_group import CommandGroupFilter
-from astrbot.core.star.session_llm_manager import SessionServiceManager
-from astrbot.core.star.session_plugin_manager import SessionPluginManager
 from astrbot.core.star.star import star_map
 from astrbot.core.star.star_handler import EventType, star_handlers_registry
 
@@ -49,6 +47,27 @@ def _instance_key(instance):
     return token
 
 
+def _session_enabled(config, umo, group_id=""):
+    raw = config.get("platform_settings", {}).get("id_blacklist")
+    if not raw:
+        return True
+    blacklist = {str(item).strip() for item in raw}
+    blacklist.discard("")
+    return umo not in blacklist and str(group_id or "").strip() not in blacklist
+
+
+def _plugin_enabled(config, plugin):
+    if plugin.reserved:
+        return True
+    disabled = config.get("disabled_plugins", [])
+    if isinstance(disabled, list) and plugin.name in disabled:
+        return False
+    allowed = config.get("plugin_set", ["*"])
+    if isinstance(allowed, list) and "*" not in allowed and plugin.name not in allowed:
+        return False
+    return True
+
+
 class CallbackEvent(V2MessageEvent):
     def __init__(self, adapter, interaction, data):
         route = interaction.route(adapter.identity, isolated=adapter.session_isolated)
@@ -60,6 +79,8 @@ class CallbackEvent(V2MessageEvent):
         message.self_id, message.message_id = adapter.bot_id, ""
         message.sender = MessageMember(interaction.actor, None)
         message.group_id = route.target if route.scene == "group" else ""
+        if session_names := getattr(adapter, "session_names", None):
+            session_names.apply(route, message)
         message.message, message.message_str = [], ""
         message.raw_message = {**copy.deepcopy(interaction.payload), "derived_from_interaction": True}
         message.timestamp, message.v2_source = int(interaction.sent_at), source
@@ -86,6 +107,8 @@ class PortableButtonEvent(V2MessageEvent):
         message.self_id, message.message_id = adapter.bot_id, ""
         message.sender = MessageMember(interaction.actor, None)
         message.group_id = route.target if route.scene == "group" else ""
+        if session_names := getattr(adapter, "session_names", None):
+            session_names.apply(route, message)
         message.message = [ButtonInteraction(action_id=click.action_id, data=copy.deepcopy(click.data),
                                              interaction_id=interaction.interaction_id,
                                              source_message_id=interaction.message_id,
@@ -170,8 +193,7 @@ class CallbackTickets:
         if (plugin.name, fingerprint, instance_key) != (body["plugin"], body["binding"], body["instance"]):
             raise V2Error("ticket_stale", "Callback Star was reloaded or replaced.", status=409)
         config = self._config(route)
-        allowed = config.get("plugin_set", ["*"])
-        if allowed != ["*"] and plugin.name not in allowed and not plugin.reserved:
+        if not _plugin_enabled(config, plugin):
             raise V2Error("callback_unavailable", "Callback plugin is not enabled for this session.", status=403)
         return route, plugin, handler, config
 
@@ -192,8 +214,7 @@ class CallbackTickets:
                 raise V2Error("invalid_callback", "Callback data exceeds 2 KiB.")
         plugin, handler, name, fingerprint, instance_key = self._handler(function=function)
         config = self._config(route)
-        allowed = config.get("plugin_set", ["*"])
-        if allowed != ["*"] and plugin.name not in allowed and not plugin.reserved:
+        if not _plugin_enabled(config, plugin):
             raise V2Error("callback_unavailable", "Callback plugin is disabled for this session.", status=403)
         permission = {"type": 0, "specify_user_ids": [actor]} if audience == "actor" else {"type": 2}
         body = {"platform": self.adapter.identity.platform_id, "generation": self.adapter.identity.generation,
@@ -269,7 +290,7 @@ class CallbackTickets:
         try:
             config = self._config(projected.route)
             projected.role = "admin" if event.actor in config.get("admins_id", []) else "member"
-            if not await SessionServiceManager.is_session_enabled(projected.unified_msg_origin):
+            if not _session_enabled(config, projected.unified_msg_origin, projected.get_group_id()):
                 raise V2Error("callback_session_disabled", "The host disabled this session.", status=403)
             settings = {**DEFAULT_CONFIG["platform_settings"], **config.get("platform_settings", {})}
             gate = WhitelistCheckStage()
@@ -277,13 +298,10 @@ class CallbackTickets:
             await gate.process(projected)
             if projected.is_stopped():
                 raise V2Error("callback_session_denied", "The host session allowlist denied this callback.", status=403)
-            allowed = config.get("plugin_set", ["*"])
-            if allowed != ["*"] and plugin.name not in allowed and not plugin.reserved:
+            if not _plugin_enabled(config, plugin):
                 raise V2Error("callback_unavailable", "Callback plugin is disabled for this session.", status=403)
             projected.set_extra("_session_isolated", self.adapter.session_isolated)
             self._contract(body)
-            if not await SessionPluginManager.filter_handlers_by_session(projected, [handler]):
-                raise V2Error("callback_unavailable", "Plugin is disabled for this session.", status=403)
             for item in handler.event_filters:
                 if not item.filter(projected, config):
                     raise V2Error("callback_filtered", "The registered callback filter denied this event.", status=403)
