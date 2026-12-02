@@ -137,10 +137,12 @@ async def test_consumer_warms_group_channel_and_c2c_auto_names(named_receiver):
     instance.http.request = request
     key = instance.identity.settings_key
 
-    # 1. Group without inbound group_name -> fetched and visible to AstrBot auto-naming.
+    # 1. Group without inbound group_name -> background warm populates cache for auto-naming.
     group_payload = chat_payload("GROUP_AT_MESSAGE_CREATE", message_id="m-group", target="group-one")
     owner.inbox.accept(key, RawEnvelope(group_payload, NOW))
-    await instance.consumer._warm_next()
+    task = instance.consumer._schedule_warm_next()
+    assert task is not None
+    await task
     assert instance.consumer.step()
     group_event = instance._event_queue.get_nowait()
     assert group_event.message_obj.group.group_name == "Elin交流群"
@@ -152,7 +154,9 @@ async def test_consumer_warms_group_channel_and_c2c_auto_names(named_receiver):
     # 2. Channel without inbound channel_name -> fetched via /channels/{id}.
     chan_payload = chat_payload("AT_MESSAGE_CREATE", message_id="m-chan", target="chan-one")
     owner.inbox.accept(key, RawEnvelope(chan_payload, NOW))
-    await instance.consumer._warm_next()
+    task = instance.consumer._schedule_warm_next()
+    assert task is not None
+    await task
     assert instance.consumer.step()
     chan_event = instance._event_queue.get_nowait()
     assert chan_event.message_obj.group.group_name == "闲聊频道"
@@ -163,7 +167,9 @@ async def test_consumer_warms_group_channel_and_c2c_auto_names(named_receiver):
     c2c_payload = chat_payload("C2C_MESSAGE_CREATE", message_id="m-c2c", sender="c2c-user")
     c2c_payload["d"]["author"].pop("username", None)
     owner.inbox.accept(key, RawEnvelope(c2c_payload, NOW))
-    await instance.consumer._warm_next()
+    task = instance.consumer._schedule_warm_next()
+    assert task is not None
+    await task
     assert instance.consumer.step()
     c2c_event = instance._event_queue.get_nowait()
     assert c2c_event.get_sender_name() == "小明"
@@ -174,7 +180,7 @@ async def test_consumer_warms_group_channel_and_c2c_auto_names(named_receiver):
     # 4. C2C with author.username already present -> skips lookup.
     c2c_named = chat_payload("C2C_MESSAGE_CREATE", message_id="m-c2c-named", sender="c2c-other")
     owner.inbox.accept(key, RawEnvelope(c2c_named, NOW))
-    await instance.consumer._warm_next()
+    assert instance.consumer._schedule_warm_next() is None
     assert instance.consumer.step()
     c2c_named_event = instance._event_queue.get_nowait()
     assert c2c_named_event.get_sender_name() == "same-name"
@@ -185,6 +191,138 @@ async def test_consumer_warms_group_channel_and_c2c_auto_names(named_receiver):
         ("GET", "/channels/chan-one"),
         ("GET", "/v2/users/c2c-user/info"),
     ]
+
+
+async def test_session_names_merge_race_and_non_blocking_delivery(named_receiver):
+    owner, instance = named_receiver
+    now = [NOW]
+    owner.profiles.clock = lambda: now[0]
+    instance.session_names.clock = lambda: now[0]
+    gate = asyncio.Event()
+    entered = asyncio.Event()
+    calls = []
+
+    async def request(spec, *, before_send=None):
+        if before_send:
+            before_send()
+        path = urlsplit(spec.url).path
+        calls.append(path)
+        if path == "/v2/groups/g-slow/info":
+            entered.set()
+            await gate.wait()
+            return SimpleNamespace(data={"group_openid": "g-slow", "group_name": "慢响应群", "group_member_num": 15})
+        if path == "/v2/groups/g-race/info":
+            entered.set()
+            await gate.wait()
+            return SimpleNamespace(data={"group_openid": "g-race", "group_name": "旧群名", "group_member_num": 9})
+        if path == "/v2/groups/g-count/info":
+            return SimpleNamespace(data={"group_openid": "g-count", "group_name": "补齐群名", "group_member_num": 30})
+        if path == "/v2/groups/g-nameless/info":
+            return SimpleNamespace(data={"group_openid": "g-nameless", "group_name": "   ", "group_member_num": 7})
+        if path == "/v2/users/u-stale/info":
+            return SimpleNamespace(data={"username": "最新昵称", "avatar": "https://q.qlogo.cn/u", "allow_proactive_msg": True})
+        if path == "/v2/users/u-blank/info":
+            return SimpleNamespace(data={"username": "有效昵称", "avatar": "https://q.qlogo.cn/u", "allow_proactive_msg": True})
+        raise AssertionError(path)
+
+    instance.http.request = request
+    key = instance.identity.settings_key
+
+    # 1. Remember merges fields so cached member_count survives a name-only remember.
+    instance.session_names.remember("group", "g-merge", name="初始群", member_count=42)
+    instance.session_names.remember("group", "g-merge", name="更新群")
+    assert instance.session_names.lookup("group", "g-merge") == {"name": "更新群", "member_count": 42}
+
+    # Member-count-only remember does not suppress the initial name warm; nameless fetch still cools down.
+    instance.session_names.remember("group", "g-count", member_count=12)
+    assert await instance.session_names.warm("group", "g-count") == {"name": "补齐群名", "member_count": 30}
+    assert await instance.session_names.warm("group", "g-nameless") == {"member_count": 7}
+    assert await instance.session_names.warm("group", "g-nameless") == {"member_count": 7}
+    assert calls.count("/v2/groups/g-nameless/info") == 1
+
+    # 2. An in-flight lookup never overwrites a newer remember() entry.
+    in_flight = asyncio.create_task(instance.session_names.warm("group", "g-race"))
+    await asyncio.wait_for(entered.wait(), 1)
+    instance.session_names.remember("group", "g-race", name="最新群名")
+    gate.set()
+    assert await in_flight == {"name": "最新群名"}
+    assert instance.session_names.lookup("group", "g-race") == {"name": "最新群名"}
+
+    # 3. ChatConsumer.run() delivers queued messages without waiting for a slow lookup.
+    entered.clear()
+    gate.clear()
+    instance.runtime_status = lambda: {"message_ready": True}
+    owner.inbox.accept(key, RawEnvelope(chat_payload("GROUP_AT_MESSAGE_CREATE", message_id="m-slow-1", target="g-slow"), NOW))
+    owner.inbox.accept(key, RawEnvelope(chat_payload("GROUP_AT_MESSAGE_CREATE", message_id="m-fast-2", target="g-merge"), NOW))
+    instance.consumer.start()
+    try:
+        first_event = await asyncio.wait_for(instance._event_queue.get(), 1)
+        second_event = await asyncio.wait_for(instance._event_queue.get(), 1)
+        assert not gate.is_set()  # Both queued messages were delivered while the slow lookup was still blocked.
+        assert first_event.message_obj.message_id == "m-slow-1"
+        assert second_event.message_obj.message_id == "m-fast-2"
+        assert second_event.message_obj.group.group_name == "更新群"
+        assert second_event.message_obj.group.member_count == 42
+        first_event.cleanup_temporary_local_files()
+        second_event.cleanup_temporary_local_files()
+        await asyncio.wait_for(entered.wait(), 1)
+        gate.set()
+        for _ in range(40):
+            if instance.session_names.lookup("group", "g-slow"):
+                break
+            await asyncio.sleep(0.01)
+        assert instance.session_names.lookup("group", "g-slow") == {"name": "慢响应群", "member_count": 15}
+    finally:
+        await instance.consumer.close()
+
+    # 4. Whitespace-only inbound names trigger warming and are replaced by apply().
+    blank_group = chat_payload("GROUP_AT_MESSAGE_CREATE", message_id="m-blank-g", target="g-merge")
+    blank_group["d"]["group_name"] = "   "
+    owner.inbox.accept(key, RawEnvelope(blank_group, NOW))
+    assert instance.consumer.step()
+    blank_group_event = instance._event_queue.get_nowait()
+    assert blank_group_event.message_obj.group.group_name == "更新群"
+    blank_group_event.cleanup_temporary_local_files()
+
+    blank_c2c = chat_payload("C2C_MESSAGE_CREATE", message_id="m-blank-u", sender="u-blank")
+    blank_c2c["d"]["author"]["username"] = "   "
+    owner.inbox.accept(key, RawEnvelope(blank_c2c, NOW))
+    task = instance.consumer._schedule_warm_next()
+    assert task is not None
+    await task
+    assert instance.consumer.step()
+    blank_c2c_event = instance._event_queue.get_nowait()
+    assert blank_c2c_event.get_sender_name() == "有效昵称"
+    blank_c2c_event.cleanup_temporary_local_files()
+
+    # 5. Fresh C2C profile cache skips lookup; stale C2C profile triggers refresh and yields to fresh fetch.
+    owner.profiles.merge(
+        instance.identity.robot, "c2c", "u-fresh", "u-fresh",
+        {"nickname": "缓存新昵称"}, source="current_chat", as_of=now[0], received=now[0], kind="user_openid",
+    )
+    fresh_c2c = chat_payload("C2C_MESSAGE_CREATE", message_id="m-fresh-u", sender="u-fresh")
+    fresh_c2c["d"]["author"].pop("username", None)
+    owner.inbox.accept(key, RawEnvelope(fresh_c2c, NOW))
+    assert instance.consumer._schedule_warm_next() is None
+    assert instance.consumer.step()
+    fresh_c2c_event = instance._event_queue.get_nowait()
+    assert fresh_c2c_event.get_sender_name() == "缓存新昵称"
+    fresh_c2c_event.cleanup_temporary_local_files()
+
+    owner.profiles.merge(
+        instance.identity.robot, "c2c", "u-stale", "u-stale",
+        {"nickname": "过期旧昵称"}, source="current_chat", as_of=now[0] - 600, received=now[0] - 600, kind="user_openid",
+    )
+    stale_c2c = chat_payload("C2C_MESSAGE_CREATE", message_id="m-stale-u", sender="u-stale")
+    stale_c2c["d"]["author"].pop("username", None)
+    owner.inbox.accept(key, RawEnvelope(stale_c2c, NOW))
+    task = instance.consumer._schedule_warm_next()
+    assert task is not None
+    await task
+    assert instance.consumer.step()
+    stale_c2c_event = instance._event_queue.get_nowait()
+    assert stale_c2c_event.get_sender_name() == "最新昵称"
+    stale_c2c_event.cleanup_temporary_local_files()
 
 
 def test_channel_name_conversion_validation(config):
@@ -200,25 +338,37 @@ def test_channel_name_conversion_validation(config):
 
 
 async def test_group_tools_default_session_gate_follows_430_config():
-    cfg = {"plugin_set": ["*"], "disabled_plugins": []}
+    target_umo = "p:GroupMessage:g"
+    other_umo = "p:GroupMessage:other"
+    session_cfg = {"plugin_set": ["*"], "disabled_plugins": []}
+    default_cfg = {"plugin_set": ["*"], "disabled_plugins": []}
+    seen_umos = []
     reserved = [False]
+
+    def get_config(umo=None):
+        seen_umos.append(umo)
+        return session_cfg if umo == target_umo else default_cfg
+
     ctx = SimpleNamespace(
-        get_config=lambda umo=None: cfg,
+        get_config=get_config,
         get_registered_star=lambda name: SimpleNamespace(name=name, reserved=reserved[0]),
     )
     tools = GroupTools(SimpleNamespace(context=ctx))
-    assert await tools._session_plugin_enabled("p:GroupMessage:g", "astrbot_plugin_qq_official_v2adapter") is True
+    assert await tools._session_plugin_enabled(target_umo, "astrbot_plugin_qq_official_v2adapter") is True
 
-    cfg["disabled_plugins"] = ["astrbot_plugin_qq_official_v2adapter"]
-    assert await tools._session_plugin_enabled("p:GroupMessage:g", "astrbot_plugin_qq_official_v2adapter") is False
+    session_cfg["disabled_plugins"] = ["astrbot_plugin_qq_official_v2adapter"]
+    assert await tools._session_plugin_enabled(target_umo, "astrbot_plugin_qq_official_v2adapter") is False
+    assert await tools._session_plugin_enabled(other_umo, "astrbot_plugin_qq_official_v2adapter") is True
 
     reserved[0] = True
-    assert await tools._session_plugin_enabled("p:GroupMessage:g", "astrbot_plugin_qq_official_v2adapter") is True
+    assert await tools._session_plugin_enabled(target_umo, "astrbot_plugin_qq_official_v2adapter") is True
 
     reserved[0] = False
-    cfg["disabled_plugins"] = []
-    cfg["plugin_set"] = ["other-plugin"]
-    assert await tools._session_plugin_enabled("p:GroupMessage:g", "astrbot_plugin_qq_official_v2adapter") is False
+    session_cfg["disabled_plugins"] = []
+    session_cfg["plugin_set"] = ["other-plugin"]
+    assert await tools._session_plugin_enabled(target_umo, "astrbot_plugin_qq_official_v2adapter") is False
+    assert await tools._session_plugin_enabled(other_umo, "astrbot_plugin_qq_official_v2adapter") is True
 
-    cfg["plugin_set"] = ["astrbot_plugin_qq_official_v2adapter"]
-    assert await tools._session_plugin_enabled("p:GroupMessage:g", "astrbot_plugin_qq_official_v2adapter") is True
+    session_cfg["plugin_set"] = ["astrbot_plugin_qq_official_v2adapter"]
+    assert await tools._session_plugin_enabled(target_umo, "astrbot_plugin_qq_official_v2adapter") is True
+    assert seen_umos == [target_umo, target_umo, other_umo, target_umo, target_umo, other_umo, target_umo]

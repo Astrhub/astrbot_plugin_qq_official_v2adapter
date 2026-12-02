@@ -118,19 +118,27 @@ class ChatConsumer:
                 self.inbox.retain(self.owner_key, receipt, exc.code, invalid=True)
                 self.last_error, self.state = exc.code, "chat_quarantined"
                 return True
-            if profiles := getattr(self.adapter.owner, "profiles", None):
-                enrich_chat(chat, profiles)
             if session_names := getattr(self.adapter, "session_names", None):
-                if chat.route.scene in {"group", "channel"} and chat.message.group and chat.message.group.group_name:
+                if (
+                    chat.route.scene in {"group", "channel"}
+                    and chat.message.group
+                    and valid_display_name(chat.message.group.group_name)
+                ):
                     session_names.remember(
                         chat.route.scene,
                         chat.route.target,
                         name=chat.message.group.group_name,
                         member_count=chat.message.group.member_count,
                     )
-                elif chat.route.scene == "c2c" and chat.message.sender and chat.message.sender.nickname:
+                elif (
+                    chat.route.scene == "c2c"
+                    and chat.message.sender
+                    and valid_display_name(chat.message.sender.nickname)
+                ):
                     session_names.remember("c2c", chat.route.target, name=chat.message.sender.nickname)
                 session_names.apply(chat.route, chat.message)
+            if profiles := getattr(self.adapter.owner, "profiles", None):
+                enrich_chat(chat, profiles)
             event = self.adapter.create_event(chat.message)
             self.slots.admit(event)
             unpin = self.store.pin_delivery(chat)
@@ -163,20 +171,22 @@ class ChatConsumer:
             profile = profiles.get_member(
                 self.adapter.identity.robot, "c2c", user_id, user_id, kind="user_openid"
             )
+            if profile.get("stale"):
+                return False
             entry = profile["fields"].get("nickname")
-            return bool(entry and isinstance(entry.get("value"), str) and entry["value"].strip())
+            return bool(entry and valid_display_name(entry.get("value")))
         except (V2Error, sqlite3.Error):
             return False
 
-    async def _warm_next(self):
+    def _schedule_warm_next(self):
         names = getattr(self.adapter, "session_names", None)
         if names is None or not self.slots.available(self.adapter._event_queue):
-            return
+            return None
         core = getattr(self.adapter, "core", None)
         if core is not None:
             confirmed = self.inbox.completed_nonchat(self.owner_key)
             if confirmed and confirmed["payload"].get("t") == "READY":
-                return
+                return None
         pending = self.inbox.pending(
             self.owner_key,
             1,
@@ -184,41 +194,41 @@ class ChatConsumer:
             core_ready=core is not None and core.task is not None,
         )
         if not pending:
-            return
+            return None
         payload = pending[0]["payload"]
         if not isinstance(payload, dict) or payload.get("op") != 0 or payload.get("t") not in CHAT_EVENTS:
-            return
+            return None
         data = payload.get("d")
         if not isinstance(data, dict):
-            return
+            return None
         _, scene, field = CHAT_EVENTS[payload["t"]]
         if scene == "group":
             if valid_display_name(data.get("group_name")):
-                return
+                return None
             target = data.get("group_openid")
         elif scene == "channel":
             if valid_display_name(data.get("channel_name")):
-                return
+                return None
             target = data.get("channel_id")
         elif scene == "c2c":
             author = data.get("author")
-            if not isinstance(author, dict) or author_nickname(author, scene):
-                return
+            if not isinstance(author, dict) or valid_display_name(author_nickname(author, scene)):
+                return None
             target = author.get(field)
             if isinstance(target, str) and target and self._has_cached_c2c_nickname(target):
-                return
+                return None
         else:
-            return
+            return None
         if not isinstance(target, str) or not target:
-            return
-        await names.warm(scene, target)
+            return None
+        return names.schedule_warm(scene, target)
 
     async def run(self):
         while not self.closed:
             try:
                 self.adapter.check_generation()
                 if self.adapter.runtime_status()["message_ready"]:
-                    await self._warm_next()
+                    self._schedule_warm_next()
                     if self.step():
                         await self.sleep(0)
                         continue
