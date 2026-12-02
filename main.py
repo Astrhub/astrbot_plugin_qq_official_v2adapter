@@ -305,10 +305,12 @@ class QQOfficialV2(Star):
 
     @filter.on_astrbot_loaded()
     async def host_ready(self):
+        """AstrBot 启动完成后标记指令目录已就绪。"""
         self.catalog_ready = True
 
     @filter.on_plugin_loaded()
     async def catalog_loaded(self, plugin):
+        """插件加载后清理面板稳定目录缓存，并在本插件重载后恢复已启用的 QQ V2 平台实例。"""
         if self.panels:
             self.panels.stable.clear()
         if plugin is not self.context.get_registered_star(PLUGIN_NAME):
@@ -325,6 +327,7 @@ class QQOfficialV2(Star):
 
     @filter.on_plugin_unloaded()
     async def catalog_unloaded(self, plugin):
+        """插件卸载后清理面板稳定目录缓存，并回收该插件在各 QQ V2 实例上的事件订阅与归属。"""
         if self.panels:
             self.panels.stable.clear()
 
