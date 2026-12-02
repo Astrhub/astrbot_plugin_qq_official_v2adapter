@@ -1,5 +1,9 @@
 # 更新日志
 
+## v0.9.2
+
+- 修复定时任务、后台任务或插件唤醒 QQ V2 会话时，`AgentWakeupEvent` 因缺少 `raw_data` 导致插件报错并中断唤醒的问题；真实 QQ 群聊/频道 @ 唤醒行为保持不变。
+
 ## v0.9.1
 
 - 适配 AstrBot 4.30.0，宿主最低版本升至 `>=4.30.0`：移除已下线的 `SessionServiceManager` 与 `SessionPluginManager` 导入，会话黑名单与插件开关改按 `context.get_config(umo)` 生效配置判定，并补回宿主移出的 `use_markdown` 平台配置元数据。
