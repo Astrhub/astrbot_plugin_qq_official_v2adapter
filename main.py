@@ -18,6 +18,7 @@ from .v2 import PLATFORM_TYPE, PLATFORM_TYPES, PLUGIN_NAME, WEBHOOK_TYPE
 from .v2.adapter import DEFAULT_PLATFORM_CONFIG, V2Adapter
 from .v2.connections import Connections
 from .v2.errors import V2Error
+from .v2.event import V2MessageEvent
 from .v2.extensions.keyboard import handle_owned_button
 from .v2.extensions.state import ExtensionStore
 from .v2.group_tools import GroupTools
@@ -83,7 +84,9 @@ INTENT_I18N_RESOURCES = {
 
 class V2Addressed(filter.CustomFilter):
     def filter(self, event, cfg):
-        return event.get_platform_name() in PLATFORM_TYPES and event.raw_data.get("t") in {"GROUP_AT_MESSAGE_CREATE", "AT_MESSAGE_CREATE"}
+        return (type(event) is V2MessageEvent and event.get_platform_name() in PLATFORM_TYPES and
+                isinstance(event.raw_data, dict) and
+                event.raw_data.get("t") in {"GROUP_AT_MESSAGE_CREATE", "AT_MESSAGE_CREATE"})
 
 class QQOfficialV2(Star):
     def __init__(self, context: Context, config):

@@ -195,7 +195,9 @@ async def test_both_registered_forms_leave_shared_host_management_metadata_uncha
             for name in INTENT_BOOL_FIELDS:
                 assert fields[name]["description"] and fields[name]["hint"]
         for kind in PLATFORM_TYPES:
-            event = SimpleNamespace(get_platform_name=lambda: kind, raw_data={"t": "GROUP_AT_MESSAGE_CREATE"})
+            event = object.__new__(plugin_module.V2MessageEvent)
+            event.platform_meta = SimpleNamespace(name=kind)
+            event.raw_data = {"t": "GROUP_AT_MESSAGE_CREATE"}
             assert plugin_module.V2Only().filter(event, {}) and plugin_module.V2Addressed().filter(event, {})
         other = plugin_module.QQOfficialV2(context(), {})
         with pytest.raises(RuntimeError) as exc:
@@ -205,6 +207,16 @@ async def test_both_registered_forms_leave_shared_host_management_metadata_uncha
     finally:
         await owner.terminate()
     assert not any(k in platform_cls_map for k in PLATFORM_TYPES)
+
+
+def test_addressed_filter_rejects_programmatic_wakeup_interface_without_raw_data(plugin_module):
+    wakeup = SimpleNamespace(get_platform_name=lambda: PLATFORM_TYPE)
+    assert plugin_module.V2Addressed().filter(wakeup, {}) is False
+
+    event = object.__new__(plugin_module.V2MessageEvent)
+    event.platform_meta = SimpleNamespace(name=PLATFORM_TYPE)
+    event.raw_data = None
+    assert plugin_module.V2Addressed().filter(event, {}) is False
 
 
 async def test_second_registration_collision_rolls_back_only_owned_class(plugin_module):
