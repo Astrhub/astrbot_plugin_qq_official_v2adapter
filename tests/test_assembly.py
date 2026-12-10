@@ -1,18 +1,20 @@
 """Real host managers, dashboard dispatch and Plugin Pages in a disposable root."""
 
 import asyncio
+import importlib
 import json
-import shutil
 import sys
 import time
 from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
+from zipfile import ZipFile
 
 import httpx
 import jwt
 import pytest
 from inbox_assembly import exercise_inbox_recovery
+from services_assembly import CONSUMERS, PROVIDER, consumers_ready, install_consumers
 
 from v2 import PLATFORM_TYPE, PLUGIN_NAME
 from v2.connection_config import INTENT_BOOL_FIELDS
@@ -22,24 +24,11 @@ from v2.connection_config import INTENT_BOOL_FIELDS
 async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_portal_server):
     plugin_dir = Path("/work/data/plugins") / PLUGIN_NAME
     plugin_dir.parent.mkdir(parents=True, exist_ok=True)
-    plugin_dir.mkdir()
-    for entry in ("main.py", "api.py", "metadata.yaml", "_conf_schema.json", "requirements.txt", ".astrbot-plugin", "assets", "v2", "pages"):
-        source = Path("/plugin") / entry
-        if source.is_dir():
-            shutil.copytree(source, plugin_dir / entry)
-        else:
-            shutil.copy2(source, plugin_dir / entry)
-    import importlib
-    third_party = plugin_dir.parent / "fixture_button_star"
-    third_party.mkdir()
-    (third_party / "metadata.yaml").write_text("name: fixture_button_star\nauthor: fixture\ndesc: Real callback loader test\nversion: v0.0.1\n")
-    (third_party / "main.py").write_text(
-        "from astrbot.api.star import Star\n"
-        "from data.plugins.astrbot_plugin_qq_official_v2adapter.api import button_callback\n"
-        "class ThirdPartyButton(Star):\n"
-        "    @button_callback('confirm')\n"
-        "    async def respond_button(self, event):\n"
-        "        yield event.plain_result('confirmed')\n")
+    with ZipFile("/opt/qq-v2-plugin.zip") as release:
+        for service_id in ("qq-native", "qq-onebot", "qq-events", "qq-transfers"):
+            assert f"{PLUGIN_NAME}/contract/{service_id}/__init__.pyi" in release.namelist()
+        release.extractall(plugin_dir.parent)
+    install_consumers(plugin_dir.parent)
 
     from test_transport_http import MappedSession
     mapped_sessions = []
@@ -84,16 +73,16 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
         assert all(tool.active and type(tool.handler) is partial and tool.handler.args == (owner,)
                    and tool.handler_module_path == metadata.module_path for tool in owned_tools)
         assert all(owner.group_tools._registered_tool_active(tool.name) for tool in owned_tools)
-        from astrbot.core.star.star_handler import star_handlers_registry
-        other_star = lifecycle.star_context.get_registered_star("fixture_button_star")
-        assert other_star and other_star.star_cls and other_star.activated
-        other_handler = star_handlers_registry.get_handler_by_full_name("data.plugins.fixture_button_star.main_respond_button")
-        assert other_handler and type(other_handler.handler) is partial
-        assert other_handler.handler.args == (other_star.star_cls,)
-        assert other_handler.handler.func.__qq_v2_callback_name__ == "confirm"
-        assert other_handler.handler_full_name in other_star.star_handler_full_names
-        verified = next(iter(owner.instances)).extensions.callbacks._handler(function=other_star.star_cls.respond_button)
-        assert verified[1] is other_handler and verified[3]
+        from astrbot.api.star import ServiceUnavailableError
+        from astrbot.core.star.star_manager import PluginDependencyError
+
+        registry = lifecycle.star_context.service
+        assert set(metadata.services) == {"qq-native", "qq-onebot", "qq-events", "qq-transfers"}
+        assert all(registry.probe(PROVIDER, name) for name in metadata.services)
+        first_consumer, second_consumer = await consumers_ready(lifecycle)
+        old_native = await registry.require(PROVIDER, "qq-native", timeout=0)
+        old_list = old_native.list_instances
+        assert first_consumer.token and second_consumer.token and first_consumer.token != second_consumer.token
         assert PLATFORM_TYPE in platform_cls_map
         assert len(owner.instances) == 1
         instance = next(iter(owner.instances))
@@ -227,9 +216,16 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             owner.config["webui_enabled"] = True
             owner.config.save_config()
             old_handler = owner.control.routes[0]
+            with pytest.raises(PluginDependencyError):
+                await lifecycle.plugin_manager.turn_off_plugin(PLUGIN_NAME)
+            await lifecycle.plugin_manager.turn_off_plugin(CONSUMERS[0])
             # Disable through the actual plugin manager; no surviving routes or platform tasks.
             await lifecycle.plugin_manager.turn_off_plugin(PLUGIN_NAME)
             assert owner.stopping and owner.store.closed and not owner.instances
+            await asyncio.wait_for(second_consumer.lost.wait(), 5)
+            assert not registry.probe(PROVIDER, "qq-native")
+            with pytest.raises(ServiceUnavailableError):
+                await old_list()
             assert PLATFORM_TYPE not in platform_cls_map
             assert instance.client_self_id not in lifecycle.platform_manager._platform_tasks
             assert not any(api[0].startswith(f"/{PLUGIN_NAME}/") for api in lifecycle.star_context.registered_web_apis)
@@ -239,6 +235,9 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             assert (await old_handler()).status_code == 503
             await owner.terminate()
             await lifecycle.plugin_manager.turn_on_plugin(PLUGIN_NAME)
+            await lifecycle.plugin_manager.turn_on_plugin(CONSUMERS[0])
+            await consumers_ready(lifecycle)
+            assert (await registry.require(PROVIDER, "qq-native")) is not old_native
             new_owner = lifecycle.star_context.get_registered_star(PLUGIN_NAME).star_cls
             assert new_owner is not owner and not new_owner.stopping
             assert new_owner.store.get(instance.identity.settings_key)["applied"]["title"] == "fixture title"

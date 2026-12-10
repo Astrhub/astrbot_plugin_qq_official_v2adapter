@@ -2,18 +2,9 @@
 
 ## 按钮回调
 
-稳定的第三方插件辅助位于 `api.py`：`button_callback(name)`、`media_card` 和 `MediaInput`。按钮回调必须是已加载 Star 的异步方法：
+第三方插件通过 `qq-events.callback_button` 签发按钮，通过自己的消费服务 `on_button(notice)` 接收点击。签发需要启用 `keyboard_enabled`，并提供带有效事件来源和消费方绑定的群聊或 C2C 引用。完整的注册、发送和回复示例见 [SDK 接入指南](sdk.md#最小接入示例)。
 
-```python
-from data.plugins.astrbot_plugin_qq_official_v2adapter.api import button_callback
-
-class MyStar(Star):
-    @button_callback("confirm")
-    async def confirm(self, event):
-        yield event.plain_result("已确认")
-```
-
-插件还需要在自己的卡片中使用 `event.qq.callback_button(...)` 产生票据。`keyboard_enabled` 默认关闭；票据绑定 handler fingerprint、route、generation、插件实例和设置 revision，默认 TTL 120 秒（可配置 30–300 秒），每个机器人最多保留 4096 条未过期票据。票据单次使用，换代、重载、设置变化、跨 route 或非本插件发布的票据都会失效。
+票据绑定消费服务、会话、平台代次和设置版本，可选 `filter_handler` 还会绑定宿主处理器的过滤条件。适配器在点击时复验这些条件、受众及权限。票据只能消费一次，默认有效期 120 秒，每个机器人最多保留 4096 条未过期票据。私有 `@button_callback` 装饰器已下线，旧版票据失效；宿主便携 `button_action` 仍走原有消息管线。
 
 互动 11/12 先独立 ACK，再运行业务回调；业务最多 8 并发。满载时仍 ACK 并记录 `not_executed`，不自动重放。QQ 管理员身份不等于 AstrBot 管理员身份。
 

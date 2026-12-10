@@ -27,6 +27,7 @@ from v2.messaging.session_sources import SessionSourceIndex
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore
 from v2.models import InstanceKey, RobotKey, SessionRoute
 from v2.protocol import RawEnvelope
+from v2.services import PluginServices
 
 
 @pytest.mark.parametrize("name,target,sender,isolated,umo", [
@@ -56,7 +57,10 @@ def adapter(sending):
     instance = object.__new__(V2Adapter)
     instance.identity = sending.client.identity
     instance.client = sending.client
-    instance.owner = SimpleNamespace(messages=sending.store)
+    instance.session_isolated = False
+    instance.owner = SimpleNamespace(messages=sending.store, instances={instance}, stopping=False)
+    instance.owner.plugin_services = PluginServices(instance.owner)
+    instance.client._state.runtime = instance.owner.plugin_services.runtime
     instance.session_sources = SessionSourceIndex(sending.client.identity, capacity=sending.store.source_capacity)
     return instance
 

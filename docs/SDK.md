@@ -1,13 +1,5 @@
 # QQ V2 SDK 快速参考
 
-本文件保留为旧链接的兼容入口，完整内容已迁移到 [开发者 SDK 指南](development/sdk.md)。
+第三方插件在 AstrBot `>=4.30.4` 中通过 `ctx.service` 获取 `qq-native`、`qq-onebot`、`qq-events` 或 `qq-transfers`。提供方 ID 是 `astrhub/astrbot_plugin_qq_official_v2adapter`。依赖声明、实例选择和可直接使用的消费插件示例见 [SDK 接入指南](development/sdk.md)。
 
-最小用法：
-
-```python
-client = event.bot
-member = await client.qq.get_group_member_info(event.route.target, "成员 OpenID")
-await event.send("你好")
-```
-
-`client.qq` 是官方 V2 原生具名 API，属于插件的主要扩展入口。`client.api` 与 `client.call_action` 仍提供进程内兼容调用，方便已有代码迁移；新代码直接使用具名 SDK 方法。对应关系见 [SDK 迁移指南](development/sdk-migration.md)，兼容边界见 [OneBot v11 说明](ONEBOT.md)。
+普通宿主回复继续用 `event.send(...)`；已有平台代码也可以在事件内使用 `event.bot.qq` 和 `event.bot.api.call_action(...)`。跨插件调用使用 `event.get_extra("qq_v2_ref")` 保留事件来源，不传递 `event.bot`。见[迁移对照](development/sdk-migration.md)和 [OneBot 子集](ONEBOT.md)。

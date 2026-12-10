@@ -152,17 +152,11 @@ jobs:
         run: |
           STAGE=astrbot_plugin_qq_official_v2adapter
           ZIP="${STAGE}-${{ needs.prepare.outputs.tag }}.zip"
-          rm -rf "$STAGE" "$ZIP"
-          mkdir -p "$STAGE"
-          cp -r .astrbot-plugin assets docs pages v2 "$STAGE"/
-          find "$STAGE" -type d -name '__pycache__' -exec rm -rf {} +
-          find "$STAGE" -type f -name '*.pyc' -delete
-          cp CHANGELOG.md LICENSE README.md _conf_schema.json logo.png \
-            api.py main.py metadata.yaml requirements.txt "$STAGE"/
-          zip -qr "$ZIP" "$STAGE"
+          python3 scripts/package-plugin.py "$ZIP"
           test -s "$ZIP"
           unzip -Z1 "$ZIP" > entries.txt
-          for required in main.py api.py metadata.yaml _conf_schema.json \
+          for required in main.py api.py service_protocol.py metadata.yaml _conf_schema.json \
+            contract/{qq-native,qq-onebot,qq-events,qq-transfers}/__init__.pyi \
             requirements.txt v2/__init__.py pages/control/index.html \
             docs/README.md assets/qq.png .astrbot-plugin/i18n/zh-CN.json; do
             grep -qx "${STAGE}/${required}" entries.txt || {

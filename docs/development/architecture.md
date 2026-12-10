@@ -18,7 +18,8 @@ flowchart LR
 
 ## 运行时组件
 
-- `V2Adapter`：绑定一个平台配置和一个不可变 `InstanceKey`，负责启动、撤销、重载和关闭所有子服务。
+- `PluginServices`：在插件初始化时向 AstrBot 注册 `qq-native`、`qq-onebot`、`qq-events` 和 `qq-transfers`。服务层按引用选择当前 `V2Client`，复用平台的 QQ I/O、权限检查和账本。
+- `V2Adapter`：绑定一个平台配置和一个不可变 `InstanceKey`，负责启动、撤销、重载和关闭该实例的子服务。
 - `HTTPTransport`：获取 QQ access token，执行官方 HTTPS 请求，处理 `Retry-After` 和有界退避。
 - `GatewayGroup` / `Gateway`：负责网关发现、分片、Identify/Resume、心跳和断线恢复。
 - `Webhook`：验证官方 Ed25519 签名和挑战请求，把已认证 body 写入收件箱。
@@ -28,6 +29,12 @@ flowchart LR
 - `SendingCore`：统一 AstrBot 消息链、QQ JSON、回复来源、序号、主动/被动模式和防重账本。
 - `MediaService`：读取受宿主解析器允许的本地输入，处理外链转存和官方分片上传。
 - `EventBus`：给插件观察已进入核心的类型化事件，不改变 Intents、传输或宿主聊天投递。
+
+## 服务与平台的生命周期
+
+宿主服务句柄绑定提供插件的本次注册；QQ 引用的 `platform_id` 和 `generation` 则标识具体平台实例。单个平台重载会使旧引用失效，但不等于重新发布四项服务。可验证的实时来源通过不透明的 `source` 引用传递，后台根引用不携带聊天对象。
+
+消费插件通过自己的服务反向接受绑定；订阅、按钮和传输任务绑定到它的注册和平台代次。接收方卸载时只撤销相应资源。跨插件传递普通 JSON，上传句柄、队列和回调执行任务留在提供方进程内。对接方式见 [SDK 接入指南](sdk.md)。
 
 ## 处理顺序
 

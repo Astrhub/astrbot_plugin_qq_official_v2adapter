@@ -14,12 +14,12 @@
 
 1. [架构与数据流](development/architecture.md)：理解传输、持久收件、宿主投递和发送账本的关系。
 2. [连接、代次与配置](development/lifecycle-and-configuration.md)：理解实例身份、重载、WebSocket/Webhook 和 Pages 设置。
-3. [SDK 与事件订阅](development/sdk.md) 与 [事件模型](development/events.md)：使用 `event.bot.qq`、`event.send` 和原生事件观察 API。
+3. [第三方插件接入示例](development/sdk.md)与[事件模型](development/events.md)：通过宿主服务注册表获取 QQ 接口，选择实例、保留事件来源并绑定消费方。
 4. [发送、媒体与幂等](development/delivery-and-media.md)：处理回复来源、流式、上传、unknown 和操作状态。
 5. [扩展、按钮与群工具](development/extensions.md)：接入按钮回调、托管面板和 13 个受控群工具。
 6. [持久化与恢复](development/persistence-and-recovery.md)：理解账本、迁移和 unknown 的恢复边界。
 7. [Vue 控制页面与 SDK 集成](development/vue-control-page.md)：维护 Plugin Pages 前端、ControlAPI 和统一操作调度的边界。
-8. [从 OneBot 兼容调用迁到原生 SDK](development/sdk-migration.md)：把 `call_action` 投影改为 `client.qq` 具名方法。
+8. [从平台 SDK 迁到插件服务](development/sdk-migration.md)：区分原生字段与 OneBot 投影，迁移订阅、按钮和传输任务。
 9. [OneBot v11 说明](ONEBOT.md)：查看进程内兼容调用和 unsupported 边界。
 10. [测试与 CI](development/testing.md)：在与 CI 相同的隔离环境中运行回归测试。
 
@@ -31,7 +31,8 @@
 | 认证与连接 | `v2/connection_config.py`, `v2/connections.py`, `v2/transport/` |
 | 入站收件与宿主投递 | `v2/transport/inbox.py`, `v2/messaging/delivery.py`, `v2/messaging/convert.py` |
 | 发送与来源 | `v2/messaging/outbound.py`, `v2/messaging/reply.py`, `v2/messaging/store.py` |
-| 原生 SDK 与事件 | `v2/sdk/`, `v2/client.py`, `v2/event.py` |
+| 插件间服务与类型声明 | `v2/services/`、`contract/<服务名>/__init__.pyi` |
+| 平台 SDK 与事件 | `v2/sdk/`, `v2/client.py`, `v2/event.py` |
 | 媒体与扩展 | `v2/media/`, `v2/extensions/`, `v2/panels.py` |
 | 管理页面 | `pages/control/`、`dash/`、`v2/web_api.py`、`v2/connections.py`、`v2/settings.py`、`v2/messaging/history.py` |
 | OneBot v11 兼容调用 | `v2/client.py`、`v2/onebot_profiles.py`、本地 `get_msg`/`get_forward_msg` |
@@ -39,6 +40,6 @@
 
 ## 稳定性边界
 
-`event.bot.qq`、`event.send`、`event.bot.qq.events` 和 `event.qq` 是插件的主要公共入口。`client.api` 与 `client.call_action` 保留给已有兼容代码，走同一进程内 dispatcher。`v2/` 内部类、SQLite 表、HTTP 路由实现细节不是跨版本稳定 API；修改它们时必须同步测试、迁移说明和错误契约。
+第三方插件通过 AstrBot `>=4.30.4` 的 `ctx.service` 使用 `qq-native`、`qq-onebot`、`qq-events` 和 `qq-transfers`。`event.send(...)` 和事件绑定的 `event.bot.qq` / `event.bot.api` 仍是平台接口；服务间传递 JSON，不传递客户端、回调函数或上传对象。`v2/` 内部类、SQLite 表和 HTTP 路由实现细节不是插件间契约。
 
 Plugin Pages 的稳定边界是页面与 `ControlAPI` 的请求语义。Vue 前端不能直接访问 QQ OpenAPI、`HTTPTransport` 或 SDK 内部对象；它应在页面桥接对象上调用已登记的控制路由。控制路由在服务端完成管理员认证、CSRF、实例指纹、草稿版本和平台代次检查，再把操作交给当前 SDK、`PanelService` 状态机和对应的操作状态记录。变更这些路由或返回字段时，应同时更新 `dash/`、`pages/control/`、文档和页面测试。

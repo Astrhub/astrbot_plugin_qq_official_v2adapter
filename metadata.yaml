@@ -1,8 +1,8 @@
 name: astrbot_plugin_qq_official_v2adapter
 display_name: QQ 官方 V2 适配器
 short_desc: 基于 QQ 官方 V2 API 实现的消息平台适配器。
-desc: 基于 QQ 官方 V2 API 实现的独立消息平台适配器，提供原生 SDK、操作账本、指令菜单预览与 QQ 面板托管。
-version: v0.9.2
+desc: 独立的 QQ 官方 V2 平台适配器，提供 QQ 原生与 OneBot 插件服务、操作账本、指令菜单预览和 QQ 面板托管。
+version: v1.0.0
 author: Astrhub
 repo: https://github.com/Astrhub/astrbot_plugin_qq_official_v2adapter
 social_link: https://github.com/Astrhub

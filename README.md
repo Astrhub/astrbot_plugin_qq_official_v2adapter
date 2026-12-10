@@ -21,7 +21,7 @@
 - 媒体发送：群/C2C 支持图片、语音、视频和文件；频道支持图片 URL 或本地 multipart；DM 支持图片 URL。
 - 流式与输入状态：C2C 使用 QQ 原生流；其他场景可配置有界聚合或明确拒绝，C2C typing 受 `typing_enabled` 控制。
 - 管理能力：群成员、禁言、踢出、黑名单、入群申请、频道管理、撤回、菜单和面板。
-- 原生 SDK：`event.bot.qq` 提供具名 API、事件订阅、媒体上传、管理 API 和操作状态查询。
+- 插件间服务：`qq-native` 提供具名 QQ API 和状态查询，`qq-onebot` 提供 OneBot 子集，`qq-events` 交付事件和按钮点击，`qq-transfers` 管理分片上传和文本流。
 - 管理页面：Plugin Pages 的 `control` 页面提供连接、扫码、菜单草稿、预览、托管面板、消息与存储和保留事件管理；Vue 源码位于 `dash/`。
 
 ## 页面预览
@@ -136,9 +136,11 @@ v2menu kb
 
 群聊菜单需要 @ 唤醒，或引用本机器人在同一会话中已确认发送且引用缓存未过期的消息来唤醒。帮助、Markdown 或键盘在当前场景不可用时会按实现规则回退或返回明确错误。
 
-### 进程内 SDK
+### 第三方插件接入
 
-具体查看[SDK 使用指南](docs/development/sdk.md)。管理页面的 Vue 前端通过认证的 `ControlAPI` 使用同一套 SDK 服务和操作状态，接入边界见[Vue 控制页面与 SDK 集成](docs/development/vue-control-page.md)。
+提供方 ID 是 `astrhub/astrbot_plugin_qq_official_v2adapter`。一次调用可用 `await ctx.service.require(提供方ID, 服务名)`；长期使用服务的组件可通过 `ctx.service.attach(...)` 接收加载和卸载通知。QQ 聊天事件从 `event.get_extra("qq_v2_ref")` 取来源，后台任务从 `qq-native.list_instances()` 选择对应平台和代次。
+
+[SDK 接入指南](docs/development/sdk.md) 给出了依赖声明和完整插件示例。使用旧私有 `button_callback` 的插件需要迁移并重新发布按钮；普通 `event.send(...)` 回复和宿主便携按钮继续可用。
 
 ### 发送范围
 
@@ -151,7 +153,7 @@ v2menu kb
 
 入站附件只在消费时按需读取，不会收到一条消息就下载所有附件。无法安全转换的媒体会保留为文件或 Unknown，并保留原始元数据。
 
-## 进程内兼容调用
+## 事件绑定的平台兼容接口
 
 `event.bot` 就是当前事件绑定的 `V2Client`；`event.bot.api` 与 `event.bot` 是同一实例。同一客户端提供 `client.qq` 原生调用，以及 `client.api` / `client.call_action` / `client.<action>` 的 OneBot v11 风格投影。这是 AstrBot 进程内 Bot API，不是 NapCat/Lagrange HTTP 服务。边界见 [OneBot v11 说明](docs/ONEBOT.md)，对应关系见 [SDK 迁移指南](docs/development/sdk-migration.md)。
 
@@ -178,12 +180,14 @@ astrbot_plugin_qq_official_v2adapter/
 ├── main.py                         # 插件注册与宿主入口
 ├── _conf_schema.json               # 插件设置 Schema
 ├── metadata.yaml                   # 插件元数据
+├── contract/                       # 四项插件服务的类型声明
 ├── dash/                           # Vue 控制页面源码与 Vite 构建配置
 ├── pages/control/                  # 稳定的 Plugin Pages 控制台入口
 ├── v2/
 │   ├── adapter.py                  # 平台实例、重载与生命周期
 │   ├── client.py                   # V2Client 与 NativeView
 │   ├── event.py                    # AstrBot 聊天事件
+│   ├── services/                   # 插件服务、消费方绑定与任务生命周期
 │   ├── sdk/                        # 原生 SDK、事件和 HTTP 目录
 │   ├── messaging/                  # 消息转换、发送与账本
 │   ├── media/                      # 媒体读取与上传
@@ -201,7 +205,7 @@ astrbot_plugin_qq_official_v2adapter/
 - [开发者文档索引](docs/README.md)
 - [SDK 使用指南](docs/development/sdk.md)
 - [Vue 控制页面与 SDK 集成](docs/development/vue-control-page.md)
-- [从 OneBot 兼容调用迁到原生 SDK](docs/development/sdk-migration.md)
+- [从平台 SDK 迁到插件服务](docs/development/sdk-migration.md)
 - [事件模型](docs/development/events.md)
 - [发送、媒体与幂等](docs/development/delivery-and-media.md)
 - [连接、代次与配置](docs/development/lifecycle-and-configuration.md)
