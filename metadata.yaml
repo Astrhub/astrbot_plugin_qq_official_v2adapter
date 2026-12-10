@@ -6,7 +6,7 @@ version: v0.9.2
 author: Astrhub
 repo: https://github.com/Astrhub/astrbot_plugin_qq_official_v2adapter
 social_link: https://github.com/Astrhub
-astrbot_version: ">=4.30.0"
+astrbot_version: ">=4.30.4"
 category: integrations
 tags:
   - qq

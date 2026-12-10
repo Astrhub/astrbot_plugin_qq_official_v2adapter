@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: AstrBotDevs/AstrBot
-          ref: b6dfe22bc16042b224f9ca7ea953f822ac949340
+          ref: a5fc0afea9277c586f21d366b618a239c438451d
           path: .host-source
       - uses: actions/setup-python@v5
         with:

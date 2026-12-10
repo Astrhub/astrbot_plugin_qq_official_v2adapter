@@ -180,11 +180,14 @@ async def test_real_empty_mention_waiter_consumes_v2_chain(config, host_config, 
     event = make_event(chat)
     await wake(event, host_config, monkeypatch)
     assert event.is_wake and event.trace.message_outline == "" and len(event.get_messages()) == 1
-    original = SessionWaiter.register_wait
-    async def register(self, *args, **kwargs):
-        asyncio.get_running_loop().call_soon(registered.set)
-        return await original(self, *args, **kwargs)
-    monkeypatch.setattr(SessionWaiter, "register_wait", register)
+    original = SessionWaiter.start_wait
+
+    def start_wait(self, *args, **kwargs):
+        completion = original(self, *args, **kwargs)
+        registered.set()
+        return completion
+
+    monkeypatch.setattr(SessionWaiter, "start_wait", start_wait)
     async def consume():
         return [result async for result in builtin.handle_empty_mention(event)]
     before_filters, before_sessions = list(FILTERS), dict(USER_SESSIONS)
