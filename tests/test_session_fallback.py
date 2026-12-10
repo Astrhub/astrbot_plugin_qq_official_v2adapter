@@ -7,14 +7,12 @@ from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.platform.message_session import MessageSession
 from astrbot.core.platform.message_type import MessageType
-from astrbot.core.platform.platform_metadata import PlatformMetadata
 from test_interactions import interaction
 from test_media_upload import media as media
 from test_messaging_send import sending as sending
 from test_messaging_state import NOW, chat_payload
+from test_session_compat import adapter as adapter
 
-from v2 import PLATFORM_TYPE
-from v2.adapter import V2Adapter
 from v2.errors import V2Error
 from v2.media.types import MediaInput
 from v2.messaging.convert import convert_chat
@@ -26,17 +24,6 @@ from v2.messaging.session_sources import (
 )
 from v2.models import InstanceKey
 from v2.protocol import RawEnvelope
-
-
-@pytest.fixture
-def adapter(sending):
-    instance = object.__new__(V2Adapter)
-    instance.identity = sending.client.identity
-    instance.client = sending.client
-    instance.owner = SimpleNamespace(messages=sending.store)
-    instance.session_sources = SessionSourceIndex(sending.client.identity, capacity=sending.store.source_capacity)
-    instance.meta = lambda: PlatformMetadata(PLATFORM_TYPE, "test", instance.identity.platform_id)
-    return instance
 
 
 def group_session(session_id="group-one"):

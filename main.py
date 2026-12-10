@@ -30,6 +30,7 @@ from .v2.messaging.store import MessageStore
 from .v2.onboarding import Onboarding
 from .v2.panels import PanelService
 from .v2.profiles.store import ProfileStore
+from .v2.services import PluginServices
 from .v2.settings import SettingsStore
 from .v2.transport.inbox import RawInbox
 from .v2.web_api import ControlAPI
@@ -94,6 +95,7 @@ class QQOfficialV2(Star):
         self.config = config
         self.stopping = True
         self.instances = set()
+        self.plugin_services = PluginServices(self)
         self.store = None
         self.control = None
         self.adapter_class = None
@@ -159,6 +161,7 @@ class QQOfficialV2(Star):
             self.panels = PanelService(self)
             self.panels.start()
             self.group_tools = GroupTools(self)
+            self.context.service.provide(*self.plugin_services.registrations())
         except BaseException:
             await self.terminate()
             raise
@@ -336,6 +339,7 @@ class QQOfficialV2(Star):
 
         owner = getattr(plugin, "star_cls", None)
         if owner is not None:
+            self.plugin_services.revoke_owner(owner)
             for instance in tuple(self.instances):
                 instance.client._state.events.close_owner(owner)
                 instance.client._state.revoke_owner(owner)
@@ -352,7 +356,9 @@ class QQOfficialV2(Star):
             self.control.close()
         errors = []
         self.delivery_slots.close()
-        for service in (self.panels, self.onboarding, self.connections):
+        self.plugin_services.runtime.close()
+        for service in (self.plugin_services.events, self.plugin_services.transfers,
+                        self.panels, self.onboarding, self.connections):
             if service:
                 try:
                     async with asyncio.timeout(5):

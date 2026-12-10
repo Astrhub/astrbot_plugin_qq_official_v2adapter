@@ -1,22 +1,19 @@
-"""Durable callback tickets and an isolated Star handler bridge."""
+"""Durable callback tickets bound to one consumer service registration."""
 import copy
 import functools
 import hashlib
-import inspect
 import json
 import secrets
-import weakref
 from types import SimpleNamespace
 
 from astrbot.core.config.default import DEFAULT_CONFIG
 from astrbot.core.message.components import ButtonInteraction
-from astrbot.core.pipeline.context_utils import call_handler
 from astrbot.core.pipeline.whitelist_check.stage import WhitelistCheckStage
 from astrbot.core.platform.astrbot_message import AstrBotMessage, MessageMember
 from astrbot.core.platform.message_type import MessageType
 from astrbot.core.star.filter.command import CommandFilter
 from astrbot.core.star.filter.command_group import CommandGroupFilter
-from astrbot.core.star.star import star_map
+from astrbot.core.star.filter.permission import COMMAND_PERMISSION_TYPES, PermissionTypeFilter
 from astrbot.core.star.star_handler import EventType, star_handlers_registry
 
 from ..commands import binding_fingerprint
@@ -25,26 +22,6 @@ from ..event import V2MessageEvent
 from ..messaging.store import robot_key
 from ..models import SessionRoute, text_id
 from .events import EventReplySource
-
-_INSTANCES = {}
-
-
-def _instance_key(instance):
-    key = id(instance)
-    entry = _INSTANCES.get(key)
-    if entry is not None and entry[0]() is instance:
-        return entry[1]
-    def forget(ref):
-        current = _INSTANCES.get(key)
-        if current is not None and current[0] is ref:
-            _INSTANCES.pop(key, None)
-    try:
-        ref = weakref.ref(instance, forget)
-    except TypeError:
-        raise V2Error("callback_unavailable", "Callback Star instance cannot be weakly keyed.", status=409) from None
-    token = secrets.token_hex(16)
-    _INSTANCES[key] = ref, token
-    return token
 
 
 def _session_enabled(config, umo, group_id=""):
@@ -69,7 +46,7 @@ def _plugin_enabled(config, plugin):
 
 
 class CallbackEvent(V2MessageEvent):
-    def __init__(self, adapter, interaction, data):
+    def __init__(self, adapter, interaction):
         route = interaction.route(adapter.identity, isolated=adapter.session_isolated)
         source = EventReplySource(route, adapter.identity.generation, interaction.event_id, interaction.interaction_id,
                                   interaction.sent_at, interaction.received_at)
@@ -84,9 +61,10 @@ class CallbackEvent(V2MessageEvent):
         message.message, message.message_str = [], ""
         message.raw_message = {**copy.deepcopy(interaction.payload), "derived_from_interaction": True}
         message.timestamp, message.v2_source = int(interaction.sent_at), source
-        super().__init__(message, adapter.meta(), adapter.client, route)
+        # Host filters only need the instance ref; the consumer reply ref is issued after admission.
+        ref = adapter.owner.plugin_services.runtime.reference(adapter.identity)
+        super().__init__(message, adapter.meta(), adapter.client, route, ref=ref)
         self.set_extra("qq_interaction", interaction.metadata())
-        self.set_extra("qq_button_data", copy.deepcopy(data))
         self.set_extra("qq_source_kind", "interaction_callback")
         self.should_call_llm(False)
 
@@ -150,38 +128,31 @@ class CallbackTickets:
             raise V2Error("keyboard_disabled", "Enable QQ V2 keyboards before issuing callback buttons.", status=403)
         return value
 
-    def _handler(self, function=None, full_name=None, name=None):
-        handler = star_handlers_registry.get_handler_by_full_name(full_name) if full_name else None
-        if function is not None:
-            if not inspect.ismethod(function):
-                raise V2Error("callback_unavailable", "Pass a bound Star callback method, not a bare function.", status=409)
-            candidates = [h for h in star_handlers_registry if h.event_type == EventType.AdapterMessageEvent
-                          and h.handler_module_path == function.__func__.__module__
-                          and star_handlers_registry.get_handler_by_full_name(h.handler_full_name) is h
-                          and type(h.handler) is functools.partial and h.handler.func is function.__func__]
-            if len(candidates) != 1:
-                raise V2Error("callback_unavailable", "The callback has no unique live Star registration.", status=409)
-            handler = candidates[0]
-        if handler is None or handler.event_type != EventType.AdapterMessageEvent or not handler.enabled or star_handlers_registry.get_handler_by_full_name(handler.handler_full_name) is not handler:
-            raise V2Error("callback_unavailable", "The registered callback is no longer active.", status=409)
-        plugin = star_map.get(handler.handler_module_path)
-        bound = handler.handler
-        if (not plugin or not plugin.activated or plugin.star_cls is None or
-                handler.handler_full_name not in plugin.star_handler_full_names or
-                type(bound) is not functools.partial or len(bound.args) != 1 or
-                bound.args[0] is not plugin.star_cls or bound.keywords):
-            raise V2Error("callback_unavailable", "The callback Star instance is not active.", status=409)
-        if function is not None and function.__self__ is not plugin.star_cls:
-            raise V2Error("callback_unavailable", "A callback must belong to its live Star instance.", status=409)
-        callback_name = getattr(bound.func, "__qq_v2_callback_name__", None)
-        if not callback_name or name is not None and callback_name != name or any(isinstance(f, (CommandFilter, CommandGroupFilter)) for f in handler.event_filters):
-            raise V2Error("callback_unavailable", "The registered callback declaration changed.", status=409)
-        fingerprint = binding_fingerprint(plugin, handler, [], [])
-        if not fingerprint:
-            raise V2Error("callback_unavailable", "Callback binding cannot be verified.", status=409)
-        return plugin, handler, callback_name, fingerprint, _instance_key(plugin.star_cls)
+    def _plugin(self, binding, route):
+        plugin = next((p for p in self.adapter.owner.context.get_all_stars()
+                       if p.star_cls is binding.star and p.plugin_id == binding.plugin_id and p.activated), None)
+        if plugin is None or not callable(getattr(binding.handle, "on_button", None)):
+            raise V2Error("callback_unavailable", "The bound plugin has no live button service.", status=409)
+        if not _plugin_enabled(self._config(route), plugin):
+            raise V2Error("callback_unavailable", "Callback plugin is disabled for this session.", status=403)
+        return plugin
 
-    def _contract(self, body):
+    def _filter_policy(self, plugin, full_name):
+        if full_name is None:
+            return (), None
+        handler = star_handlers_registry.get_handler_by_full_name(text_id(full_name))
+        if (handler is None or not handler.enabled or handler.event_type != EventType.AdapterMessageEvent
+                or handler.handler_module_path != plugin.module_path or full_name not in plugin.star_handler_full_names
+                or type(handler.handler) is not functools.partial
+                or any(isinstance(item, (CommandFilter, CommandGroupFilter)) for item in handler.event_filters)):
+            raise V2Error("callback_unavailable", "Specify a live non-command filter handler owned by the consumer.", status=409)
+        filters = tuple(handler.event_filters)
+        fingerprint = binding_fingerprint(plugin, handler, [], [id(handler), *map(id, filters)])
+        if fingerprint is None:
+            raise V2Error("callback_unavailable", "Filter handler no longer belongs to the bound Star.", status=409)
+        return filters, fingerprint
+
+    def _contract(self, body, *, session_route=None):
         settings = self._settings()
         identity = self.adapter.identity
         if body["platform"] != identity.platform_id or body["generation"] != identity.generation or body["revision"] != settings["applied_revision"]:
@@ -189,38 +160,47 @@ class CallbackTickets:
         route = SessionRoute.decode(body["route"])
         if route.robot != identity.robot or route.scene not in {"group", "c2c"}:
             raise V2Error("identity_mismatch", "Callback ticket belongs to another robot.", status=403)
-        plugin, handler, _, fingerprint, instance_key = self._handler(full_name=body["handler"], name=body["name"])
-        if (plugin.name, fingerprint, instance_key) != (body["plugin"], body["binding"], body["instance"]):
-            raise V2Error("ticket_stale", "Callback Star was reloaded or replaced.", status=409)
-        config = self._config(route)
-        if not _plugin_enabled(config, plugin):
-            raise V2Error("callback_unavailable", "Callback plugin is not enabled for this session.", status=403)
-        return route, plugin, handler, config
+        if "ticket_id" not in body:
+            raise V2Error("ticket_stale", "This ticket has no consumer registration fingerprint.", status=409)
+        runtime = self.adapter.owner.plugin_services.runtime
+        binding = runtime.binding_for_ticket(body["plugin_id"], body["service_id"], body["ticket_id"])
+        plugin = self._plugin(binding, session_route or route)
+        filters, fingerprint = self._filter_policy(plugin, body["filter_handler"])
+        if body["filter_binding"] != fingerprint:
+            raise V2Error("ticket_stale", "Callback filter registration changed.", status=409)
+        return route, binding, filters
 
-    def issue(self, route, actor, function, *, label, data=None, audience="actor"):
+    def issue(self, route, actor, owner_token, *, label, data=None, audience="actor", permission="member",
+              filter_handler=None):
         settings = self._settings()
         if route.robot != self.adapter.identity.robot or route.scene not in {"group", "c2c"}:
             raise unsupported("Callbacks require an owned group/C2C event route.")
         actor = text_id(actor)
-        if not isinstance(label, str) or not 1 <= len(label) <= 10 or audience not in {"actor", "all"}:
+        if not isinstance(label, str) or not 1 <= len(label) <= 10 or audience not in ("actor", "all"):
             raise V2Error("invalid_callback", "Use a short button label and an explicit actor or all audience.")
+        if type(permission) is not str or permission not in COMMAND_PERMISSION_TYPES:
+            raise V2Error("invalid_callback", "Use a named AstrBot button permission.")
+        runtime = self.adapter.owner.plugin_services.runtime
+        binding = runtime.binding({"owner_token": owner_token})
         if data is not None:
             try:
-                data = json.loads(json.dumps(data, ensure_ascii=False, allow_nan=False))
                 encoded = json.dumps(data, ensure_ascii=False, allow_nan=False)
+                size = len(encoded.encode())
             except (TypeError, ValueError, RecursionError):
                 raise V2Error("invalid_callback", "Callback data must be bounded JSON.") from None
-            if len(encoded.encode()) > 2048:
+            if size > 2048:
                 raise V2Error("invalid_callback", "Callback data exceeds 2 KiB.")
-        plugin, handler, name, fingerprint, instance_key = self._handler(function=function)
-        config = self._config(route)
-        if not _plugin_enabled(config, plugin):
-            raise V2Error("callback_unavailable", "Callback plugin is disabled for this session.", status=403)
-        permission = {"type": 0, "specify_user_ids": [actor]} if audience == "actor" else {"type": 2}
+            if binding.token in encoded:
+                raise V2Error("invalid_callback", "Callback data cannot contain its consumer credential.")
+            data = json.loads(encoded)
+        plugin = self._plugin(binding, route)
+        _, fingerprint = self._filter_policy(plugin, filter_handler)
+        wire = {"type": 0, "specify_user_ids": [actor]} if audience == "actor" else {"type": 2}
         body = {"platform": self.adapter.identity.platform_id, "generation": self.adapter.identity.generation,
-                "route": route.encode(), "actor": actor, "audience": audience, "plugin": plugin.name,
-                "handler": handler.handler_full_name, "name": name, "binding": fingerprint,
-                "instance": instance_key, "revision": settings["applied_revision"], "data": data}
+                "route": route.encode(), "actor": actor, "audience": audience, "ticket_id": binding.ticket_id,
+                "plugin_id": binding.plugin_id, "service_id": binding.service_id, "permission": permission,
+                "filter_handler": filter_handler, "filter_binding": fingerprint,
+                "revision": settings["applied_revision"], "data": data}
         token = "qv2cb." + secrets.token_urlsafe(24)
         with self.store.transaction():
             self.store.db.execute("DELETE FROM callback_tickets WHERE expires<=?", (self.store.now(),))
@@ -228,7 +208,7 @@ class CallbackTickets:
                 raise V2Error("ticket_capacity", "Callback tickets reached their bounded capacity.", status=429)
             self.store.db.execute("INSERT INTO callback_tickets VALUES(?,?,?,?,?,?,?)", (hashlib.sha256(token.encode()).hexdigest(), robot_key(route.robot), self.store.now() + settings["applied"]["extensions"].get("ticket_ttl", 120), 0, 0, None, json.dumps(body, ensure_ascii=False)))
         return {"id": secrets.token_hex(6), "render_data": {"label": label, "style": 1},
-                "action": {"type": 1, "permission": permission, "data": token}}
+                "action": {"type": 1, "permission": wire, "data": token}}
 
     def _lookup(self, token):
         if not isinstance(token, str) or not token.startswith("qv2cb.") or len(token) > 80:
@@ -243,13 +223,12 @@ class CallbackTickets:
         _, row, body = self._lookup(token)
         if row["published"] and (not allow_published or row["operation_id"] != operation_id):
             raise V2Error("ticket_already_published", "Callback ticket cannot be attached to another message.", status=409)
-        expected, _, _, _ = self._contract(body)
+        expected, _, _ = self._contract(body)
         if route != expected:
             raise V2Error("ticket_scope_mismatch", "Callback button cannot cross event routes.", status=403)
         wire = {"type": 0, "specify_user_ids": [body["actor"]]} if body["audience"] == "actor" else {"type": 2}
         if permission is not None and permission != wire:
             raise V2Error("ticket_scope_mismatch", "Callback wire permission differs from the local ticket.", status=403)
-        return body
 
     def publish(self, tokens, operation_id):
         with self.store.transaction():
@@ -276,17 +255,18 @@ class CallbackTickets:
     def redeem(self, token, event):
         with self.store.transaction():
             key, row, body = self._lookup(token)
-            route, plugin, handler, config = self._contract(body)
+            route, _, _ = self._contract(body)
             if (route.scene, route.target) != (event.scene, event.target) or body["audience"] == "actor" and event.actor != body["actor"]:
                 raise V2Error("ticket_scope_mismatch", "Callback actor or destination changed.", status=403)
             if not row["published"]:
                 raise V2Error("ticket_unpublished", "Button was not submitted for delivery.", status=409)
             self.store.db.execute("UPDATE callback_tickets SET used=1 WHERE token=? AND used=0", (key,))
-        return body, plugin, handler, config
+        return body
 
     async def dispatch(self, event, token):
-        body, plugin, handler, _ = self.redeem(token, event)
-        projected = CallbackEvent(self.adapter, event, body["data"])
+        body = self.redeem(token, event)
+        projected = CallbackEvent(self.adapter, event)
+        source = projected.bot._source
         try:
             config = self._config(projected.route)
             projected.role = "admin" if event.actor in config.get("admins_id", []) else "member"
@@ -298,20 +278,21 @@ class CallbackTickets:
             await gate.process(projected)
             if projected.is_stopped():
                 raise V2Error("callback_session_denied", "The host session allowlist denied this callback.", status=403)
-            if not _plugin_enabled(config, plugin):
-                raise V2Error("callback_unavailable", "Callback plugin is disabled for this session.", status=403)
+            _, binding, filters = self._contract(body, session_route=projected.route)
             projected.set_extra("_session_isolated", self.adapter.session_isolated)
-            self._contract(body)
-            for item in handler.event_filters:
-                if not item.filter(projected, config):
-                    raise V2Error("callback_filtered", "The registered callback filter denied this event.", status=403)
-            self._contract(body)
-            self.store.register_event_source(projected.bot._source)
-            async for _ in call_handler(projected, handler.handler):
-                result = projected.get_result()
-                if result and result.chain:
-                    await projected.send(result)
-                projected.clear_result()
+            projected.set_extra("qq_button_data", copy.deepcopy(body["data"]))
+            permission = PermissionTypeFilter(COMMAND_PERMISSION_TYPES[body["permission"]])
+            try:
+                allowed = all(item.filter(projected, config) is True for item in (permission, *filters))
+            except Exception:
+                raise V2Error("callback_filtered", "Callback host filter evaluation failed.", status=403) from None
+            if not allowed:
+                raise V2Error("callback_filtered", "The click did not pass its host permission or filter.", status=403)
+            if filters:
+                self._contract(body, session_route=source.route)
+            self.store.register_event_source(source)
+            await self.adapter.owner.plugin_services.events._dispatch_button(
+                self.adapter, binding, event, source, body["data"])
             return "finished_unconfirmed"
         finally:
             projected.cleanup_temporary_local_files()

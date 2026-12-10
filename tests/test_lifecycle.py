@@ -14,6 +14,9 @@ from astrbot.core.platform.register import (
     unregister_platform_adapters_by_module,
 )
 from astrbot.core.star.context import Context
+from astrbot.core.star.plugin_service import PluginServiceRegistry
+from astrbot.core.star.star import StarMetadata
+from astrbot.core.utils.plugin_scope import plugin_scope
 from host_display import display_service
 from test_onboarding import HostConfig
 
@@ -35,6 +38,25 @@ def plugin_module(monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", guarded)
     module = importlib.import_module(package.__name__ + ".main")
+    initialize = module.QQOfficialV2.initialize
+    terminate = module.QQOfficialV2.terminate
+
+    async def initialize_in_scope(owner):
+        metadata = StarMetadata(name=PLUGIN_NAME, author="Astrhub", star_cls=owner)
+        owner.fixture_metadata = metadata
+        with plugin_scope(metadata.plugin_id), owner.context.service._lifecycle(metadata):
+            await initialize(owner)
+        metadata.initialized = True
+
+    async def terminate_in_scope(owner):
+        metadata = owner.fixture_metadata
+        metadata.initialized = False
+        owner.context.service._remove(metadata)
+        with plugin_scope(metadata.plugin_id), owner.context.service._lifecycle():
+            await terminate(owner)
+
+    monkeypatch.setattr(module.QQOfficialV2, "initialize", initialize_in_scope)
+    monkeypatch.setattr(module.QQOfficialV2, "terminate", terminate_in_scope)
     assert PLATFORM_TYPE not in platform_cls_map
     yield module
     for name in list(sys.modules):
@@ -57,6 +79,8 @@ def context():
     value.update(platform=[], platform_settings={})
     value.save_config()
     ctx = SimpleNamespace(registered_web_apis=[], get_config=lambda unified_msg_origin=None: value)
+    ctx.service = PluginServiceRegistry()
+    ctx.get_all_stars = lambda: Context.get_all_stars(ctx)
     ctx.register_web_api = lambda *args: Context.register_web_api(ctx, *args)
     from astrbot.core.platform.manager import PlatformManager
     ctx.platform_manager = PlatformManager(value, asyncio.Queue())
@@ -75,6 +99,22 @@ async def test_import_activation_and_init_failure_ownership(plugin_module):
     assert PLATFORM_TYPE not in platform_cls_map
     assert ctx.registered_web_apis == [(f"/{PLUGIN_NAME}/config", sentinel, ["GET"], "another owner")]
     await owner.terminate()
+
+
+async def test_initialization_failure_discards_staged_services(plugin_module, monkeypatch):
+    ctx = context()
+    owner = plugin_module.QQOfficialV2(ctx, {})
+    provide = ctx.service.provide
+
+    def fail_after_provide(*registrations):
+        provide(*registrations)
+        raise RuntimeError("fixture registration failed")
+
+    monkeypatch.setattr(ctx.service, "provide", fail_after_provide)
+    with pytest.raises(RuntimeError, match="fixture registration failed"):
+        await owner.initialize()
+    assert not ctx.service.probe(owner.fixture_metadata.plugin_id, "qq-native")
+    assert owner.stopping and owner.store.closed and PLATFORM_TYPE not in platform_cls_map
 
 
 async def test_registration_uses_bundled_qq_logo(plugin_module):

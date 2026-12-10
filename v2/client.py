@@ -127,6 +127,7 @@ class ClientState:
         self.closed = False
         self.cache = None
         self.guard = lambda: None
+        self.runtime = None
         self.status = None
         self.http = None
         self.sender = None
@@ -205,7 +206,7 @@ class NativeView(NativeMenuMixin, NativeGuildAdminMixin, NativeGroupAdminMixin, 
         service = self._client._state.profiles
         if service is None:
             raise not_ready()
-        if self._options.owner is None:
+        if self._options.owner is None and self._client._scope_guard is None:
             return service
         if self._profile_view is None:
             from .profiles.service import ProfileView
@@ -289,13 +290,6 @@ class NativeView(NativeMenuMixin, NativeGuildAdminMixin, NativeGroupAdminMixin, 
             raise V2Error("invalid_management_response", "QQ response does not satisfy the required operation contract.",
                           status=502)
         return data
-
-    def callback_button(self, function, *, label, data=None, audience="actor"):
-        self._check()
-        service = self._client._state.extensions
-        if service is None or self._client._route is None or self._actor is None:
-            raise unsupported("Callback buttons require a live QQ V2 event and extension service.")
-        return service.callbacks.issue(self._client._route, self._actor, function, label=label, data=data, audience=audience)
 
     def avatar_url(self, openid, size=100):
         self._check()
@@ -387,16 +381,19 @@ class NativeView(NativeMenuMixin, NativeGuildAdminMixin, NativeGroupAdminMixin, 
 
 
 class V2Client:
-    def __init__(self, identity, *, state=None, route=None, source=None):
+    def __init__(self, identity, *, state=None, route=None, source=None, actor=None, guard=None):
         self.identity = identity
         self._state = state or ClientState(identity)
         self._route = route
         self._source = source
+        self._scope_guard = guard
         self.api = self
-        self.qq = NativeView(self)
+        self.qq = NativeView(self, actor=actor)
 
     def check(self):
         self._state.check(self.identity.generation)
+        if self._scope_guard is not None:
+            self._scope_guard()
 
     def bind(self, route: SessionRoute, *, source=None):
         self.check()
@@ -404,7 +401,7 @@ class V2Client:
             raise V2Error("identity_mismatch", "Session belongs to another robot.", status=409)
         if source is not None and (source.route != route or source.generation != self.identity.generation):
             raise V2Error("stale_generation", "Reply source is not owned by this event generation.", status=409)
-        return V2Client(self.identity, state=self._state, route=route, source=source)
+        return V2Client(self.identity, state=self._state, route=route, source=source, guard=self._scope_guard)
 
     async def close(self):
         self._state.closed = True
@@ -431,7 +428,7 @@ class V2Client:
                         "channel_dm": "online WebSocket required",
                         "media": {"support": "conditional", "group_c2c": ["image", "record", "video", "file"], "channel": ["image_http_url", "image_multipart"], "dm": ["image_http_url"]} if self._state.sender and self._state.sender.media else "not_implemented"},
             "streaming": {"c2c": "native", "other_scenes": "explicit_bounded_aggregate", "permission": "unknown"} if self._state.streaming else "not_implemented",
-            "interaction": {"ack_types": [11, 12], "execution": "owned_menu_ticket_or_registered_star_button_callback", "permission": "unknown"} if self._state.extensions else "not_implemented",
+            "interaction": {"ack_types": [11, 12], "execution": "owned_menu_ticket_or_bound_service_button_callback", "permission": "unknown"} if self._state.extensions else "not_implemented",
             "actions": {
                 **{name: {"support": "unsupported", "reason": "no_equivalent_or_not_implemented", "permission": "unknown"}
                    for name in sorted(UNSUPPORTED_ACTIONS)},
@@ -530,7 +527,7 @@ class V2Client:
                                                refresh=params.get("no_cache", False))
                 return await compat.members(params.get("group_id"), refresh=params.get("no_cache", False))
             if self._state.management is not None:
-                return await self._state.management.onebot(action, params)
+                return await self._state.management.onebot(action, params, guard=self.check)
             group = text_id(params.get("group_id"))
             if action == "get_group_member_info":
                 return official_member(group, await self.qq.get_group_member_info(group, params.get("user_id")))
@@ -549,7 +546,7 @@ class V2Client:
             if self._state.management is None:
                 raise not_ready()
             group = text_id(params.get("group_id"))
-            data = await self._state.management.group_mutes(group)
+            data = await self._state.management.group_mutes(group, guard=self.check)
             return [{"group_id": group, "user_id": text_id(row.get("member_openid")),
                      "nickname": row.get("username"), "mute_expire_at": row.get("mute_expire_at"),
                      "_qq": {"source": "official_query"}} for row in data["members"]]
@@ -559,7 +556,7 @@ class V2Client:
             return await self._state.management.group_kick(
                 text_id(params.get("group_id")), params.get("user_ids"),
                 blacklist=params.get("reject_add_request", False),
-                operation_id=params.get("_qq_operation_id"))
+                operation_id=params.get("_qq_operation_id"), guard=self.check)
         if action == "delete_msg":
             if self._state.management is None:
                 raise not_ready()
@@ -567,7 +564,7 @@ class V2Client:
                 params.get("message_id"), operation_id=params.get("_qq_operation_id"), guard=self.check)
         if self._state.management is None:
             raise not_ready()
-        return await self._state.management.onebot(action, params)
+        return await self._state.management.onebot(action, params, guard=self.check)
 
 
     def _local_history(self, action, params):

@@ -1,56 +1,163 @@
-# SDK 使用指南
+# QQ 插件服务接入指南
 
-## SDK 优先
+从适配器 v1.0.0 起，第三方插件通过 AstrBot 的 `ctx.service` 调用 QQ，不需要导入适配器的 Python 模块。提供方 ID 是 `astrhub/astrbot_plugin_qq_official_v2adapter`。在事件处理函数中，如果只想回复当前消息，仍然可以直接用 `event.send(...)` 或 `yield event.plain_result(...)`。
 
-```python
-client = event.bot
-native = client.qq       # 官方 V2 具名 API，保留官方字段和响应
-```
+| 服务 | 用途 |
+| --- | --- |
+| [`qq-native`](../../contract/qq-native/__init__.pyi) | 发现实例、调用 QQ 具名 API、发送消息、读取资料和操作状态 |
+| [`qq-onebot`](../../contract/qq-onebot/__init__.pyi) | 通过 `call_action(ref, action, params)` 调用支持的 OneBot v11 OpenID 子集 |
+| [`qq-events`](../../contract/qq-events/__init__.pyi) | 绑定消费插件、订阅事件、查询收件进度、签发按钮 |
+| [`qq-transfers`](../../contract/qq-transfers/__init__.pyi) | 使用任务 ID 分片上传或分段输入文本流 |
 
-插件优先使用 `event.send(...)`、`event.bot.qq` 和 `event.bot.qq.events`。`event.bot` 是 `V2Client`，`event.bot.api` 是同一实例。`client.api.call_action` 是 AstrBot 进程内 Bot API（例如 `delete_msg`），不是 NapCat/Lagrange HTTP。对应关系见 [迁移指南](sdk-migration.md)。
-
-`client.qq.get_group_member_info(group, member)` 返回 QQ 原始响应。兼容调用仍接受 OneBot 风格的参数和投影，调用入口不会扩大权限。
-
-## 发送与读取
+表中的 `.pyi` 供查阅签名和静态类型检查，不是运行时导入入口。例如，在宿主事件处理函数中查询当前 QQ 实例的状态，不需要先绑定消费方：
 
 ```python
-sent = await event.bot.qq.send("group", event.route.target, "你好")
-status = event.bot.qq.send_status(sent["operation_id"])
-member = await event.bot.qq.get_group_member_info(event.route.target, "成员 OpenID")
+ref = event.get_extra("qq_v2_ref")
+if ref is not None:
+    native = await self.context.service.require("astrhub/astrbot_plugin_qq_official_v2adapter", "qq-native", timeout=0)
+    status = await native.get_status(ref)
 ```
 
-推荐在收到事件后使用 `event.send(...)`；需要明确场景和目标时使用 `event.bot.qq.send(...)`。主动发送必须遵守 QQ 的观察/权限规则。原生 API 也可以通过 `with_options(operation_id="...", owner=self)` 固定本地操作 ID 和 owner 生命周期。
+`timeout=0` 表示服务不可用就立即抛出 `ServiceUnavailableError`。需要跟随服务加载和卸载时，在组件上声明 `@requires_services`，在插件 `initialize()` 中调用 `ctx.service.attach(组件)`。宿主在服务齐备后注入句柄并调用 `on_services_ready()`，服务丢失时移除句柄并调用 `on_services_lost()`。
 
-只读接口返回官方 JSON；带 `cursor`/`after` 的方法只返回一页。`iter_*` 便利方法有 200 页、5000 项、4 MiB 和 120 秒上限，途中失败会抛错，不能把已 yield 的部分当成原子快照。
+## 选择实例和回复来源
 
-`get_msg` / `get_forward_msg` 查询本实例 `history.sqlite3`（默认 unlimited），无记录时明确失败，不请求频道 `get_message`。`get_forward_msg` 只返回真实本地节点。
+- **宿主 QQ 事件**：从 `event.get_extra("qq_v2_ref")` 取 `ref`；其他平台的事件没有这个字段。`ref` 带 `platform_id`、`generation`，只有适配器能核实来源时才带 `source`。把原引用传给服务即可保留回复来源；不要用消息 ID 或会话字符串拼造 `source`。
+- **后台任务**：`await native.list_instances()` 返回当前实例引用。按配置的 `platform_id` 选定实例，使用返回的 `generation`。实例根引用没有聊天来源。平台重载后要重新选择代次，不能据此重发旧操作。
+- **订阅、回调按钮、分片与流任务**需要消费插件的绑定。把令牌加到宿主事件或实例引用的**副本**：`owned_ref = {**ref, "owner_token": token}`。反向回调的 `notice["ref"]` 已经绑定到接收方，后续 QQ 调用直接沿用它。不要把令牌或完整私有引用放进宿主事件、卡片、按钮数据、日志或对外响应。
 
-## API 分组
+## 最小接入示例
 
-原生 API 位于 `v2/sdk/api/`：
+下面的插件给指定测试群提供“查状态”按钮。启用 `keyboard_enabled` 和群 @、按钮互动所需的 Intents 后，AstrBot 管理员在目标群执行 `/qqwatch` 开始订阅；平台重载后再次执行即可绑定新代次。
 
-- `reads.py`：网关、机器人资料、C2C 用户信息、群/频道/成员、菜单/面板和分页读取；
-- `messages.py`：群/C2C/频道/DM 消息、撤回、修改和互动 ACK；
-- `media.py`：文件发送（URL、upload_id 或 ≤5MB 的 file_data 二进制直传）、上传准备、分片 PUT/finish/complete；
-- `group_admin.py`：群禁言、踢人、黑名单和入群申请；
-- `guild_admin.py`：频道、成员、角色、权限、公告、日程、语音和帖子；
-- `menus.py`：菜单与面板管理；
-- `material.py`：平台素材图片 prepare/complete/删除与有效图片列表，`qqbot-media://` 引用可写入 Markdown。
+在消费插件目录 `astrbot_plugin_qq_status_demo/` 中放置以下两个文件。先写 `metadata.yaml`：
 
-目录登记 103 个官方 HTTP target，其中 101 个已实现/可用、2 个明确 excluded；另有 64 个旧 SDK 风格具名方法。逐项目录见 [SDK 覆盖台账](../SDK_COVERAGE.md)；实现不代表账号一定有权调用。
+```yaml
+name: astrbot_plugin_qq_status_demo
+author: example
+desc: 在测试群查看 QQ 实例状态
+version: v1.0.0
+astrbot_version: ">=4.30.4"
+dependencies:
+  astrhub/astrbot_plugin_qq_official_v2adapter: ">=1,<2"
+```
 
-## 管理写入
+`astrbot_version` 约束宿主；`dependencies` 里的 `>=1,<2` 约束**适配器插件版本**。如果 QQ 只是可选功能，可以不声明这项硬依赖，通过 `attach` 等待服务，或在调用时处理服务不可用。
 
-管理、撤回、菜单和面板写入受 `management_writes` 和 QQ 权限共同控制，默认关闭。原生接口保留官方 JSON 结构，不允许通过任意 URL 绕过共享 sender。
-
-部分成功或 unknown 时先查询原 `operation_id`：
+消费插件的 `main.py`（把 `PLATFORM` 和 `GROUP` 换成实际的平台实例 ID 和群 OpenID）：
 
 ```python
-result = await event.bot.qq.with_options(
-    operation_id="moderation-42", owner=self
-).set_group_member_blacklist("群 OpenID", "add", ["成员 OpenID"])
+import secrets
+from typing import Protocol
 
-state = event.bot.qq.extension_status("moderation-42")
+from astrbot.api.event import filter
+from astrbot.api.star import ServiceRequirement, Star, requires_services, service_contract
+
+PROVIDER = "astrhub/astrbot_plugin_qq_official_v2adapter"
+CONSUMER = "example/astrbot_plugin_qq_status_demo"
+PLATFORM = "my-qq"
+GROUP = "测试群的 OpenID"
+
+
+@service_contract("observer")
+class Observer(Protocol):
+    """接收此插件的 QQ 绑定、群事件和按钮点击。"""
+
+    async def accept_binding(self, challenge: str, token: str) -> bool:
+        """校验本次绑定挑战。"""
+        ...
+
+    async def on_event(self, notice: dict) -> None:
+        """接收订阅的 QQ 事件。"""
+        ...
+
+    async def on_button(self, notice: dict) -> None:
+        """处理已经通过权限检查的按钮点击。"""
+        ...
+
+
+@requires_services([
+    ServiceRequirement("native", PROVIDER, "qq-native"),
+    ServiceRequirement("events", PROVIDER, "qq-events"),
+])
+class Demo(Star):
+    async def initialize(self):
+        self._challenge = self._token = self._ref = self._subscription = None
+        self.context.service.provide((Observer, self))
+        self.context.service.attach(self)
+
+    async def on_services_ready(self):
+        self._challenge = secrets.token_urlsafe(32)
+        try:
+            if not await self.events.bind(CONSUMER, "observer", self._challenge):
+                self._token = None
+                raise RuntimeError("QQ 服务绑定失败")
+        finally:
+            self._challenge = None
+
+    @filter.permission_type(filter.PermissionType.ADMIN)
+    @filter.command("qqwatch")
+    async def watch_group(self, event):
+        ref = event.get_extra("qq_v2_ref")
+        if not self._token or not ref or ref["platform_id"] != PLATFORM or event.get_group_id() != GROUP:
+            return
+        current = {"platform_id": PLATFORM, "generation": ref["generation"], "owner_token": self._token}
+        if self._ref == current:
+            await self.events.unsubscribe(current, self._subscription)
+        self._subscription = await self.events.subscribe(current, ["GROUP_AT_MESSAGE_CREATE"])
+        self._ref = current
+        yield event.plain_result("已开始订阅本群的状态按钮。")
+
+    async def accept_binding(self, challenge, token):
+        if self._challenge is None or challenge != self._challenge:
+            return False
+        self._challenge = None
+        self._token = token
+        return True
+
+    async def on_event(self, notice):
+        ref = notice["ref"]
+        if not self._token or ref.get("owner_token") != self._token or "source" not in ref:
+            return
+        if notice["payload"]["d"].get("group_openid") != GROUP:
+            return
+        button = await self.events.callback_button(ref, label="查状态")
+        card = {"msg_type": 2, "markdown": {"content": "查看本机器人状态"},
+                "keyboard": {"content": {"rows": [{"buttons": [button]}]}}}
+        await self.native.send(ref, "group", GROUP, {"type": "json", "data": card})
+
+    async def on_button(self, notice):
+        ref = notice["ref"]
+        if not self._token or ref.get("owner_token") != self._token:
+            return
+        onebot = await self.context.service.require(PROVIDER, "qq-onebot", timeout=0)
+        status = await onebot.call_action(ref, "get_status", {})
+        click = notice["interaction"]
+        await self.native.send(ref, click["scene"], click["target"], status["state"])
+
+    async def on_services_lost(self):
+        self._challenge = self._token = self._ref = self._subscription = None
 ```
 
-不要更换 operation ID 重做同一未知操作；账本会阻止相同逻辑操作的冲突请求。
+`bind` 的前两个参数是**消费方自己的插件 ID 和服务名**。它只返回布尔值：适配器通过宿主反向调用消费方的 `accept_binding(challenge, token)`，只有消费方校验并一次性消费待处理的随机挑战后才建立绑定。`on_event` 和 `on_button` 都接收 JSON；后者带的是这次点击的回复来源，不是发布卡片时的聊天来源。
+
+若要在服务仍可用时提前停止观察，调用 `await self.events.unsubscribe(self._ref, self._subscription)`。消费方卸载或平台换代时适配器会关闭相应订阅。仅重载平台不会重新发布四个服务；要继续观察，使用新代次重新订阅。
+
+## 具名调用与操作结果
+
+`qq-native` 在 `ref` 后保留具名参数，例如 `await native.get_group_member_info(ref, group_openid, member_openid)` 返回 QQ 成员字段。`qq-onebot` 的同名 action 接受 `group_id`、`user_id` 并返回 OneBot 投影。所有服务方法都需要 `await`，包括 `send_status` 和 `profiles_get_roster_status`。服务只交换 JSON；领域异常保留 `code`、`phase`、`operation_id` 以及可用的 `business_code`、`http_status`、`trace_id`、`retry_after` 和 `details`。
+
+原生服务的 `iter_*` 每次返回一页 JSON，不返回异步迭代器。例如 `iter_group_members(ref, group_openid, cursor=...)` 返回 `members` 和 `next_cursor`；下一次传回该游标，空串表示结束。`request(ref, spec)` 只接受当前实例的 QQ GET/HEAD 路径；写操作使用具名方法。管理写入仍受 `management_writes` 和 QQ 权限控制。
+
+发送结果不确定时，用原 `operation_id` 调用 `await native.send_status(ref, operation_id)`；管理等扩展写入使用 `await native.extension_status(ref, operation_id)`。`unknown`、`result_unknown` 或 `partial` 都不能换 ID 自动重发。`qq-onebot` 的 `get_msg` / `get_forward_msg` 查本实例的本地历史，不查询这些写入账本。
+
+## 分片上传与文本流
+
+通过 `qq-transfers` 开始任务，把返回的 `task_id` 和 `operation_id` 分开保存。每一步都用**同一份绑定引用**，包括开始时的事件来源（如果有）。
+
+- **上传**：`begin_upload(ref, scene, target, file, ...)` 适用于群/C2C 本地文件或 `base64://` 输入。按返回的 `part_indices` 逐片调用 `put_part(ref, task_id, index)`，再 `finish_part(ref, task_id, index)`；不要假设首片编号为 0。所有片确认后调用 `complete_upload(ref, task_id)`，从回执取 `file_info` 和 `ttl`。需要随文件发消息时显式指定 `srv_send_msg=True`。放弃未完成的任务用 `close_upload`。
+- **流式发送**：`begin_stream` 返回任务 ID 和实际模式，`append_stream` 的 `queued` 只表示片段入队。`stream_queue_full` 表示该片段没有入队。调用 `finish_stream` 关闭输入并等待最终发送回执；调用 `close_stream` 则中止任务，不撤销已经发出的片段。
+
+任务 ID 只在当前进程、消费方绑定和平台代次内有效。空闲 120 秒、消费方卸载、平台撤销或服务停止都会清理相应任务；成功完成后也不能再次使用该 ID。关闭或换代不会撤销已到达 QQ 的写入。
+
+平台事件中的 `event.bot.qq`、`event.bot.api` 和 `event.send` 仍可使用。旧代码与服务入口的对应关系见[迁移指南](sdk-migration.md)，事件通知的字段见[事件模型](events.md)，官方 HTTP 和旧 SDK 方法的覆盖范围见[接口台账](../SDK_COVERAGE.md)。

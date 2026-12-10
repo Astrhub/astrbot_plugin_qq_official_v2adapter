@@ -2,7 +2,7 @@
 
 ## 环境
 
-CI 使用 Ubuntu 24.04、Python 3.12、Node 24、bubblewrap，以及固定的 AstrBot host revision。测试禁止连接真实 QQ；所有上游请求必须映射到本地 fixture。
+CI 使用 Ubuntu 24.04、Python 3.12、Node 24、bubblewrap，以及 `tests.yml` 固定的 AstrBot 4.30.4 源码版本。测试禁止连接真实 QQ；所有上游请求必须映射到本地 fixture。
 
 需要先准备 AstrBot host checkout 和虚拟环境，然后从仓库根目录运行隔离脚本：
 
@@ -20,7 +20,8 @@ bash scripts/test-isolated.sh -q
 | --- | --- |
 | 装配与生命周期 | `test_assembly.py`, `test_lifecycle.py`, `test_connection_settings.py` |
 | 网关与收件箱 | `test_gateway_backoff.py`, `test_gateway_shards.py`, `test_inbox_capacity.py`, `test_inbox_recovery.py` |
-| 事件与 SDK | `test_sdk_event_shapes.py`, `test_sdk_events.py`, `test_sdk_ingress.py`, `test_sdk_public_contracts.py` |
+| 插件服务与独立消费方 | `test_service_runtime.py`、`test_service_native.py`、`test_service_events.py`、`test_service_transfers.py`；`test_assembly.py` 通过 `services_assembly.py` 装配消费插件 |
+| 平台事件与 SDK | `test_sdk_event_shapes.py`, `test_sdk_events.py`, `test_sdk_ingress.py`, `test_sdk_public_compat.py` |
 | 消息与来源 | `test_messaging_delivery.py`, `test_messaging_faults.py`, `test_reply_fallback.py`, `test_streaming.py` |
 | 媒体 | `test_media_contract.py`, `test_media_boundary.py`, `test_media_faults.py`, `test_media_upload.py` |
 | 互动与管理 | `test_button_callbacks.py`, `test_extension_dispatch.py`, `test_management.py`, `test_sdk_group_tools.py` |
@@ -44,7 +45,8 @@ CI 会重复执行同一构建并拒绝未提交的产物漂移。`pages/test/_p
 - 覆盖 unknown、partial、stale generation、配置冲突和持久化恢复路径。
 - 发送测试必须断言 operation ledger，而不只断言 HTTP mock 被调用。
 - 修改页面时运行 Node 页面测试，并在 PR 中附页面截图。
-- 进程内 OneBot 兼容测试覆盖双调用、unsupported 边界和“无网络监听”；新增集成能力应在 SDK、事件和发送账本测试中覆盖。
+- 区分 `qq-onebot.call_action` 的动作白名单和事件绑定平台客户端的原生兼容转发。相同的群查询应得到各自的投影，发送仍共用源消息序号和账本。
+- 服务装配使用独立消费插件，检查一次性挑战、不同消费方的引用隔离、重载撤销，以及分片和流式任务的清理。编写消费方 fixture 时，不输出私有令牌或完整通知。
 
 ## CI 变更
 

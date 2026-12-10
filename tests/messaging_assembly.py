@@ -25,6 +25,7 @@ async def messaging_roundtrip(lifecycle, client, headers, owner, instance, callb
     sent = []
     panels, panel_requests = {}, []
     reject_next = []
+    uncertain_writes = []
     async def upstream_handler(request):
         result = await probe.handle(request)
         if result is not None:
@@ -67,6 +68,9 @@ async def messaging_roundtrip(lifecycle, client, headers, owner, instance, callb
         assert request.headers["X-Union-Appid"] == "new-fixture-app"
         assert request.headers["Authorization"].startswith("QQBot ")
         body = await request.json()
+        if body.get("content") == "service outcome unknown":
+            uncertain_writes.append(body)
+            return web.Response(status=503)
         sent.append(body)
         replies.put_nowait(body)
         return web.json_response({"id": "assembly-real-id-" + str(len(sent)), "timestamp": "2026-09-20T08:00:00+08:00", "ext_info": {"ref_idx": "REFIDX_assembly" + str(len(sent))}})
@@ -161,6 +165,8 @@ async def messaging_roundtrip(lifecycle, client, headers, owner, instance, callb
             stopped = await client.post(prefix + "/panels/disable", json={**body, "confirm": True}, headers=headers)
             assert stopped.status_code == 200 and not stopped.json()["enabled"] and len(panels) == 1
             await extension_roundtrip(lifecycle, client, headers, owner, instance, callback, base, replies, completed, probe, event, monkeypatch)
+            from services_assembly import service_roundtrip
+            await service_roundtrip(lifecycle, client, instance, callback, replies, completed, probe, uncertain_writes)
             assert not owner.delivery_slots.events
             assert instance.consumer.task and not instance.consumer.task.done()
             await asyncio.wait_for(asyncio.gather(*lifecycle.event_bus._pending_tasks), 5)

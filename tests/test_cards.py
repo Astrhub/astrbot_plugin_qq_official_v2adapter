@@ -99,15 +99,37 @@ async def test_template_text_card_c2c_and_bounded_markdown(card_receiver):
 
 
 @pytest.mark.asyncio
-async def test_native_view_and_host_session_send_share_card_path(card_receiver):
+async def test_native_view_and_host_session_send_share_card_path(card_receiver, tmp_path, monkeypatch):
+    import asyncio
+
+    from astrbot.core.db.sqlite import SQLiteDatabase
+    from astrbot.core.utils import metrics
+
+    written = asyncio.Event()
+
+    class SessionStats(SQLiteDatabase):
+        async def insert_platform_stats(self, **fields):
+            await super().insert_platform_stats(**fields)
+            written.set()
+
+    stats = SessionStats(str(tmp_path / "session-stats.db"))
+    monkeypatch.setattr(metrics, "db_helper", stats)
+    monkeypatch.setenv("ASTRBOT_DISABLE_METRICS", "1")
     _, instance, seen = card_receiver
-    chain = MessageChain([Json(payload())])
-    result = await instance.client.qq.send("group", "group-one", chain)
-    assert result["state"] == "sent"
-    session = instance.client.route_for("group", "group-one").public_session(instance.identity.platform_id)
-    await instance.send_by_session(session, chain)
-    assert len(seen) == 2
-    assert all(method == "POST" and path == "/v2/groups/group-one/messages" for method, path, _ in seen)
+    try:
+        await stats.initialize()
+        chain = MessageChain([Json(payload())])
+        result = await instance.client.qq.send("group", "group-one", chain)
+        assert result["state"] == "sent"
+        session = instance.client.route_for("group", "group-one").public_session(instance.identity.platform_id)
+        await instance.send_by_session(session, chain)
+        assert len(seen) == 2
+        assert all(method == "POST" and path == "/v2/groups/group-one/messages" for method, path, _ in seen)
+        await asyncio.wait_for(written.wait(), 3)
+        row, = await stats.get_platform_stats()
+        assert (row.platform_id, row.count) == (instance.identity.platform_id, 1)
+    finally:
+        await stats.engine.dispose()
 
 
 @pytest.mark.asyncio

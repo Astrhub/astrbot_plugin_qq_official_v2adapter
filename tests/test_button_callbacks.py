@@ -1,20 +1,24 @@
-"""Real host registrations, isolated ACKs and single-use callback execution."""
+"""Consumer service registrations, isolated ACKs and single-use callback execution."""
 import asyncio
 import copy
 import functools
 import importlib
+import json
+import secrets
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Protocol
 
 import pytest
 from aiohttp import web
 from astrbot.api.event import filter
-from astrbot.core.message.components import Json, Plain
+from astrbot.api.star import service_contract
+from astrbot.core.message.components import Json
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.star.base import Star
-from astrbot.core.star.filter.permission import PermissionType
 from astrbot.core.star.star import star_map, star_registry
 from astrbot.core.star.star_handler import star_handlers_registry
+from astrbot.core.utils.plugin_scope import plugin_scope
 from test_extension_dispatch import dispatch as dispatch
 from test_interactions import interaction
 from test_lifecycle import plugin_module as plugin_module
@@ -26,57 +30,73 @@ from test_messaging_state import NOW
 from test_transport_http import MappedSession, upstream
 
 
-def test_equal_star_instances_get_distinct_callback_keys():
-    from v2.extensions.callbacks import _instance_key
-    class EqualStar:
-        def __eq__(self, other):
-            return isinstance(other, EqualStar)
-        def __hash__(self):
-            return 1
-    first, second = EqualStar(), EqualStar()
-    assert first == second
-    assert _instance_key(first) == _instance_key(first)
-    assert _instance_key(first) != _instance_key(second)
+@service_contract("test-buttons")
+class ButtonConsumer(Protocol):
+    """Expose the test consumer's private button endpoint to the provider."""
+
+    async def accept_binding(self, challenge: str, token: str) -> bool:
+        """Accept the token for this plugin's pending challenge."""
+        ...
+
+    async def on_button(self, notice: dict) -> None:
+        """Handle one admitted click from the bound provider."""
+        ...
+
 
 @pytest.fixture
-async def callback_case(dispatch, plugin_module):
+async def callback_case(dispatch):
     s = dispatch
-    module = importlib.import_module(plugin_module.__package__ + ".api")
-    seen = []
+    registry = s.owner.context.service
+    provider_id = s.owner.fixture_metadata.plugin_id
+    events = await registry.require(provider_id, "qq-events", timeout=0)
+    native = await registry.require(provider_id, "qq-native", timeout=0)
+    seen, notices = [], []
+
+    class ConfirmedData(filter.CustomFilter):
+        def filter(self, event, cfg):
+            return (event.get_extra("qq_source_kind") == "interaction_callback"
+                    and event.get_extra("qq_button_data") == "approved")
 
     class ThirdParty(Star):
-        @module.button_callback("confirm")
-        async def confirm(self, event):
-            seen.append((event.get_extra("qq_button_data"), event.message_str,
-                         event.message_obj.message_id, event.call_llm, event.raw_data["t"]))
-            yield event.plain_result("callback accepted")
+        challenge = secrets.token_urlsafe(24)
+        failure = None
 
-        @module.button_callback("direct")
-        async def direct(self, event):
-            seen.append(event.get_extra("qq_button_data"))
-            await event.send(MessageChain([Plain("direct response")]))
+        async def accept_binding(self, challenge, token):
+            if challenge != self.challenge or not challenge:
+                return False
+            self.challenge = None
+            self.token = token
+            return True
 
+        async def on_button(self, notice):
+            assert self.token and notice["ref"]["owner_token"] == self.token
+            assert json.loads(json.dumps(notice)) == notice
+            notices.append(notice)
+            seen.append(notice["data"])
+            if self.failure is not None:
+                raise self.failure
+            click = notice["interaction"]
+            await native.send(notice["ref"], click["scene"], click["target"], "callback accepted")
 
-        @filter.permission_type(PermissionType.ADMIN)
-        @filter.command("sensitive-callback-unrelated")
-        async def unrelated(self, event):
-            raise AssertionError("An unrelated handler must not see the callback")
+        @filter.custom_filter(ConfirmedData)
+        async def button_policy(self, event):
+            raise AssertionError("Only this handler's filters should be evaluated")
 
-        @module.button_callback("admin")
-        @filter.permission_type(PermissionType.ADMIN)
-        async def admin(self, event):
-            seen.append("admin callback ran")
-            return event.plain_result("admin")
+        async def button(self, event, **options):
+            return await events.callback_button({**event.get_extra("qq_v2_ref"), "owner_token": self.token}, **options)
+
     plugin = star_map[ThirdParty.__module__]
-    plugin.name = "third-party-buttons"
-    plugin.star_cls = ThirdParty(s.owner.context)
-    plugin.activated = True
-    handlers = [h for h in star_handlers_registry if h.handler_module_path == ThirdParty.__module__
-                and h.handler_name in {"confirm", "direct", "unrelated", "admin"}]
-    assert len(handlers) == 4
-    for handler in handlers:
-        handler.handler = functools.partial(handler.handler, plugin.star_cls)
-        plugin.star_handler_full_names.append(handler.handler_full_name)
+    plugin.name, plugin.author = "third-party-buttons", "fixture"
+    star = ThirdParty(s.owner.context)
+    star.notices = notices
+    plugin.star_cls = star
+    plugin.activated = plugin.initialized = True
+    policy = star_handlers_registry.get_handler_by_full_name(f"{ThirdParty.__module__}_button_policy")
+    policy.handler = functools.partial(policy.handler, star)
+    plugin.star_handler_full_names.append(policy.handler_full_name)
+    with plugin_scope(plugin.plugin_id), registry._lifecycle(plugin):
+        registry.provide((ButtonConsumer, star))
+    assert await events.bind(plugin.plugin_id, "test-buttons", star.challenge)
 
     key = s.instance.identity.settings_key
     current = s.owner.store.get(key)
@@ -86,11 +106,11 @@ async def callback_case(dispatch, plugin_module):
     assert s.instance.consumer.step()
     event = s.instance._event_queue.get_nowait()
     try:
-        yield s, event, plugin.star_cls, seen
+        yield s, event, star, seen
     finally:
         event.cleanup_temporary_local_files()
-        for handler in handlers:
-            star_handlers_registry.remove(handler)
+        registry._remove(plugin)
+        star_handlers_registry.remove(policy)
         star_map.pop(ThirdParty.__module__, None)
         star_registry[:] = [item for item in star_registry if item is not plugin]
 
@@ -106,15 +126,16 @@ async def settle(s):
 
 async def test_callback_ack_precedes_handler_and_response_uses_outer_event(callback_case):
     s, event, star, seen = callback_case
-    button = event.qq.callback_button(star.confirm, label="确认", data={"item_id": "42"})
+    button = await star.button(event, label="确认", data={"item_id": "42"})
     assert button["action"]["permission"] == {"type": 0, "specify_user_ids": ["user-one"]}
     await event.send(MessageChain([Json(card(button))]))
     token = button["action"]["data"]
-    assert token.startswith("qv2cb.") and "42" not in token
+    assert token.startswith("qv2cb.") and star.token not in token
     frame = interaction(s.config, token=token)
     assert s.service.accept(frame, NOW)
     await settle(s)
-    assert seen == [({"item_id": "42"}, "", "", False, "INTERACTION_CREATE")]
+    assert seen == [{"item_id": "42"}]
+    assert star.notices[0]["interaction"]["interaction_id"] == "inner-interaction"
     assert s.service.records()[0]["ack"] == "succeeded"
     assert s.service.records()[0]["business"] == "finished_unconfirmed"
     assert [(m, path) for m, path, _ in s.calls] == [
@@ -133,16 +154,20 @@ async def test_callback_ack_precedes_handler_and_response_uses_outer_event(callb
 
 async def test_callback_rejects_actor_tampering_and_unpublished_ticket(callback_case):
     s, event, star, seen = callback_case
-    button = event.qq.callback_button(star.confirm, label="确认", data="secret")
+    button = await star.button(event, label="确认", data="secret")
     frame = interaction(s.config, token=button["action"]["data"])
     s.service.accept(frame, NOW)
     await settle(s)
     assert s.service.records()[0]["business"] == "rejected" and not seen
-    _, _, issued = s.service.callbacks._lookup(button["action"]["data"])
-    plugin, _, _, fingerprint, instance_key = s.service.callbacks._handler(function=star.confirm)
-    assert issued["plugin"] == plugin.name
-    assert issued["binding"] == fingerprint
-    assert issued["instance"] == instance_key
+    _, row, issued = s.service.callbacks._lookup(button["action"]["data"])
+    assert "owner_token" not in issued and star.token not in json.dumps(dict(row))
+    assert star.token not in json.dumps(s.service.records()) and star.token not in json.dumps(button)
+    assert issued["plugin_id"] == "fixture/third-party-buttons" and issued["service_id"] == "test-buttons"
+    runtime = s.owner.plugin_services.runtime
+    assert issued["ticket_id"] == runtime.binding({"owner_token": star.token}).ticket_id
+    with pytest.raises(RuntimeError) as not_a_credential:
+        runtime.binding({"owner_token": issued["ticket_id"]})
+    assert not_a_credential.value.code == "stale_owner"
     await event.send(MessageChain([Json(card(button))]))
     other = interaction(s.config, token=button["action"]["data"], actor="other", interaction_id="second", event_id="outer-second")
     s.service.accept(other, NOW)
@@ -151,12 +176,32 @@ async def test_callback_rejects_actor_tampering_and_unpublished_ticket(callback_
     legitimate = interaction(s.config, token=button["action"]["data"], interaction_id="third", event_id="outer-third")
     s.service.accept(legitimate, NOW)
     await settle(s)
-    assert seen[0][0] == "secret"
+    assert seen == ["secret"]
+
+
+async def test_callback_rejects_credential_in_consumer_data_without_persisting_it(callback_case):
+    s, event, star, _ = callback_case
+    with pytest.raises(RuntimeError) as denied:
+        await star.button(event, label="确认", data={"ref": {"owner_token": star.token}})
+    assert denied.value.code == "invalid_callback" and star.token not in json.dumps(denied.value.as_dict())
+    assert not s.owner.messages.db.execute("SELECT 1 FROM callback_tickets").fetchone()
+
+
+async def test_consumer_failure_does_not_leak_its_token_to_the_click_ledger(callback_case, plugin_module):
+    s, event, star, seen = callback_case
+    star.failure = plugin_module.V2Error("consumer_error", star.token, details={"ref": star.token})
+    button = await star.button(event, label="确认", data="once")
+    await event.send(MessageChain([Json(card(button))]))
+    s.service.accept(interaction(s.config, token=button["action"]["data"]), NOW)
+    await settle(s)
+    record = s.service.records()[0]
+    assert seen == ["once"] and record["business"] == "unknown" and record["ack"] == "succeeded"
+    assert record["error"]["code"] == "callback_failed" and star.token not in json.dumps(record)
 
 
 async def test_callback_disabled_plugin_and_wire_permission_mismatch(callback_case):
     s, event, star, seen = callback_case
-    button = event.qq.callback_button(star.confirm, label="确认", audience="all")
+    button = await star.button(event, label="确认", audience="all")
     altered = copy.deepcopy(button)
     altered["action"]["permission"] = {"type": 0, "specify_user_ids": ["user-one"]}
     with pytest.raises(RuntimeError) as mismatch:
@@ -174,19 +219,26 @@ async def test_callback_disabled_plugin_and_wire_permission_mismatch(callback_ca
 
 async def test_all_audience_is_explicit_and_uses_the_actual_click_actor(callback_case):
     s, event, star, seen = callback_case
-    button = event.qq.callback_button(star.direct, label="共同执行", data={"scope": "all"}, audience="all")
+    button = await star.button(event, label="共同执行", data={"scope": "all"}, audience="all")
     await event.send(MessageChain([Json(card(button))]))
     frame = interaction(s.config, token=button["action"]["data"], actor="another-user")
     s.service.accept(frame, NOW)
     await settle(s)
     assert seen == [{"scope": "all"}]
+    click_ref = star.notices[0]["ref"]
+    client = s.owner.plugin_services.runtime.client(click_ref)
+    assert client.qq._actor == "another-user" and client._route.user == "another-user"
+    assert client._source.event_id == "outer-event"
+    with pytest.raises(RuntimeError) as stripped:
+        s.owner.plugin_services.runtime.client({k: v for k, v in click_ref.items() if k != "owner_token"})
+    assert stripped.value.code == "stale_source"
     assert s.service.records()[0]["business"] == "finished_unconfirmed"
     assert s.calls[-1][2]["event_id"] == "outer-event" and "msg_id" not in s.calls[-1][2]
     assert s.owner.messages.db.execute("SELECT count(*) FROM identities").fetchone()[0] == 1
 
 async def test_callback_token_is_namespaced_by_robot(callback_case):
     s, event, star, seen = callback_case
-    button = event.qq.callback_button(star.direct, label="执行")
+    button = await star.button(event, label="执行")
     cfg = {**s.config, "id": "other-platform", "appid": "other-robot"}
     s.owner.context.get_config()["platform"].append(cfg)
     other = s.owner.adapter_class(cfg, {}, asyncio.Queue())
@@ -197,17 +249,24 @@ async def test_callback_token_is_namespaced_by_robot(callback_case):
 
 
 
-async def test_direct_coroutine_callback_and_stale_hot_reload(callback_case):
+async def test_service_callback_and_stale_hot_reload(callback_case):
     s, event, star, seen = callback_case
-    button = event.qq.callback_button(star.direct, label="执行", data={"id": 1})
+    button = await star.button(event, label="执行", data={"id": 1})
     await event.send(MessageChain([Json(card(button))]))
     frame = interaction(s.config, token=button["action"]["data"])
     s.service.accept(frame, NOW)
     await settle(s)
     assert seen == [{"id": 1}] and s.calls[-1][2]["event_id"] == "outer-event"
-    another = event.qq.callback_button(star.confirm, label="确认")
+    another = await star.button(event, label="确认")
     await event.send(MessageChain([Json(card(another))]))
-    star_map[star.__class__.__module__].star_cls = star.__class__(s.owner.context)
+    plugin = star_map[star.__class__.__module__]
+    registry = s.owner.context.service
+    registry._remove(plugin)
+    replacement = star.__class__(s.owner.context)
+    plugin.star_cls = replacement
+    with plugin_scope(plugin.plugin_id), registry._lifecycle(plugin):
+        registry.provide((ButtonConsumer, replacement))
+    assert await s.owner.plugin_services.events.bind(plugin.plugin_id, "test-buttons", replacement.challenge)
     fresh = interaction(s.config, token=another["action"]["data"], interaction_id="reloaded", event_id="outer-reloaded")
     s.service.accept(fresh, NOW)
     await settle(s)
@@ -215,7 +274,7 @@ async def test_direct_coroutine_callback_and_stale_hot_reload(callback_case):
 
 async def test_published_ticket_cannot_be_reused_in_parallel_message(callback_case):
     s, event, star, _ = callback_case
-    button = event.qq.callback_button(star.direct, label="执行")
+    button = await star.button(event, label="执行")
     item = MessageChain([Json(card(button))])
     s.modes[:] = ["wait"]
     task = asyncio.create_task(event.send(item))
@@ -233,7 +292,7 @@ async def test_published_ticket_cannot_be_reused_in_parallel_message(callback_ca
 async def test_callback_publication_failure_is_not_sent_and_releases_reply_charge(callback_case, monkeypatch, auth_retry):
     s, event, star, seen = callback_case
     store = s.owner.messages
-    button = event.qq.callback_button(star.direct, label="执行")
+    button = await star.button(event, label="执行")
     item = MessageChain([Json(card(button))])
 
     def fail_publication():
@@ -266,14 +325,14 @@ async def test_callback_publication_failure_is_not_sent_and_releases_reply_charg
     assert not seen
 
     store.db.execute("DROP TRIGGER fail_callback_publication")
-    fresh = event.qq.callback_button(star.direct, label="执行")
+    fresh = await star.button(event, label="执行")
     result = await event.bot.send(event.route, MessageChain([Json(card(fresh))]), operation_id="publication-recovered")
     assert result["state"] == "sent" and len(s.calls) == int(auth_retry) + 1
 
 
 async def test_same_operation_reuses_sent_callback_card_receipt_without_second_wire(callback_case):
     s, event, star, seen = callback_case
-    button = event.qq.callback_button(star.direct, label="执行")
+    button = await star.button(event, label="执行")
     item = MessageChain([Json(card(button))])
     first = await event.bot.send(event.route, item, operation_id="same-card")
     second = await event.bot.send(event.route, item, operation_id="same-card")
@@ -291,7 +350,7 @@ async def test_sent_card_receipt_survives_callback_ticket_lifecycle(callback_cas
     s, event, star, seen = callback_case
     clock = [NOW]
     s.owner.messages.clock = lambda: clock[0]
-    button = event.qq.callback_button(star.direct, label="执行", data="once")
+    button = await star.button(event, label="执行", data="once")
     chain = MessageChain([Json(card(button))])
     first = await event.bot.send(event.route, chain, operation_id="retained-card")
     assert first["state"] == "sent"
@@ -303,7 +362,7 @@ async def test_sent_card_receipt_survives_callback_ticket_lifecycle(callback_cas
     else:
         clock[0] += 121
         if lifecycle == "pruned":
-            event.qq.callback_button(star.direct, label="other")
+            await star.button(event, label="other")
             with pytest.raises(RuntimeError) as missing:
                 s.service.callbacks._lookup(token)
             assert missing.value.code == "ticket_unavailable"
@@ -318,7 +377,7 @@ async def test_sent_card_receipt_survives_callback_ticket_lifecycle(callback_cas
 
 async def test_consumed_card_receipt_rejects_changed_content_target_source_and_other_robot(callback_case):
     s, event, star, seen = callback_case
-    button = event.qq.callback_button(star.direct, label="执行", data="once")
+    button = await star.button(event, label="执行", data="once")
     chain = MessageChain([Json(card(button))])
     result = await event.bot.send(event.route, chain, operation_id="bound-card")
     assert s.service.accept(interaction(s.config, token=button["action"]["data"]), NOW)
@@ -361,7 +420,7 @@ async def test_consumed_card_receipt_rejects_changed_content_target_source_and_o
 
 async def test_unknown_or_evicted_card_operation_cannot_replay_after_ticket_lifecycle(callback_case):
     s, event, star, seen = callback_case
-    button = event.qq.callback_button(star.direct, label="执行")
+    button = await star.button(event, label="执行")
     chain = MessageChain([Json(card(button))])
     s.modes[:] = ["wait"]
     sending = asyncio.create_task(event.bot.send(event.route, chain, operation_id="unknown-receipt"))
@@ -378,7 +437,7 @@ async def test_unknown_or_evicted_card_operation_cannot_replay_after_ticket_life
         await event.bot.send(event.route, chain, operation_id="unknown-receipt")
     assert unknown.value.code == "send_result_unknown" and s.calls == before and not seen
 
-    new_button = event.qq.callback_button(star.direct, label="执行")
+    new_button = await star.button(event, label="执行")
     new_chain = MessageChain([Json(card(new_button))])
     await event.bot.send(event.route, new_chain, operation_id="evicted-receipt")
     assert s.service.accept(interaction(s.config, token=new_button["action"]["data"]), NOW)
@@ -394,7 +453,7 @@ async def test_unknown_or_evicted_card_operation_cannot_replay_after_ticket_life
 
 async def test_in_flight_card_operation_is_not_replayed(callback_case):
     s, event, star, _ = callback_case
-    button = event.qq.callback_button(star.direct, label="执行")
+    button = await star.button(event, label="执行")
     chain = MessageChain([Json(card(button))])
     s.modes[:] = ["wait"]
     sending = asyncio.create_task(event.bot.send(event.route, chain, operation_id="in-flight-receipt"))
@@ -419,7 +478,7 @@ async def test_media_callback_receipt_rechecks_owned_local_file_hash_before_reus
         s.owner.media_pool, session_factory=media.service.transfer.session_factory)
     file_path = tmp_path / "card-image.png"
     file_path.write_bytes(PNG)
-    button = event.qq.callback_button(star.direct, label="执行")
+    button = await star.button(event, label="执行")
     item = api.media_card(api.MediaInput("image", file_path.as_uri()),
                           {"content": {"rows": [{"buttons": [button]}]}})
     chain = MessageChain([item])
@@ -444,30 +503,55 @@ async def test_media_callback_receipt_rechecks_owned_local_file_hash_before_reus
     assert media.calls == before_calls and media.puts == before_puts
 
 
-async def test_permission_filter_and_effective_plugin_config_are_checked_before_business(callback_case):
+@pytest.mark.parametrize("admin,data,allowed", [(False, "approved", False), (True, "denied", False),
+                                                (True, "approved", True)])
+async def test_button_rechecks_host_permission_and_custom_filter(callback_case, admin, data, allowed):
     s, event, star, seen = callback_case
-    button = event.qq.callback_button(star.admin, label="审批")
+    button = await star.button(event, label="审批", audience="all", data=data, permission="admin",
+                               filter_handler=f"{type(star).__module__}_button_policy")
     await event.send(MessageChain([Json(card(button))]))
+    s.owner.context.get_config()["admins_id"] = ["reviewer"] if admin else ["user-one"]
+    s.service.accept(interaction(s.config, token=button["action"]["data"], actor="reviewer"), NOW)
+    await settle(s)
+    record = s.service.records()[0]
+    assert record["ack"] == "succeeded"
+    if allowed:
+        assert seen == [data] and record["business"] == "finished_unconfirmed"
+    else:
+        assert not seen and record["error"]["code"] == "callback_filtered"
+
+
+async def test_button_does_not_drop_a_missing_host_filter(callback_case):
+    s, event, star, seen = callback_case
+    policy = f"{type(star).__module__}_button_policy"
+    button = await star.button(event, label="确认", data="denied", filter_handler=policy)
+    await event.send(MessageChain([Json(card(button))]))
+    star_handlers_registry.get_handler_by_full_name(policy).event_filters.clear()
     s.service.accept(interaction(s.config, token=button["action"]["data"]), NOW)
     await settle(s)
-    assert not seen and s.service.records()[0]["business"] == "rejected"
-    s.owner.context.get_config()["admins_id"] = ["user-one"]
-    button = event.qq.callback_button(star.admin, label="审批")
+    assert not seen and s.service.records()[0]["error"]["code"] == "ticket_stale"
+
+
+async def test_legacy_handler_ticket_is_not_dispatched_to_consumer_service(callback_case):
+    s, event, star, seen = callback_case
+    button = await star.button(event, label="执行")
     await event.send(MessageChain([Json(card(button))]))
-    s.service.accept(interaction(s.config, token=button["action"]["data"], interaction_id="admin", event_id="admin-outer"), NOW)
+    token = button["action"]["data"]
+    key, _, body = s.service.callbacks._lookup(token)
+    for field in ("ticket_id", "plugin_id", "service_id"):
+        del body[field]
+    body.update(plugin="third-party-buttons", handler="confirm", name="confirm", binding="old", instance="old")
+    with s.owner.messages.transaction():
+        s.owner.messages.db.execute("UPDATE callback_tickets SET body=? WHERE token=?", (json.dumps(body), key))
+    s.service.accept(interaction(s.config, token=token), NOW)
     await settle(s)
-    assert seen == ["admin callback ran"] and s.service.records()[0]["business"] == "finished_unconfirmed"
-    button = event.qq.callback_button(star.direct, label="执行")
-    await event.send(MessageChain([Json(card(button))]))
-    s.owner.context.get_config()["plugin_set"] = ["different-plugin"]
-    s.service.accept(interaction(s.config, token=button["action"]["data"], interaction_id="disabled", event_id="disabled-outer"), NOW)
-    await settle(s)
-    assert seen == ["admin callback ran"] and s.service.records()[0]["business"] == "rejected"
+    record = s.service.records()[0]
+    assert not seen and record["ack"] == "succeeded" and record["error"]["code"] == "ticket_stale"
 
 
 async def test_callback_different_target_and_aged_event_never_execute(callback_case):
     s, event, star, seen = callback_case
-    button = event.qq.callback_button(star.direct, label="执行")
+    button = await star.button(event, label="执行")
     await event.send(MessageChain([Json(card(button))]))
     s.service.accept(interaction(s.config, token=button["action"]["data"], target="other-group"), NOW)
     await settle(s)
@@ -480,7 +564,7 @@ async def test_callback_different_target_and_aged_event_never_execute(callback_c
 
 async def test_expired_ticket_rejects_fresh_event_and_never_executes(callback_case):
     s, event, star, seen = callback_case
-    button = event.qq.callback_button(star.direct, label="执行")
+    button = await star.button(event, label="执行")
     await event.send(MessageChain([Json(card(button))]))
     s.owner.messages.clock = lambda: NOW + 121
     frame = interaction(s.config, token=button["action"]["data"], interaction_id="fresh-event", event_id="fresh-envelope")
@@ -493,7 +577,7 @@ async def test_expired_ticket_rejects_fresh_event_and_never_executes(callback_ca
 
 async def test_reconstructed_ticket_store_cannot_replay_consumed_business(callback_case):
     s, event, star, seen = callback_case
-    button = event.qq.callback_button(star.direct, label="执行", data="once")
+    button = await star.button(event, label="执行", data="once")
     await event.send(MessageChain([Json(card(button))]))
     token = button["action"]["data"]
     s.service.accept(interaction(s.config, token=token), NOW)
@@ -507,7 +591,7 @@ async def test_reconstructed_ticket_store_cannot_replay_consumed_business(callba
 
 async def test_applied_settings_change_invalidates_issued_callback(callback_case):
     s, event, star, seen = callback_case
-    button = event.qq.callback_button(star.direct, label="执行")
+    button = await star.button(event, label="执行")
     await event.send(MessageChain([Json(card(button))]))
     key = s.instance.identity.settings_key
     value = s.owner.store.get(key)
@@ -524,7 +608,7 @@ async def test_keyboard_switch_disables_owned_callbacks_but_not_native_prefill_c
     saved = s.owner.store.mutate(key, value["revision"], "fixture", operation="save", patch={"extensions": {"keyboard_enabled": False}})
     s.owner.store.mutate(key, saved["revision"], "fixture", operation="apply")
     with pytest.raises(RuntimeError) as error:
-        event.qq.callback_button(star.direct, label="执行")
+        await star.button(event, label="执行")
     assert error.value.code == "keyboard_disabled"
     payload = {"msg_type": 2, "markdown": {"content": "prefill"},
                "keyboard": {"content": {"rows": [{"buttons": [{
@@ -551,7 +635,7 @@ async def test_c2c_callback_uses_user_route_and_direct_result(callback_case):
         async with upstream(handler) as base:
             s.instance.http._factory = lambda: MappedSession(base)
             s.instance.ack_http._factory = lambda: MappedSession(base)
-            button = event.qq.callback_button(star.direct, label="执行", data="c2c")
+            button = await star.button(event, label="执行", data="c2c")
             await event.send(MessageChain([Json(card(button))]))
             frame = interaction(s.config, token=button["action"]["data"])
             frame["d"].update(scene="c2c", chat_type=2, user_openid="user-one")
@@ -586,7 +670,7 @@ async def test_media_callback_ticket_lifecycle_tracks_message_outcome(callback_c
         return web.json_response({})
     async with upstream(handler) as base:
         s.instance.http._factory = lambda: MappedSession(base)
-        button = event.qq.callback_button(star.direct, label="执行")
+        button = await star.button(event, label="执行")
         image = types.MediaInput("image", "https://assets.test/photo.png")
         item = api.media_card(image, {"content": {"rows": [{"buttons": [button]}]}})
         with pytest.raises(RuntimeError) as error:
@@ -656,7 +740,7 @@ async def test_group_callback_obeys_profile_allowlist_admin_exemption_and_sessio
     }}
     monkeypatch.setattr(s.owner.context, "get_config", lambda target=None: profile if target == umo else config)
 
-    button = event.qq.callback_button(star.direct, label="确认", data="denied")
+    button = await star.button(event, label="确认", data="denied")
     await event.send(MessageChain([Json(card(button))]))
     s.service.accept(interaction(s.config, token=button["action"]["data"]), NOW)
     await settle(s)
@@ -664,7 +748,7 @@ async def test_group_callback_obeys_profile_allowlist_admin_exemption_and_sessio
 
     profile["admins_id"] = ["user-one"]
     profile["platform_settings"]["wl_ignore_admin_on_group"] = True
-    button = event.qq.callback_button(star.direct, label="确认", data="admin-allowed")
+    button = await star.button(event, label="确认", data="admin-allowed")
     await event.send(MessageChain([Json(card(button))]))
     s.service.accept(interaction(s.config, token=button["action"]["data"], interaction_id="host-admin", event_id="admin-envelope"), NOW)
     await settle(s)
@@ -673,7 +757,7 @@ async def test_group_callback_obeys_profile_allowlist_admin_exemption_and_sessio
     profile["admins_id"] = []
     profile["platform_settings"]["id_whitelist"] = [umo]
     config["platform_settings"]["id_whitelist"] = ["unrelated-global"]
-    button = event.qq.callback_button(star.direct, label="确认", data="profile-allowed")
+    button = await star.button(event, label="确认", data="profile-allowed")
     await event.send(MessageChain([Json(card(button))]))
     s.service.accept(interaction(s.config, token=button["action"]["data"], interaction_id="profile", event_id="profile-envelope"), NOW)
     await settle(s)
@@ -681,7 +765,7 @@ async def test_group_callback_obeys_profile_allowlist_admin_exemption_and_sessio
 
     seen.clear()
     for index, blocked in enumerate((umo, "group-one")):
-        button = event.qq.callback_button(star.direct, label="确认", data=f"session-off-{index}")
+        button = await star.button(event, label="确认", data=f"session-off-{index}")
         await event.send(MessageChain([Json(card(button))]))
         profile["platform_settings"]["id_blacklist"] = [blocked]
         try:
@@ -691,7 +775,7 @@ async def test_group_callback_obeys_profile_allowlist_admin_exemption_and_sessio
         finally:
             profile["platform_settings"].pop("id_blacklist", None)
 
-    button = event.qq.callback_button(star.direct, label="确认", data="plugin-off")
+    button = await star.button(event, label="确认", data="plugin-off")
     await event.send(MessageChain([Json(card(button))]))
     profile["disabled_plugins"] = ["third-party-buttons"]
     try:
@@ -727,7 +811,7 @@ async def test_c2c_callback_obeys_friend_allowlist_and_host_admin_exemption(call
         async with upstream(handler) as base:
             s.instance.http._factory = lambda: MappedSession(base)
             s.instance.ack_http._factory = lambda: MappedSession(base)
-            button = event.qq.callback_button(star.direct, label="执行", data="denied-friend")
+            button = await star.button(event, label="执行", data="denied-friend")
             await event.send(MessageChain([Json(card(button))]))
             config = s.owner.context.get_config()
             config["platform_settings"] = {
@@ -739,7 +823,7 @@ async def test_c2c_callback_obeys_friend_allowlist_and_host_admin_exemption(call
             assert not seen and s.service.records()[0]["error"]["code"] == "callback_session_denied"
             config["admins_id"] = ["user-one"]
             config["platform_settings"]["wl_ignore_admin_on_friend"] = True
-            button = event.qq.callback_button(star.direct, label="执行", data="allowed-friend")
+            button = await star.button(event, label="执行", data="allowed-friend")
             await event.send(MessageChain([Json(card(button))]))
             s.service.accept(click(button["action"]["data"], "friend-admin"), NOW)
             await settle(s)
@@ -757,7 +841,7 @@ async def test_callback_ticket_capacity_isolated_by_appid_and_environment(callba
     clock = [NOW]
     owner.messages.clock = lambda: clock[0]
     route = event.route
-    first = event.qq.callback_button(star.direct, label="执行")
+    first = await star.button(event, label="执行")
     key = robot_key(route.robot)
     stored = owner.messages.db.execute(
         "SELECT expires,body FROM callback_tickets WHERE token=? AND robot=?",
@@ -772,7 +856,7 @@ async def test_callback_ticket_capacity_isolated_by_appid_and_environment(callba
               stored["expires"], 0, 0, None, stored["body"]) for i in range(4095)),
         )
     with pytest.raises(RuntimeError) as full:
-        event.qq.callback_button(star.direct, label="满额")
+        await star.button(event, label="满额")
     assert full.value.code == "ticket_capacity"
 
     sibling_cfg = {**s.config, "id": "second-platform", "appid": "second-app"}
@@ -785,7 +869,7 @@ async def test_callback_ticket_capacity_isolated_by_appid_and_environment(callba
 
     clock[0] = NOW + 119
     sibling_route = sibling.client.route_for("group", "group-one")
-    button = sibling.extensions.callbacks.issue(sibling_route, "user-one", star.direct, label="独立")
+    button = sibling.extensions.callbacks.issue(sibling_route, "user-one", star.token, label="独立")
     ticket = button["action"]["data"]
     sibling.extensions.callbacks.validate(sibling_route, ticket, button["action"]["permission"])
     with pytest.raises(RuntimeError) as mismatch:
@@ -793,11 +877,11 @@ async def test_callback_ticket_capacity_isolated_by_appid_and_environment(callba
     assert mismatch.value.code == "ticket_unavailable"
 
     clock[0] = NOW + 121
-    renewed = event.qq.callback_button(star.direct, label="已回收")
+    renewed = await star.button(event, label="已回收")
     instance.extensions.callbacks.validate(route, renewed["action"]["data"], renewed["action"]["permission"])
 
 
-async def test_handler_fingerprint_stability_and_cross_process_reproducibility(callback_case, monkeypatch):
+def test_command_handler_fingerprint_stability_and_cross_process_reproducibility():
     import os
     import subprocess
     import sys
@@ -805,20 +889,6 @@ async def test_handler_fingerprint_stability_and_cross_process_reproducibility(c
     from types import SimpleNamespace
 
     from v2.commands import binding_fingerprint
-
-    _, event, star, _ = callback_case
-    namespace = {}
-    exec(compile('def make_callback():\n    seen = []\n    async def callback(self, event):\n        seen.append(event)\n        yield event.plain_result("callback constant fixture")\n    return callback\n',
-                 "<callback-ticket-fixture>", "exec"), namespace)
-    function = star.confirm.__func__
-    monkeypatch.setattr(function, "__code__", namespace["make_callback"]().__code__)
-    constant_index = next(index for index, value in enumerate(function.__code__.co_consts)
-                          if isinstance(value, str) and value == "callback constant fixture")
-    button = event.qq.callback_button(star.confirm, label="确认")
-    retained = function.__code__.co_consts[constant_index]
-    assert retained == "callback constant fixture"
-    await event.send(MessageChain([Json(card(button))]))
-    assert event.get_extra("qq_send_result")["state"] == "sent"
 
     nested_source = (
         'async def callback(self, event):\n'

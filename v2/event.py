@@ -10,6 +10,7 @@ from astrbot.core.platform.astr_message_event import AstrMessageEvent
 from astrbot.core.platform.astrbot_message import Group
 
 from .errors import V2Error, unsupported
+from .extensions.events import EventReplySource
 from .media.service import FILE_TYPES
 from .media.types import MediaInput
 from .messaging.diagnostics import log_send_failure
@@ -27,7 +28,7 @@ class V2MediaReceipt:
 
 
 class V2MessageEvent(AstrMessageEvent):
-    def __init__(self, message, meta, client, route):
+    def __init__(self, message, meta, client, route, *, ref=None):
         self.bot = client.bind(route, source=getattr(message, "v2_source", None))
         self.delivery_finished = lambda: None
         self.qq = self.bot.qq
@@ -39,6 +40,15 @@ class V2MessageEvent(AstrMessageEvent):
         session = route.public_session(meta.id, sender=message.sender.user_id)
         message.session_id = session.session_id
         super().__init__(message.message_str, message, meta, session.session_id)
+        if ref is None and client._state.runtime is not None:
+            runtime = client._state.runtime
+            if isinstance(self.bot._source, EventReplySource):
+                # Interaction projections construct their event directly from the verified dispatch.
+                ref = runtime.reference(client.identity, route, self.bot._source, self.qq._actor)
+            else:
+                ref = runtime.reference(client.identity)
+        if ref is not None:
+            self.set_extra("qq_v2_ref", ref)
         # A public ID alone may match several QQ scenes; this binding stays event-local.
         self.session._qq_v2_route = (client.identity, route, session.session_id, getattr(message, "v2_source", None))
         raw = self.raw_data if isinstance(self.raw_data, dict) else {}

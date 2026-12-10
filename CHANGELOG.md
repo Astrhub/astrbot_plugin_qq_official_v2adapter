@@ -1,5 +1,10 @@
 # 更新日志
 
+## v1.0.0
+
+- 宿主最低版本升至 AstrBot `>=4.30.4`。新增 `qq-native`、`qq-onebot`、`qq-events` 和 `qq-transfers` 四项插件服务，支持按实例代次和事件来源调用 QQ；现有 `event.send` 和事件绑定的平台接口继续可用。
+- 私有 `button_callback` 装饰器下线，旧回调票据失效。第三方插件改用自己的消费服务接收事件和按钮点击；分片上传与文本流使用有生命周期的任务 ID。接入方式见 [SDK 指南](docs/development/sdk.md)。
+
 ## v0.9.2
 
 - 修复定时任务、后台任务或插件唤醒 QQ V2 会话时，`AgentWakeupEvent` 因缺少 `raw_data` 导致插件报错并中断唤醒的问题；真实 QQ 群聊/频道 @ 唤醒行为保持不变。

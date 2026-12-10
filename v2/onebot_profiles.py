@@ -104,7 +104,7 @@ class OneBotProfiles:
             row = await self.client.qq.get_group_member_info(group, user)
             at = self.profiles.store.clock() if self.profiles is not None else None
             return official_member(group, row, at=at)
-        data = await self.profiles.get_member(group, user, mode="prefer_cache")
+        data = await self.profiles.get_member(group, user, mode="prefer_cache", _guard=self.client.check)
         return profile_member(group, data, role_stale_at=self.profiles.store.clock() - self.profiles.store.stale_seconds)
 
     async def members(self, group, *, refresh=False):
@@ -113,7 +113,7 @@ class OneBotProfiles:
         if cached is not None:
             cutoff = self.profiles.store.clock() - self.profiles.store.stale_seconds
             return [profile_member(group, member, role_stale_at=cutoff) for member in cached]
-        snapshot = await self.profiles.refresh_roster(group, with_rows=True)
+        snapshot = await self.profiles.refresh_roster(group, with_rows=True, _guard=self.client.check)
         if not snapshot["complete"] or len(snapshot["rows"]) != snapshot["count"]:
             raise V2Error("pagination_incomplete", "A concurrent change prevented a complete member list.", status=409)
         return [official_member(group, row, source="roster_query", current=snapshot["continuous"],

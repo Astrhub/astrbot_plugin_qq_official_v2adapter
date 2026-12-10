@@ -414,7 +414,7 @@ class Management:
         return await self._write("DELETE", path, None, kind="delete_message", operation_id=operation_id or "delete-" + hashlib.sha256((scene + target + message_id).encode()).hexdigest(),
                                  params={"hidetip": "false"} if scene in {"channel", "dm"} else None, guard=before)
 
-    async def onebot(self, action, params):
+    async def onebot(self, action, params, *, guard=None):
         from ..client import ACTION_PARAMS
         allowed = ACTION_PARAMS
         if action not in MANAGEMENT_ACTIONS or params.keys() - allowed[action]:
@@ -422,23 +422,26 @@ class Management:
         if "no_cache" in params and type(params["no_cache"]) is not bool:
             raise V2Error("invalid_params", "no_cache must be boolean; official reads are always fresh.")
         if action == "get_login_info":
-            return await self.login_info()
+            return await self.login_info(guard=guard)
         if action == "delete_msg":
-            return await self.delete_message(params.get("message_id"), operation_id=params.get("_qq_operation_id"))
+            return await self.delete_message(params.get("message_id"), operation_id=params.get("_qq_operation_id"), guard=guard)
         if action == "set_group_add_request":
             if params.get("sub_type", "add") != "add":
                 raise unsupported("Observed member applications map to add requests, not invitations for the bot to join.")
-            return await self.approve(params.get("flag"), approve=params.get("approve", True), reason=params.get("reason", ""))
+            return await self.approve(params.get("flag"), approve=params.get("approve", True), reason=params.get("reason", ""), guard=guard)
         group = text_id(params.get("group_id"))
         if action == "get_group_info":
-            data = await self.group_info(group)
+            data = await self.group_info(group, guard=guard)
             result = {"group_id": data["group_openid"], "group_name": data["group_name"], "member_count": data["group_member_num"],
                       "partial": True, "permission": "unknown", "_qq": {"source": "official_query"}}
             if isinstance(data.get("union_group_openid"), str) and data["union_group_openid"]:
                 result["_qq"]["union_group_openid"] = data["union_group_openid"]
             return result
         if action in {"get_group_member_info", "get_group_member_list"}:
-            rows = [await self.group_member(group, text_id(params.get("user_id")))] if action.endswith("info") else await self.group_members(group)
+            if action == "get_group_member_info":
+                rows = [await self.group_member(group, text_id(params.get("user_id")), guard=guard)]
+            else:
+                rows = await self.group_members(group, guard=guard)
             result = []
             for row in rows:
                 item = {"group_id": group, "user_id": row["member_openid"], "nickname": row["username"],
@@ -450,8 +453,8 @@ class Management:
             return result[0] if action.endswith("info") else result
         user = text_id(params.get("user_id"))
         if action == "set_group_ban":
-            return await self.group_ban(group, user, params.get("duration", 1800), operation_id=params.get("_qq_operation_id"))
-        return await self.group_kick(group, [user], blacklist=params.get("reject_add_request", False), operation_id=params.get("_qq_operation_id"))
+            return await self.group_ban(group, user, params.get("duration", 1800), operation_id=params.get("_qq_operation_id"), guard=guard)
+        return await self.group_kick(group, [user], blacklist=params.get("reject_add_request", False), operation_id=params.get("_qq_operation_id"), guard=guard)
 
     async def guild_info(self, guild, *, guard=None):
         data = await self._read(f"/guilds/{ident(guild)}", guard=guard)

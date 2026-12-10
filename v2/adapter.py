@@ -26,7 +26,7 @@ from .messaging.typing import TypingCore
 from .models import InstanceKey
 from .profiles.service import Profiles
 from .profiles.session_names import SessionDisplayNames
-from .protocol import RequestSpec
+from .protocol import CHAT_EVENTS, RequestSpec
 from .sdk.api.groups import GroupReads
 from .sdk.events import EventBus
 from .sdk.ingress import CoreConsumer
@@ -84,6 +84,7 @@ class V2Adapter(Platform):
         self.reply_markdown = normalized["reply_markdown"]
         self.session_sources = SessionSourceIndex(identity, capacity=self.owner.messages.source_capacity)
         self.client = V2Client(identity)
+        self.client._state.runtime = self.owner.plugin_services.runtime
         self.bot_id = ""
         self.session_isolated = platform_settings.get("unique_session", False) is True
         self.client._state.cache = IdentityView(self.owner.messages, identity.robot)
@@ -189,6 +190,7 @@ class V2Adapter(Platform):
 
     def revoke(self):
         self._revoked = True
+        self.owner.plugin_services.revoke_instance(self.identity)
         self.session_sources.revoke()
         self.client._state.events.invalidate()
         self._stop.set()
@@ -296,14 +298,20 @@ class V2Adapter(Platform):
         from .event import V2MessageEvent
         source = getattr(message, "v2_source", None)
         route = source.route if source is not None else self.owner.messages.resolve_session(self.identity.robot, message.type, message.session_id)
-        if source is None and getattr(message, "message_id", None):
-            # StarTools replays lose the source and raw payload; recover them from the live observation.
-            source, raw_message = self.owner.messages.source_for_message(route, self.identity.generation, message.message_id)
-            if source is not None:
-                message.v2_source = source
-                if getattr(message, "raw_message", None) is None and raw_message is not None:
-                    message.raw_message = raw_message
-        return V2MessageEvent(message, self.meta(), self.client, route)
+        observed, raw = self.owner.messages.source_for_message(route, self.identity.generation, getattr(message, "message_id", None))
+        runtime = self.owner.plugin_services.runtime
+        ref = runtime.reference(self.identity)
+        if observed is not None:
+            if source is None:
+                # StarTools replays lose the source and raw payload; restore the host event as before.
+                message.v2_source = observed
+                if getattr(message, "raw_message", None) is None:
+                    message.raw_message = raw
+            actor = raw["d"]["author"][CHAT_EVENTS[raw["t"]][2]]
+            expected_user = actor if self.session_isolated and route.scene in {"group", "channel"} else None
+            if message.sender.user_id == actor and route.user == expected_user:
+                ref = runtime.reference(self.identity, route, observed, actor)
+        return V2MessageEvent(message, self.meta(), self.client, route, ref=ref)
 
     async def send_by_session(self, session, message_chain):
         if session.platform_id != self.identity.platform_id:
