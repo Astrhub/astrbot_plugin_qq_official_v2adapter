@@ -1247,6 +1247,9 @@ details > summary {
 
 .intents-modal {
   width: min(100%, 520px);
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .ab-modal-card[tabindex="-1"]:focus {
@@ -1288,7 +1291,8 @@ details > summary {
   align-items: flex-start;
   gap: 4px;
   flex: 1;
-  min-width: 180px;
+  min-width: min(180px, 100%);
+  overflow-wrap: anywhere;
 }
 
 .intents-option-desc {

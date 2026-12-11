@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from v2.connection_config import DEFAULT_INTENTS
+from v2.sdk.catalog import EVENT_FAMILIES
 from v2.settings import DEFAULTS
 
 ROOT = Path(__file__).parents[1]
@@ -60,10 +61,42 @@ def test_connection_panel_intents_dialog_cancel_and_apply_contract():
     import re
 
     src = (ROOT / "dash" / "src" / "ConnectionPanel.vue").read_text(encoding="utf-8")
-    cancel_body = re.search(r"function cancelIntents\(\) \{(.*?)\n\}", src, re.S).group(1)
-    assert "form.intents" not in cancel_body
-    apply_body = re.search(r"function applyIntents\(\) \{(.*?)\n\}", src, re.S).group(1)
-    assert "form.intents" in apply_body
+    script = r"""
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { createSSRApp, reactive } from 'vue';
+import { compileScript, parse } from 'vue/compiler-sfc';
+import { renderToString } from 'vue/server-renderer';
+
+registerHooks({ load(url, context, nextLoad) {
+  if (!url.endsWith('.vue')) return nextLoad(url, context);
+  const { descriptor } = parse(readFileSync(new URL(url), 'utf8'), { filename: url });
+  return { format: 'module', shortCircuit: true, source: compileScript(descriptor, { id: url }).content };
+} });
+const { default: panel } = await import('./src/ConnectionPanel.vue');
+const original = 2 ** 31 + 2 ** 25;
+const state = reactive({ form: { intents: original } });
+await renderToString(createSSRApp({
+  ...panel,
+  setup(props, ctx) {
+    const { openIntents, cancelIntents, applyIntents, intentsDialog } = panel.setup(props, ctx);
+    openIntents();
+    intentsDialog.editor.toggle(24, true);
+    cancelIntents();
+    assert.equal(state.form.intents, original);
+    openIntents();
+    assert.equal(intentsDialog.editor.has(24), false);
+    intentsDialog.editor.toggle(24, true);
+    assert.equal(state.form.intents, original);
+    applyIntents();
+    assert.equal(intentsDialog.open, false);
+    assert.equal(state.form.intents, original + 2 ** 24);
+    return () => null;
+  },
+}, { state, api: {}, confirm: () => true }));
+"""
+    subprocess.run([os.environ["V2_NODE"], "--input-type=module", "-e", script], cwd=ROOT / "dash", check=True, timeout=15)
     assert 'role="dialog"' in src and 'aria-modal="true"' in src and "aria-labelledby" in src
     assert '@keydown.esc.prevent="cancelIntents"' in src
     assert re.search(r"watch\(\s*\(\) => props\.state\.view", src)
@@ -209,27 +242,42 @@ assert.deepEqual(draftPatch(draftState), { extensions: { keyboard_enabled: true 
 assert.throws(() => connectionFields({ type: "qq_official_v2", shard_mode: "manual", shardIndex: 2, shardCount: 2 }), /分片/);
 assert.deepEqual(connectionFields({ type: "qq_official_v2_webhook", shard_mode: "manual", shardIndex: 1, shardCount: 2 }).shard, [0, 1]);
 
-assert.deepEqual(KNOWN_INTENT_BITS.map(e => e.name), ["PUBLIC_GUILD_MESSAGES", "INTERACTION", "GROUP_AND_C2C_EVENT", "DIRECT_MESSAGE"]);
-const EXPECTED_BITS = { PUBLIC_GUILD_MESSAGES: 30, INTERACTION: 26, GROUP_AND_C2C_EVENT: 25, DIRECT_MESSAGE: 12 };
-for (const { name, bit } of KNOWN_INTENT_BITS) assert.equal(bit, EXPECTED_BITS[name]);
+assert.deepEqual(KNOWN_INTENT_BITS, payload.intent_families);
 const knownSum = KNOWN_INTENT_BITS.reduce((sum, { bit }) => sum + 2 ** bit, 0);
-assert.equal(knownSum, defaultIntents);
+const html = fs.readFileSync('/plugin/pages/control/index.html', 'utf8');
+for (const { name, bit } of KNOWN_INTENT_BITS) {
+  const key = `conn.intentsBit.${name}`;
+  const zh = t(key);
+  applyHostContext({ locale: 'en-US' }, bridge);
+  const en = t(key);
+  applyHostContext({ locale: 'zh-CN' }, bridge);
+  assert.notEqual(zh, key);
+  assert.notEqual(en, zh);
+  assert.ok(html.includes(key) && html.includes(zh) && html.includes(en), name);
+  const single = createIntentsEditor(2 ** 31);
+  single.toggle(bit, true);
+  assert.equal(single.apply(), 2 ** 31 + 2 ** bit);
+  assert.ok(single.has(bit));
+  assert.equal(single.unknownBits(), 2 ** 31);
+  single.toggle(bit, false);
+  assert.equal(single.apply(), 2 ** 31);
+}
 assert.equal((2 ** 30) + (2 ** 26) + (2 ** 25) + (2 ** 12), defaultIntents);
 assert.equal(toUint32(-1), 4294967295);
-assert.equal(unknownIntentBits(4294967295), 4294967295 - defaultIntents);
+assert.equal(unknownIntentBits(4294967295), 4294967295 - knownSum);
 assert.equal(withIntentBit(4294967295, 30, true), 4294967295);
 assert.equal(withIntentBit(4294967295, 30, false), 4294967295 - 2 ** 30);
 
 // A saved legacy mask with unlisted bits must keep them across toggles.
-const legacyMask = defaultIntents + (1 << 9) + 3;
-assert.equal(unknownIntentBits(legacyMask), (1 << 9) + 3);
-assert.equal(t("conn.intentsUnknownRetained", { mask: 515 }), "另有未列出的订阅掩码 515，将原样保留。");
+const legacyMask = defaultIntents + 2 ** 31 + 2 ** 9 + 3;
+assert.equal(unknownIntentBits(legacyMask), 2 ** 31);
+assert.equal(t("conn.intentsUnknownRetained", { mask: unknownIntentBits(legacyMask) }), "另有未列出的订阅掩码 2147483648，将原样保留。");
 const editor = createIntentsEditor(legacyMask);
 assert.equal(editor.value, legacyMask);
 assert.equal(editor.has(30) && editor.has(26) && editor.has(25) && editor.has(12), true);
 editor.toggle(25, false);
 assert.equal(editor.value, legacyMask - 2 ** 25);
-assert.equal(editor.unknownBits(), (1 << 9) + 3);
+assert.equal(editor.unknownBits(), 2 ** 31);
 editor.toggle(12, false);
 assert.equal(editor.value, legacyMask - 2 ** 25 - 2 ** 12);
 editor.setDecimal("0");
@@ -400,7 +448,9 @@ assert.deepEqual(failCalls, ["POST", "GET"]);
     result = subprocess.run(
         [node, "--input-type=module", "-e", script],
         cwd="/plugin/dash",
-        input=json.dumps({"defaults": DEFAULTS, "default_intents": DEFAULT_INTENTS}),
+        input=json.dumps({"defaults": DEFAULTS, "default_intents": DEFAULT_INTENTS, "intent_families": [
+            {"name": family, "bit": bit} for family, (bit, _) in EVENT_FAMILIES.items()
+        ]}),
         text=True,
         capture_output=True,
         timeout=15,

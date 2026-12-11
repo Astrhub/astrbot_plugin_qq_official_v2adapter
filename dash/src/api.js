@@ -11,10 +11,20 @@ function isCsrfExpired(error) {
 
 // Official intent families exposed in the subscription dialog; bits follow v2/sdk/catalog.py.
 export const KNOWN_INTENT_BITS = [
-  { name: "PUBLIC_GUILD_MESSAGES", bit: 30 },
-  { name: "INTERACTION", bit: 26 },
-  { name: "GROUP_AND_C2C_EVENT", bit: 25 },
+  { name: "GUILDS", bit: 0 },
+  { name: "GUILD_MEMBERS", bit: 1 },
+  { name: "GUILD_MESSAGES", bit: 9 },
+  { name: "GUILD_MESSAGE_REACTIONS", bit: 10 },
   { name: "DIRECT_MESSAGE", bit: 12 },
+  { name: "OPEN_FORUM_EVENT", bit: 18 },
+  { name: "AUDIO_OR_LIVE_CHANNEL_MEMBER", bit: 19 },
+  { name: "GROUP_MEMBER_EVENT", bit: 24 },
+  { name: "GROUP_AND_C2C_EVENT", bit: 25 },
+  { name: "INTERACTION", bit: 26 },
+  { name: "MESSAGE_AUDIT", bit: 27 },
+  { name: "FORUMS_EVENT", bit: 28 },
+  { name: "AUDIO_ACTION", bit: 29 },
+  { name: "PUBLIC_GUILD_MESSAGES", bit: 30 },
 ];
 
 export const RUNTIME_POLICY_KEYS = [

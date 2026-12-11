@@ -16,6 +16,7 @@ from astrbot.core.star.filter.command import GreedyStr
 
 from .v2 import PLATFORM_TYPE, PLATFORM_TYPES, PLUGIN_NAME, WEBHOOK_TYPE
 from .v2.adapter import DEFAULT_PLATFORM_CONFIG, V2Adapter
+from .v2.connection_config import INTENT_BOOL_FIELDS, intent_switches
 from .v2.connections import Connections
 from .v2.errors import V2Error
 from .v2.event import V2MessageEvent
@@ -41,8 +42,6 @@ class V2Only(filter.CustomFilter):
         return event.get_platform_name() in PLATFORM_TYPES
 
 
-INTENT_SWITCH_FIELDS = ("intent_public_guild_messages", "intent_interaction",
-                        "intent_group_and_c2c_event", "intent_direct_message")
 INTENT_I18N_RESOURCES = {
     "zh-CN": {
         "appid": {"description": "QQ AppID"},
@@ -53,6 +52,16 @@ INTENT_I18N_RESOURCES = {
                                     "hint": "Markdown 消息里的图片会先上传为素材再内嵌，公网图片同样处理；关闭后这类消息仍按原样拒绝。"},
         "reply_markdown": {"description": "回复消息默认 Markdown",
                            "hint": "直接回复消息（非主动工具）默认以 Markdown 发送；主动工具仍遵循“Markdown 默认发送”。"},
+        "intent_guilds": {"description": "频道与子频道变更", "hint": "接收机器人加入或退出频道、频道资料和子频道变更事件。"},
+        "intent_guild_members": {"description": "频道成员变更", "hint": "接收频道成员加入、离开或资料变更事件。"},
+        "intent_guild_messages": {"description": "私域频道消息", "hint": "接收频道内全部消息及撤回事件，仅限私域机器人。"},
+        "intent_guild_message_reactions": {"description": "频道消息表态", "hint": "接收添加或移除表情表态的事件。"},
+        "intent_open_forum_event": {"description": "开放论坛动态", "hint": "接收开放论坛的主题、帖子和回复变更。"},
+        "intent_audio_or_live_channel_member": {"description": "音视频与直播子频道成员", "hint": "接收成员进入或离开音视频、直播子频道的事件。"},
+        "intent_group_member_event": {"description": "群成员事件", "hint": "接收成员入群、退群和入群申请。"},
+        "intent_message_audit": {"description": "消息审核结果", "hint": "接收消息审核通过或拒绝的通知。"},
+        "intent_forums_event": {"description": "私域论坛动态", "hint": "接收论坛主题、帖子、回复变更及发表审核结果，仅限私域机器人。"},
+        "intent_audio_action": {"description": "音频播放与上下麦", "hint": "接收音频播放开始、结束及上下麦事件。"},
         "intent_public_guild_messages": {"description": "公域频道消息",
                                          "hint": "接收公域频道中 @ 机器人的消息。"},
         "intent_interaction": {"description": "按钮与指令互动",
@@ -71,6 +80,19 @@ INTENT_I18N_RESOURCES = {
                                     "hint": "Images in Markdown messages are uploaded as materials before being inlined, including public URLs; turning this off rejects such messages as before."},
         "reply_markdown": {"description": "Markdown replies by default",
                            "hint": "Direct replies, not the proactive tool, follow this default; the proactive tool keeps the Markdown default setting."},
+        "intent_guilds": {"description": "Guild and channel changes",
+                          "hint": "Receive guild joins, updates and departures, and channel changes."},
+        "intent_guild_members": {"description": "Guild member changes", "hint": "Receive guild member joins, updates and departures."},
+        "intent_guild_messages": {"description": "Private guild messages", "hint": "Receive all guild messages and deletions (private bots only)."},
+        "intent_guild_message_reactions": {"description": "Guild message reactions", "hint": "Receive reaction additions and removals."},
+        "intent_open_forum_event": {"description": "Open forum activity", "hint": "Receive changes to open forum threads, posts and replies."},
+        "intent_audio_or_live_channel_member": {"description": "Audio/video and live channel members",
+                                                "hint": "Receive member arrivals and departures in audio/video and live channels."},
+        "intent_group_member_event": {"description": "Group member events", "hint": "Receive group joins, departures and join requests."},
+        "intent_message_audit": {"description": "Message audit results", "hint": "Receive message approvals and rejections."},
+        "intent_forums_event": {"description": "Private forum activity",
+                                "hint": "Receive forum thread, post and reply changes and publication audit results (private bots only)."},
+        "intent_audio_action": {"description": "Audio and microphone activity", "hint": "Receive playback start and finish and microphone on/off events."},
         "intent_public_guild_messages": {"description": "Public guild messages",
                                          "hint": "Receive @-mention messages in public guilds."},
         "intent_interaction": {"description": "Button and command interactions",
@@ -132,7 +154,7 @@ class QQOfficialV2(Star):
                                {"owner": self, "__module__": __name__})
                 title = "QQ 官方 V2（Webhook）" if kind == WEBHOOK_TYPE else "QQ 官方 V2（WebSocket）"
                 template = {**copy.deepcopy(DEFAULT_PLATFORM_CONFIG), "type": kind, "id": kind,
-                            **{name: True for name in INTENT_SWITCH_FIELDS}}
+                            **intent_switches(DEFAULT_PLATFORM_CONFIG["intents"])}
                 register_platform_adapter(
                     kind, title, default_config_tmpl=template, adapter_display_name=title,
                     logo_path="assets/qq.png", support_streaming_message=True,
@@ -146,7 +168,7 @@ class QQOfficialV2(Star):
                                                     "hint": "Markdown 消息里的图片会先上传为素材再内嵌，公网图片同样处理。"},
                         "reply_markdown": {"description": "回复消息默认 Markdown", "type": "bool",
                                            "hint": "直接回复消息默认以 Markdown 发送，主动工具仍按 Markdown 默认发送设置。"},
-                        **{name: {"description": name, "hint": name, "type": "bool"} for name in INTENT_SWITCH_FIELDS},
+                        **{name: {**INTENT_I18N_RESOURCES["zh-CN"][name], "type": "bool"} for name in INTENT_BOOL_FIELDS},
                         **{key: {"invisible": True} for key in
                            ("environment", "transport", "intents", "shard", "shard_mode", "logo_token")},
                     },

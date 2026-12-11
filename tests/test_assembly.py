@@ -17,7 +17,7 @@ from inbox_assembly import exercise_inbox_recovery
 from services_assembly import CONSUMERS, PROVIDER, consumers_ready, install_consumers
 
 from v2 import PLATFORM_TYPE, PLUGIN_NAME
-from v2.connection_config import INTENT_BOOL_FIELDS
+from v2.connection_config import DEFAULT_INTENTS
 
 
 @pytest.mark.assembly
@@ -259,10 +259,8 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             from astrbot.dashboard.services.config_service import BotConfigService
             bot_service = BotConfigService(lifecycle)
             template_hook = dict(platform_form["config_template"]["qq_official_v2_webhook"])
-            template_hook.update(id="template-hook", appid="new-fixture-app", secret="new-fixture-secret", intents=7)
-            # The fixture keeps a raw custom mask, so the native switches start cleared.
-            for name in INTENT_BOOL_FIELDS:
-                template_hook[name] = False
+            raw_mask = DEFAULT_INTENTS | (1 << 31)
+            template_hook.update(id="template-hook", appid="new-fixture-app", secret="new-fixture-secret", intents=raw_mask)
             await bot_service.create_bot(template_hook)
             assert not any(i.identity.platform_id == "template-hook" for i in new_owner.instances)
             await bot_service.set_bot_enabled("template-hook", True)
@@ -270,14 +268,16 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             await asyncio.wait_for(template_instance.ready.wait(), 2)
             template_saved = bot_service.get_bot("template-hook")["bot"]
             assert template_saved["webhook_uuid"] and "unified_webhook_mode" not in template_saved
-            assert template_saved["intents"] == 7 and template_saved["shard_mode"] == "auto"
+            assert template_instance.identity.intents == template_saved["intents"] == raw_mask
+            assert template_saved["shard_mode"] == "auto"
             assert "onebot" not in template_saved and template_instance.meta().name == "qq_official_v2_webhook"
-            template_saved["intents"] = 9
+            template_saved["intent_group_member_event"] = True
             await bot_service.update_bot("template-hook", template_saved)
             reloaded_template = next(i for i in new_owner.instances if i.identity.platform_id == "template-hook")
             await asyncio.wait_for(reloaded_template.ready.wait(), 2)
             assert reloaded_template.config["webhook_uuid"] == template_instance.config["webhook_uuid"]
-            assert reloaded_template.identity.intents == 9 and template_instance.http.closed
+            assert reloaded_template.identity.intents == raw_mask | (1 << 24)
+            assert template_instance.http.closed
             template_challenge = await client.post(f"/api/platform/webhook/{template_saved['webhook_uuid']}",
                 json={"op": 13, "d": {"plain_token": "template-fixture", "event_ts": str(int(time.time()))}},
                 headers={"X-Bot-Appid": "new-fixture-app"})
