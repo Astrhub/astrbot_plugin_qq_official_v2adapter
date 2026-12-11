@@ -50,9 +50,9 @@ appid, use_markdown, reply_markdown, markdown_image_material, type, intents, sha
 
 `type` 表示 WebSocket 或 Webhook 平台类型，`shard_mode` 表示自动或手动分片。旧配置中的 `transport`、`environment`、`is_sandbox` 和 `onebot` 由服务端忽略或剥离，Vue 页面不应把它们作为当前表单字段发送。
 
-`intents` 在表单中显示当前十进制掩码，并通过「配置事件订阅」弹窗编辑。弹窗提供四个官方事件类别开关（`PUBLIC_GUILD_MESSAGES 1<<30`、`INTERACTION 1<<26`、`GROUP_AND_C2C_EVENT 1<<25`、`DIRECT_MESSAGE 1<<12`，与 `v2/sdk/catalog.py` 的事件族一致），并在高级折叠区内保留十进制输入作为兜底。弹窗在草稿上操作：切换开关只增减对应位、保留未列出的订阅位，取消不写回表单，点击「应用」后掩码才进入表单并随连接保存提交整数。
+「配置事件订阅」和 AstrBot 原生平台表单都提供 `v2/sdk/catalog.py` 中的 14 个 Intent 开关。新平台默认只开启公域频道消息、互动、群聊与单聊消息、频道私信。要接收成员入群、退群和入群申请，请打开「群成员事件」（`GROUP_MEMBER_EVENT`，bit 24），保存后重载平台。可选 Intent 是否可订阅取决于 QQ 侧权限；需要审批的事件应先申请权限。
 
-服务端以 `intents` 整数为唯一规范来源：`connection` 读取返回的 `fields` 携带与掩码一致的四个 `intent_*` 布尔投影；WebUI 保存掩码后服务端重派生并持久化这四个布尔，避免原生页面显示过期状态。AstrBot 原生平台页不显示整数掩码，只显示同一批 `intent_*` 开关（中英文描述由适配器 i18n 资源提供）；整配置保存绕过插件保存路径，实例加载时按开关应用已知位、保留自定义位。旧掩码含自定义位时，WebUI 保存只改变已知位并保留自定义位；最终掩码发生变化才写一条 warning，只含 platform_id 与新旧掩码。
+控制页弹窗支持逐位切换和十进制编辑。取消会丢弃草稿，「应用」只把掩码写回表单，保存连接时才提交。服务端返回并保存与掩码一致的 14 个 `intent_*` 布尔值。原生表单隐藏整数掩码，加载时只用显式开关覆盖对应位；旧配置未声明的位保持不变。控制页保存时保留旧掩码中的未知位；这种掩码发生变化时，日志只记录平台 ID 和新旧掩码。
 
 插件草稿由 `v2/settings.py` 校验，包含四层 `layout`、四个场景的 `panels`、`scene_overrides`、`node_overrides` 和当前 `extensions` 字段。命令页只编辑菜单、布局覆盖、回调键盘和票据；连接页的“实例运行策略”编辑媒体、流式、输入状态和管理写操作。连接页保存时直接应用运行策略，命令草稿仍需在命令页单独保存或应用；页面不能自行加入 `media_roots` 或其他未经 schema 声明的字段。编辑嵌套对象时，删除字段应在 patch 中表达为 `null`，因为服务端对对象使用递归合并。
 

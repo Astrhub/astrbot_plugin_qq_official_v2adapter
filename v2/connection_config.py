@@ -3,16 +3,16 @@ import copy
 
 from . import PLATFORM_TYPE, PLATFORM_TYPES, WEBHOOK_TYPE
 from .errors import V2Error
+from .sdk.catalog import EVENT_FAMILIES
 
 DEFAULT_INTENTS = 1174409216
-INTENT_BOOL_FIELDS = {"intent_public_guild_messages": 30, "intent_interaction": 26,
-                      "intent_group_and_c2c_event": 25, "intent_direct_message": 12}
+INTENT_BOOL_FIELDS = {f"intent_{family.lower()}": bit for family, (bit, _) in EVENT_FAMILIES.items()}
 KNOWN_INTENTS = sum(1 << bit for bit in INTENT_BOOL_FIELDS.values())
 MAX_AUTO_SHARDS = 32
 
 
 def intent_switches(intents):
-    """Project the canonical intents mask onto the four known switches."""
+    """Project the subscription mask onto the catalog's event switches."""
     return {name: bool(intents & (1 << bit)) for name, bit in INTENT_BOOL_FIELDS.items()}
 
 
