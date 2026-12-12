@@ -1,4 +1,4 @@
-"""JSON command-catalog reads for the optional extension plugin."""
+"""JSON command-catalog and v2menu page reads for the optional extension plugin."""
 
 from typing import Protocol
 
@@ -20,12 +20,16 @@ class QQExtension(Protocol):
         """Return catalog nodes, permissions, parameter summaries and the catalog version."""
         ...
 
+    async def menu_page(self, ref: dict, scene: str, query: str, options: dict | None = None) -> dict:
+        """Return one text or Markdown help page. Does not send or issue keyboard tickets."""
+        ...
+
 
 class ExtensionService:
     def __init__(self, runtime):
         self._runtime = runtime
 
-    async def command_catalog(self, ref: dict, scene: str, options: dict | None = None) -> dict:
+    def _bound(self, ref, scene, options, allowed, message):
         if type(ref) is not dict:
             raise V2Error("invalid_params", "An instance reference object is required.")
         ref = _arguments(ref)
@@ -41,8 +45,8 @@ class ExtensionService:
             options = {}
         else:
             options = _arguments(options)
-        if type(options) is not dict or options.keys() - {"unified_msg_origin"}:
-            raise V2Error("invalid_params", "Options accept only unified_msg_origin.")
+        if type(options) is not dict or options.keys() - allowed:
+            raise V2Error("invalid_params", message)
         origin = options.get("unified_msg_origin")
         if origin is not None:
             if type(origin) is not str or not origin or len(origin) > 2048 or any(ord(c) < 32 for c in origin):
@@ -54,5 +58,20 @@ class ExtensionService:
             expected = MessageType.GROUP_MESSAGE if scene in {"group", "channel"} else MessageType.FRIEND_MESSAGE
             if session.platform_id != client.identity.platform_id or session.message_type is not expected:
                 raise V2Error("identity_mismatch", "The session does not belong to this instance and scene.", status=409)
+        return client, options, origin
+
+    async def command_catalog(self, ref: dict, scene: str, options: dict | None = None) -> dict:
+        client, _options, origin = self._bound(
+            ref, scene, options, {"unified_msg_origin"}, "Options accept only unified_msg_origin.")
         config = self._runtime.owner.context.get_config(origin)
         return _result(collect_catalog(config, scene, context=self._runtime.owner.context))
+
+    async def menu_page(self, ref: dict, scene: str, query: str, options: dict | None = None) -> dict:
+        client, options, origin = self._bound(
+            ref, scene, options, {"unified_msg_origin", "plain"},
+            "Options accept only unified_msg_origin and plain.")
+        plain = options.get("plain", False)
+        if type(plain) is not bool:
+            raise V2Error("invalid_params", "plain must be a boolean.")
+        from ..help import render_menu_page
+        return _result(render_menu_page(self._runtime.owner, client, scene, origin, query, plain=plain))

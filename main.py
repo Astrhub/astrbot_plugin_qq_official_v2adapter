@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import json
+import re
 
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
@@ -13,7 +14,6 @@ from astrbot.core.platform.register import (
     register_platform_adapter,
 )
 from astrbot.core.star.filter.command import GreedyStr
-
 from .v2 import PLATFORM_TYPE, PLATFORM_TYPES, PLUGIN_NAME, WEBHOOK_TYPE
 from .v2.adapter import DEFAULT_PLATFORM_CONFIG, V2Adapter
 from .v2.connection_config import INTENT_BOOL_FIELDS, intent_switches
@@ -37,9 +37,6 @@ from .v2.transport.inbox import RawInbox
 from .v2.web_api import ControlAPI
 
 
-class V2Only(filter.CustomFilter):
-    def filter(self, event, cfg):
-        return event.get_platform_name() in PLATFORM_TYPES
 
 
 INTENT_I18N_RESOURCES = {
@@ -103,6 +100,32 @@ INTENT_I18N_RESOURCES = {
                                   "hint": "Receive direct messages in guilds."},
     },
 }
+
+
+class V2Only(filter.CustomFilter):
+    def filter(self, event, cfg):
+        return event.get_platform_name() in PLATFORM_TYPES
+
+
+def menu_argument(event):
+    getter = getattr(event, "get_message_str", None)
+    if not callable(getter):
+        return None
+    text = getter()
+    if type(text) is not str:
+        return None
+    message = re.sub(r"\s+", " ", text.strip())
+    if message == "v2menu":
+        return ""
+    if message.startswith("v2menu "):
+        return message[len("v2menu "):]
+    return None
+
+
+class MenuKeyboard(filter.CustomFilter):
+    def filter(self, event, cfg):
+        query = menu_argument(event)
+        return query == "kb" or (type(query) is str and query.startswith("kb "))
 
 
 class V2Addressed(filter.CustomFilter):
@@ -188,11 +211,16 @@ class QQOfficialV2(Star):
             await self.terminate()
             raise
 
+
     @filter.custom_filter(V2Only)
+    @filter.custom_filter(MenuKeyboard)
     @filter.command("v2menu")
     async def menu(self, event: AstrMessageEvent, query: GreedyStr):
         """浏览 QQ V2 指令分类、搜索和参数帮助。"""
-        await send_help(self, event, query)
+        text = query if type(query) is str else ""
+        if text != "kb" and not text.startswith("kb "):
+            return
+        await send_help(self, event, text)
 
     @filter.custom_filter(V2Addressed, priority=100)
     async def addressed(self, event: AstrMessageEvent):

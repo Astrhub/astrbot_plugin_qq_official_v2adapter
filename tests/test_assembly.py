@@ -14,7 +14,7 @@ import httpx
 import jwt
 import pytest
 from inbox_assembly import exercise_inbox_recovery
-from services_assembly import CONSUMERS, PROVIDER, consumers_ready, install_consumers
+from services_assembly import CONSUMERS, PROVIDER, consumers_ready, MENU_CONSUMER, install_consumers, install_menu_consumer, menu_consumer_ready
 
 from v2 import PLATFORM_TYPE, PLUGIN_NAME
 from v2.connection_config import DEFAULT_INTENTS
@@ -29,6 +29,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             assert f"{PLUGIN_NAME}/contract/{service_id}/__init__.pyi" in release.namelist()
         release.extractall(plugin_dir.parent)
     install_consumers(plugin_dir.parent)
+    install_menu_consumer(plugin_dir.parent)
 
     from test_transport_http import MappedSession
     mapped_sessions = []
@@ -80,6 +81,8 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
         assert set(metadata.services) == {"qq-native", "qq-onebot", "qq-events", "qq-transfers", "qq-extension"}
         assert all(registry.probe(PROVIDER, name) for name in metadata.services)
         first_consumer, second_consumer = await consumers_ready(lifecycle)
+        menu_consumer = await menu_consumer_ready(lifecycle)
+        assert menu_consumer.ready.is_set()
         old_native = await registry.require(PROVIDER, "qq-native", timeout=0)
         old_list = old_native.list_instances
         assert first_consumer.token and second_consumer.token and first_consumer.token != second_consumer.token
@@ -219,6 +222,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             with pytest.raises(PluginDependencyError):
                 await lifecycle.plugin_manager.turn_off_plugin(PLUGIN_NAME)
             await lifecycle.plugin_manager.turn_off_plugin(CONSUMERS[0])
+            await lifecycle.plugin_manager.turn_off_plugin(MENU_CONSUMER)
             # Disable through the actual plugin manager; no surviving routes or platform tasks.
             await lifecycle.plugin_manager.turn_off_plugin(PLUGIN_NAME)
             assert owner.stopping and owner.store.closed and not owner.instances
@@ -236,7 +240,9 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             await owner.terminate()
             await lifecycle.plugin_manager.turn_on_plugin(PLUGIN_NAME)
             await lifecycle.plugin_manager.turn_on_plugin(CONSUMERS[0])
+            await lifecycle.plugin_manager.turn_on_plugin(MENU_CONSUMER)
             await consumers_ready(lifecycle)
+            await menu_consumer_ready(lifecycle)
             assert (await registry.require(PROVIDER, "qq-native")) is not old_native
             new_owner = lifecycle.star_context.get_registered_star(PLUGIN_NAME).star_cls
             assert new_owner is not owner and not new_owner.stopping
@@ -367,6 +373,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             running = next(i for i in new_owner.instances if i.identity.platform_id == target)
             await asyncio.wait_for(running.ready.wait(), 2)
             assert not hasattr(running, "network")
+            await lifecycle.plugin_manager.turn_off_plugin(MENU_CONSUMER)
             await lifecycle.plugin_manager.turn_off_plugin(PLUGIN_NAME)
             assert running.http.session.closed
         print("ASSEMBLY: real core initialize, plugin load/disable/re-enable, platform wrapper, dashboard auth, Pages, restore and cleanup passed")

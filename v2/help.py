@@ -180,16 +180,43 @@ def render_help(catalog, settings, query="", *, admin=False, markdown=False):
             "breadcrumb": breadcrumb, "layout": layout, "inheritance": inheritance, "markdown": markdown, "navigation": nav}
 
 
-async def send_help(owner, event, query):
+def split_menu_query(query):
     keyboard_requested = query == "kb" or query.startswith("kb ")
     markdown = keyboard_requested or query == "md" or query.startswith("md ")
-    if markdown:
-        query = query[2:].strip()
+    body = query[2:].strip() if markdown else query
+    return body, markdown, keyboard_requested
+
+
+def load_menu(owner, client, scene, config, body, admin, *, markdown):
+    catalog = collect_catalog(config, scene, context=owner.context)
+    settings = owner.panels.filter_pins(client, owner.store.get(client.identity.settings_key)["applied"], catalog)
+    page = render_help(catalog, settings, body, admin=admin, markdown=markdown)
+    return page, settings, catalog
+
+
+def menu_is_admin(config, actor):
+    admins = config.get("admins_id", [])
+    return type(actor) is str and bool(actor) and type(admins) is list and actor in admins
+
+
+def render_menu_page(owner, client, scene, origin, query, *, plain):
+    if type(query) is not str:
+        raise V2Error("invalid_params", "Menu query must be one string.")
+    if query == "kb" or query.startswith("kb "):
+        raise V2Error("invalid_params", "Keyboard queries are not served by menu_page.")
+    markdown = not plain and (query == "md" or query.startswith("md "))
+    body = query[2:].strip() if query == "md" or query.startswith("md ") else query
+    config = owner.context.get_config(origin)
+    page, _, _ = load_menu(
+        owner, client, scene, config, body, menu_is_admin(config, client.qq._actor), markdown=markdown)
+    return {"text": page["text"], "markdown": markdown}
+
+
+async def send_help(owner, event, query):
+    body, markdown, keyboard_requested = split_menu_query(query)
     config = owner.context.get_config(event.unified_msg_origin)
-    catalog = collect_catalog(config, event.route.scene, context=owner.context)
-    settings = owner.store.get(event.bot.identity.settings_key)["applied"]
-    settings = owner.panels.filter_pins(event.bot, settings, catalog)
-    page = render_help(catalog, settings, query, admin=event.is_admin(), markdown=markdown)
+    page, settings, catalog = load_menu(
+        owner, event.bot, event.route.scene, config, body, event.is_admin(), markdown=markdown)
     keyboard = None
     try:
         if keyboard_requested:
@@ -209,5 +236,5 @@ async def send_help(owner, event, query):
             raise
         if keyboard:
             keyboard.revoke()
-        page = render_help(catalog, settings, query, admin=event.is_admin(), markdown=False)
+        page = render_help(catalog, settings, body, admin=event.is_admin(), markdown=False)
         await event.send(MessageChain([Plain("键盘/Markdown被明确拒绝或不可用，改用纯文本帮助。\n" + page["text"])]).use_markdown(False))
