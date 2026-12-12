@@ -156,7 +156,7 @@ jobs:
           test -s "$ZIP"
           unzip -Z1 "$ZIP" > entries.txt
           for required in main.py api.py service_protocol.py metadata.yaml _conf_schema.json \
-            contract/{qq-native,qq-onebot,qq-events,qq-transfers}/__init__.pyi \
+            contract/{qq-native,qq-onebot,qq-events,qq-transfers,qq-extension}/__init__.pyi \
             requirements.txt v2/__init__.py pages/control/index.html \
             docs/README.md assets/qq.png .astrbot-plugin/i18n/zh-CN.json; do
             grep -qx "${STAGE}/${required}" entries.txt || {

@@ -40,6 +40,6 @@
 
 ## 稳定性边界
 
-第三方插件通过 AstrBot `>=4.30.4` 的 `ctx.service` 使用 `qq-native`、`qq-onebot`、`qq-events` 和 `qq-transfers`。`event.send(...)` 和事件绑定的 `event.bot.qq` / `event.bot.api` 仍是平台接口；服务间传递 JSON，不传递客户端、回调函数或上传对象。`v2/` 内部类、SQLite 表和 HTTP 路由实现细节不是插件间契约。
+第三方插件通过 AstrBot `>=4.30.4` 的 `ctx.service` 使用 `qq-native`、`qq-onebot`、`qq-events`、`qq-transfers` 和 `qq-extension`。`qq-extension` 只返回命令目录 JSON。`event.send(...)` 和事件绑定的 `event.bot.qq` / `event.bot.api` 仍是平台接口；服务间传递 JSON，不传递客户端、回调函数或上传对象。`v2/` 内部类、SQLite 表和 HTTP 路由实现细节不是插件间契约。
 
 Plugin Pages 的稳定边界是页面与 `ControlAPI` 的请求语义。Vue 前端不能直接访问 QQ OpenAPI、`HTTPTransport` 或 SDK 内部对象；它应在页面桥接对象上调用已登记的控制路由。控制路由在服务端完成管理员认证、CSRF、实例指纹、草稿版本和平台代次检查，再把操作交给当前 SDK、`PanelService` 状态机和对应的操作状态记录。变更这些路由或返回字段时，应同时更新 `dash/`、`pages/control/`、文档和页面测试。

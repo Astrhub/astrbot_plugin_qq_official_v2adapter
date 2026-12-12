@@ -1,6 +1,7 @@
-"""Assemble the four official AstrBot plugin services over one QQ runtime."""
+"""Assemble the QQ plugin services over one runtime."""
 
 from .events import EventService, QQEvents
+from .extension import ExtensionService, QQExtension
 from .native import NativeService, OneBotService
 from .native_contract import QQNative, QQOneBot
 from .runtime import Runtime
@@ -15,7 +16,8 @@ class PluginServices:
 
     def registrations(self):
         return ((QQNative, NativeService(self.runtime)), (QQOneBot, OneBotService(self.runtime)),
-                (QQEvents, self.events), (QQTransfers, self.transfers))
+                (QQEvents, self.events), (QQTransfers, self.transfers),
+                (QQExtension, ExtensionService(self.runtime)))
 
     def revoke_owner(self, star):
         self.runtime.revoke_owner(star)
