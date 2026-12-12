@@ -24,6 +24,7 @@ if ref is not None:
 ## 选择实例和回复来源
 
 - **宿主 QQ 事件**：从 `event.get_extra("qq_v2_ref")` 取 `ref`；其他平台的事件没有这个字段。`ref` 带 `platform_id`、`generation`，只有适配器能核实来源时才带 `source`。把原引用传给服务即可保留回复来源；不要用消息 ID 或会话字符串拼造 `source`。
+- **聊天回复引用**：有真实 `ReplySource` 的普通聊天另给出 `qq_v2_reply_ref`（`platform_id`、`generation` 和签名 `source`），不写入 `qq_v2_ref`。以后交给会校验来源的服务时，附上消费方自己的 `owner_token`。没有来源，或来源是互动 `EventReplySource` 时，不生成。
 - **后台任务**：`await native.list_instances()` 返回当前实例引用。按配置的 `platform_id` 选定实例，使用返回的 `generation`。实例根引用没有聊天来源。平台重载后要重新选择代次，不能据此重发旧操作。
 - **订阅、回调按钮、分片与流任务**需要消费插件的绑定。把令牌加到宿主事件或实例引用的**副本**：`owned_ref = {**ref, "owner_token": token}`。反向回调的 `notice["ref"]` 已经绑定到接收方，后续 QQ 调用直接沿用它。不要把令牌或完整私有引用放进宿主事件、卡片、按钮数据、日志或对外响应。
 
