@@ -21,7 +21,7 @@
 | 素材 | `post_media_image_prepare`、`post_media_image_complete`、`delete_media_image`、`get_media_images` |
 | 菜单面板 | `get_menu`、`put_menu`、`get_panel`、`create_panel`、`update_panel`、`delete_panel`、`set_panel_target` |
 
-`qq-native` 的 `iter_*` 方法每次只返回对应的单页 JSON，调用方按游标继续。事件绑定的平台视图 `client.qq.iter_*` 仍是有界异步迭代器。事件订阅和按钮由 `qq-events` 提供；流式任务与分片任务由 `qq-transfers` 提供。四项服务的接入方式见 [SDK 指南](development/sdk.md)。
+`qq-native` 的 `iter_*` 方法每次只返回对应的单页 JSON，调用方按游标继续。事件绑定的平台视图 `client.qq.iter_*` 仍是有界异步迭代器。事件订阅和按钮由 `qq-events` 提供；流式任务与分片任务由 `qq-transfers` 提供。服务接入方式见 [SDK 指南](development/sdk.md)。
 
 群/C2C `post_*_message` 与 Json 卡片发送支持官方 `msg_type=8` 图文卡片（`card.type=tuwen`，`title`/`description`/`url`/`pic_url` 按当前官方长度和 HTTPS 约束校验，可与 keyboard、message_reference 并用）。群聊 `<qqbot-at-everyone />` 仍需群管理员且每群每天 1 次。这些是现有发送接口的字段，不是新增 HTTP target。
 

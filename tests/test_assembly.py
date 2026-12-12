@@ -25,7 +25,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
     plugin_dir = Path("/work/data/plugins") / PLUGIN_NAME
     plugin_dir.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile("/opt/qq-v2-plugin.zip") as release:
-        for service_id in ("qq-native", "qq-onebot", "qq-events", "qq-transfers"):
+        for service_id in ("qq-native", "qq-onebot", "qq-events", "qq-transfers", "qq-extension"):
             assert f"{PLUGIN_NAME}/contract/{service_id}/__init__.pyi" in release.namelist()
         release.extractall(plugin_dir.parent)
     install_consumers(plugin_dir.parent)
@@ -77,7 +77,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
         from astrbot.core.star.star_manager import PluginDependencyError
 
         registry = lifecycle.star_context.service
-        assert set(metadata.services) == {"qq-native", "qq-onebot", "qq-events", "qq-transfers"}
+        assert set(metadata.services) == {"qq-native", "qq-onebot", "qq-events", "qq-transfers", "qq-extension"}
         assert all(registry.probe(PROVIDER, name) for name in metadata.services)
         first_consumer, second_consumer = await consumers_ready(lifecycle)
         old_native = await registry.require(PROVIDER, "qq-native", timeout=0)

@@ -8,6 +8,7 @@
 | [`qq-onebot`](../../contract/qq-onebot/__init__.pyi) | 通过 `call_action(ref, action, params)` 调用支持的 OneBot v11 OpenID 子集 |
 | [`qq-events`](../../contract/qq-events/__init__.pyi) | 绑定消费插件、订阅事件、查询收件进度、签发按钮 |
 | [`qq-transfers`](../../contract/qq-transfers/__init__.pyi) | 使用任务 ID 分片上传或分段输入文本流 |
+| [`qq-extension`](../../contract/qq-extension/__init__.pyi) | 读取当前实例的宿主命令目录，不执行指令 |
 
 表中的 `.pyi` 供查阅签名和静态类型检查，不是运行时导入入口。例如，在宿主事件处理函数中查询当前 QQ 实例的状态，不需要先绑定消费方：
 
@@ -141,7 +142,15 @@ class Demo(Star):
 
 `bind` 的前两个参数是**消费方自己的插件 ID 和服务名**。它只返回布尔值：适配器通过宿主反向调用消费方的 `accept_binding(challenge, token)`，只有消费方校验并一次性消费待处理的随机挑战后才建立绑定。`on_event` 和 `on_button` 都接收 JSON；后者带的是这次点击的回复来源，不是发布卡片时的聊天来源。
 
-若要在服务仍可用时提前停止观察，调用 `await self.events.unsubscribe(self._ref, self._subscription)`。消费方卸载或平台换代时适配器会关闭相应订阅。仅重载平台不会重新发布四个服务；要继续观察，使用新代次重新订阅。
+若要在服务仍可用时提前停止观察，调用 `await self.events.unsubscribe(self._ref, self._subscription)`。消费方卸载或平台换代时适配器会关闭相应订阅。仅重载平台不会重新发布已注册的插件服务；要继续观察，使用新代次重新订阅。
+
+## 命令目录
+
+`qq-extension.command_catalog(ref, scene, options)` 读取当前宿主命令目录，不执行过滤器和处理器。`ref` 必须带活的 `owner_token`，并且 `platform_id` 和 `generation` 指向当前实例。普通聊天事件的 `qq_v2_ref` 没有 `source`，调用方传入 `c2c`、`group`、`channel` 或 `dm`。引用里已经有 `source` 时，`scene` 必须和来源一致。
+
+`options` 只接受 `unified_msg_origin`。传入时使用该会话的宿主配置，并要求会话平台和消息类型与实例、场景一致；不传则使用宿主默认配置。返回体是目录 JSON，包含 `nodes`（含 `permission`、`parameters`、`binding`、`enabled`、`reasons`）、`scene`、`prefix` 和 `version`。`version` 是这份目录的指纹。服务不返回客户端、数据库、HTTP session、内部 token 或异步生成器。
+
+菜单、群工具和面板入口仍在本体。
 
 ## 具名调用与操作结果
 

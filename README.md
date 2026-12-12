@@ -21,7 +21,7 @@
 - 媒体发送：群/C2C 支持图片、语音、视频和文件；频道支持图片 URL 或本地 multipart；DM 支持图片 URL。
 - 流式与输入状态：C2C 使用 QQ 原生流；其他场景可配置有界聚合或明确拒绝，C2C typing 受 `typing_enabled` 控制。
 - 管理能力：群成员、禁言、踢出、黑名单、入群申请、频道管理、撤回、菜单和面板。
-- 插件间服务：`qq-native` 提供具名 QQ API 和状态查询，`qq-onebot` 提供 OneBot 子集，`qq-events` 交付事件和按钮点击，`qq-transfers` 管理分片上传和文本流。
+- 插件间服务：`qq-native` 提供具名 QQ API 和状态查询，`qq-onebot` 提供 OneBot 子集，`qq-events` 交付事件和按钮点击，`qq-transfers` 管理分片上传和文本流。`qq-extension` 只读取当前实例的命令目录。
 - 管理页面：Plugin Pages 的 `control` 页面提供连接、扫码、菜单草稿、预览、托管面板、消息与存储和保留事件管理；Vue 源码位于 `dash/`。
 
 ## 页面预览
@@ -180,7 +180,7 @@ astrbot_plugin_qq_official_v2adapter/
 ├── main.py                         # 插件注册与宿主入口
 ├── _conf_schema.json               # 插件设置 Schema
 ├── metadata.yaml                   # 插件元数据
-├── contract/                       # 四项插件服务的类型声明
+├── contract/                       # 插件服务的类型声明
 ├── dash/                           # Vue 控制页面源码与 Vite 构建配置
 ├── pages/control/                  # 稳定的 Plugin Pages 控制台入口
 ├── v2/
