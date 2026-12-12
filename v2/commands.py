@@ -166,6 +166,8 @@ def collect_catalog(config, scene, *, context=None, handlers=None, plugins=None)
             node["reasons"].append("command_conflict")
     data = {"nodes": nodes, "scene": scene, "prefix": prefix,
             "scope": "host_default_preview", "warning": "默认配置预览，不代表所有会话的权限/前缀；不会执行指令。"}
+    # Panel planning reads this identity and does not require a registered menu handler.
+    data["panel_menu"] = panel_menu_identity(scene, prefix)
     data["version"] = hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return data
 
@@ -174,18 +176,44 @@ def official_length(text):
     return sum(1 if ord(c) < 128 else 2 for c in text)
 
 
+PANEL_MENU_ID = "qq-v2-panel-menu"
+PANEL_MENU_DESCRIPTION = "浏览 QQ V2 指令分类、搜索和参数帮助。"
+
+
+def panel_menu_identity(scene, prefix):
+    """Return the panel display identity. It is not a handler and has no binding."""
+    if scene not in SCENES:
+        raise V2Error("invalid_scene", "Unknown scene.")
+    if not isinstance(prefix, str):
+        prefix = ""
+    command = prefix + "v2menu"
+    issue = None if official_length(command) <= 14 else f"name_too_long:{PANEL_MENU_ID}"
+    return {"kind": "panel_menu", "scene": scene, "id": PANEL_MENU_ID, "command": command,
+            "description": PANEL_MENU_DESCRIPTION, "enabled": issue is None, "issue": issue,
+            "executable": False}
+
+
 def panel_preview(catalog, settings):
     selection = settings["panels"][catalog["scene"]]
     nodes = {node["id"]: node for node in catalog["nodes"]}
-    entries = [node for node in nodes.values() if node["menu_entry"] and node["enabled"]]
+    menu = catalog.get("panel_menu") or panel_menu_identity(catalog["scene"], catalog.get("prefix", ""))
     selected = ([n["id"] for n in nodes.values() if n["system"] and n["enabled"]]
                 if selection["mode"] == "default" else selection["selected"])
     issues = []
-    if len(entries) != 1:
-        issues.append("menu_entry_unavailable_or_ambiguous")
-    ids = [i for i in selected if not nodes.get(i, {}).get("menu_entry")] + [n["id"] for n in entries]
+    ids = [i for i in selected if i != menu["id"] and not nodes.get(i, {}).get("menu_entry")]
+    if menu.get("enabled"):
+        ids.append(menu["id"])
+    else:
+        issues.append(menu.get("issue") or "menu_entry_unavailable_or_ambiguous")
     items = []
     for identity in ids:
+        if identity == menu["id"]:
+            description = menu["description"].splitlines()[0]
+            while official_length(description) > 30:
+                description = description[:-1]
+            items.append({"id": identity, "type": "command", "name": menu["command"],
+                          "desc": description, "only_admin": False})
+            continue
         node = nodes.get(identity)
         if not node or not node["enabled"]:
             issues.append(f"unavailable:{identity}")

@@ -8,7 +8,7 @@ from test_messaging_state import NOW
 from test_settings_commands import fixtures
 from test_transport_http import MappedSession, upstream
 
-from v2.commands import collect_catalog
+from v2.commands import PANEL_MENU_ID, collect_catalog
 from v2.errors import V2Error
 from v2.extensions.state import ExtensionStore
 from v2.help import node_token, render_help, text_link
@@ -376,3 +376,59 @@ async def test_routed_panel_target_prefix_plugin_set_and_conflict_checks(routed_
     mgr.ucr.umop_to_conf_id = {f"{e.instance.identity.platform_id}:*:*": "routed-plat", "other-plat:*:*": "unrelated"}
     resolved = routed_configs(e.owner.context, e.instance.identity, scene)
     assert resolved == [mgr.confs["routed-plat"]]
+
+
+async def test_panel_plan_without_menu_handler_still_returns_v2menu(panel_env):
+    e = panel_env
+    handlers = [handler for handler in e.handlers if handler.handler_name != "menu"]
+    plugins = dict(e.plugins)
+
+    def catalog(instance, scene, target_type, targets):
+        return collect_catalog({"wake_prefix": ["/"]}, scene, handlers=handlers, plugins=plugins)
+
+    e.service.catalog_provider = catalog
+    plan = e.service.plan(e.instance, "group", menu_only=True)
+    assert plan["issues"] == []
+    assert plan["payload"]["panel"]["items"][0]["name"] == "/v2menu"
+    assert plan["payload"]["panel"]["items"][0]["type"] == "command"
+    assert "menu_entry_unavailable" not in "".join(plan["issues"])
+    stable = e.service._stable_plan(e.instance, "group", plan["intent"])
+    assert stable["fingerprint"] == plan["fingerprint"] == e.service.plan(e.instance, "group", menu_only=True)["fingerprint"]
+
+    def prefixed(instance, scene, target_type, targets):
+        return collect_catalog({"wake_prefix": ["!"]}, scene, handlers=handlers, plugins=plugins)
+
+    e.service.catalog_provider = prefixed
+    changed = e.service.plan(e.instance, "group", menu_only=True)
+    other = e.service.plan(e.instance, "c2c", menu_only=True)
+    assert changed["fingerprint"] != plan["fingerprint"]
+    assert changed["payload"]["panel"]["items"] == [{"type": "command", "name": "!v2menu", "desc": plan["payload"]["panel"]["items"][0]["desc"], "only_admin": False}]
+    assert other["payload"]["scope"] == "c2c" and other["payload"]["panel"]["items"][0]["name"] == "!v2menu"
+    assert other["fingerprint"] != changed["fingerprint"]
+    assert changed["catalog_version"] != plan["catalog_version"]
+
+
+async def test_capture_does_not_bind_the_panel_menu_identity(panel_env, monkeypatch):
+    e = panel_env
+
+    def catalog(config, scene, **kwargs):
+        return collect_catalog(config, scene, handlers=e.handlers, plugins=e.plugins)
+
+    monkeypatch.setattr("v2.panels.collect_catalog", catalog)
+    node = next(item for item in catalog({"wake_prefix": ["/"]}, "group")["nodes"] if item["name"] == "plugin")
+    settings = copy.deepcopy(DEFAULTS)
+    settings["panels"]["group"] = {"mode": "custom", "selected": [PANEL_MENU_ID, node["id"]]}
+    settings["panels"]["c2c"] = {"mode": "custom", "selected": [PANEL_MENU_ID]}
+    bindings = e.service.capture_bindings(e.instance, settings, confirm=True)
+    assert bindings == {node["id"]: node["binding"]}
+    settings["panels"]["group"]["selected"] = [PANEL_MENU_ID]
+    assert e.service.capture_bindings(e.instance, settings, confirm=True) == {}
+    key = e.instance.identity.settings_key
+    saved = e.settings.mutate(key, 0, "fixture", operation="save", patch={
+        "panels": {"group": {"mode": "custom", "selected": [PANEL_MENU_ID, node["id"]]}},
+    })
+    e.settings.mutate(key, saved["revision"], "fixture", operation="apply", bindings=bindings)
+    plan = e.service.plan(e.instance, "group")
+    assert "command_binding_confirmation" not in plan["issues"]
+    assert "menu_entry_unavailable_or_ambiguous" not in plan["issues"]
+    assert [item["name"] for item in plan["payload"]["panel"]["items"]] == ["/plugin", "/v2menu"]

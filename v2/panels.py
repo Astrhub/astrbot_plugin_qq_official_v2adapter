@@ -11,7 +11,7 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 from uuid import uuid4
 
-from .commands import collect_catalog, panel_preview, validate_panel_payload
+from .commands import PANEL_MENU_ID, collect_catalog, panel_preview, validate_panel_payload
 from .errors import V2Error
 from .extensions.state import digest as ledger_digest
 from .messaging.store import robot_key
@@ -169,7 +169,7 @@ class PanelService:
         return first
 
     def capture_bindings(self, instance, settings, *, confirm=False):
-        selected = {n for p in settings["panels"].values() if p["mode"] == "custom" for n in p["selected"]}
+        selected = {n for p in settings["panels"].values() if p["mode"] == "custom" for n in p["selected"] if n != PANEL_MENU_ID}
         nodes = {}
         for scene in SCENES:
             cfgs = routed_configs(self.owner.context, instance.identity, scene)
@@ -220,8 +220,9 @@ class PanelService:
         issues = list(preview["issues"])
         selected = applied["panels"][scene]
         if selected["mode"] == "custom" and selected["selected"]:
+            wanted = [identity for identity in selected["selected"] if identity != PANEL_MENU_ID]
             safe = self.filter_pins(instance, applied, catalog)["panels"][scene]["selected"]
-            if safe != selected["selected"]:
+            if safe != wanted:
                 issues.append("command_binding_confirmation")
         def items(value):
             return [{key: item[key] for key in ("type", "name", "desc", "only_admin")} for item in value["items"]]
