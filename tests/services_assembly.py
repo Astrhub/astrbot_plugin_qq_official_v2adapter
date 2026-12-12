@@ -18,15 +18,26 @@ PROVIDER = "astrhub/astrbot_plugin_qq_official_v2adapter"
 CONSUMERS = ("service_alpha", "service_beta")
 
 
+MENU_CONSUMER = "menu_consumer"
+
+
+def install_plugin(directory, name, fixture, *, dependency=False):
+    target = directory / name
+    target.mkdir()
+    metadata = f"name: {name}\nauthor: fixture\ndesc: QQ service consumer\nversion: v1.0.0\n"
+    if dependency:
+        metadata += f'dependencies:\n  {PROVIDER}: ">=1,<2"\n'
+    (target / "metadata.yaml").write_text(metadata, encoding="utf-8")
+    shutil.copyfile(Path(__file__).parent / "fixtures" / fixture, target / "main.py")
+
+
 def install_consumers(directory):
     for name in CONSUMERS:
-        target = directory / name
-        target.mkdir()
-        metadata = f"name: {name}\nauthor: fixture\ndesc: QQ service consumer\nversion: v1.0.0\n"
-        if name == CONSUMERS[0]:
-            metadata += f'dependencies:\n  {PROVIDER}: ">=1,<2"\n'
-        (target / "metadata.yaml").write_text(metadata, encoding="utf-8")
-        shutil.copyfile(Path(__file__).parent / "fixtures/service_consumer.py", target / "main.py")
+        install_plugin(directory, name, "service_consumer.py", dependency=name == CONSUMERS[0])
+
+
+def install_menu_consumer(directory):
+    install_plugin(directory, MENU_CONSUMER, "menu_consumer.py", dependency=True)
 
 
 async def consumers_ready(lifecycle):
@@ -34,6 +45,10 @@ async def consumers_ready(lifecycle):
     await asyncio.wait_for(asyncio.gather(*(consumer.ready.wait() for consumer in consumers)), 5)
     return consumers
 
+async def menu_consumer_ready(lifecycle):
+    consumer = lifecycle.star_context.get_registered_star(MENU_CONSUMER).star_cls
+    await asyncio.wait_for(consumer.ready.wait(), 5)
+    return consumer
 
 async def service_roundtrip(lifecycle, http, instance, callback, replies, completed, probe, uncertain_writes):
     alpha, beta = await consumers_ready(lifecycle)
