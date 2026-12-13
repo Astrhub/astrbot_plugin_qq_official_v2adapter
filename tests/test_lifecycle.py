@@ -177,7 +177,7 @@ async def test_registration_collision_does_not_unregister_other_owner(plugin_mod
         unregister_platform_adapters_by_module(Other.__module__)
 
 
-async def test_startup_hooks_leave_platform_loading_to_host(plugin_module, config, caplog):
+async def test_startup_hooks_leave_platform_loading_to_host(plugin_module, config, caplog, capture_astrbot_logs):
     ctx = context()
     ctx.get_config()["platform"].append(config)
     owner = plugin_module.QQOfficialV2(ctx, {})

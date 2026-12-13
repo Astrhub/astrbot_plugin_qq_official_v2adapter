@@ -1,5 +1,6 @@
 """Tests must not import AstrBot against an operator's runtime directory."""
 
+import logging
 import os
 
 import pytest
@@ -13,6 +14,22 @@ def config():
     return {"id": "test-v2", "type": "qq_official_v2", "enable": True,
             "appid": "test-app", "secret": "fixture-not-a-real-secret",
             "environment": "production", "shard": [0, 1], "intents": 33554432}
+
+
+@pytest.fixture
+def capture_astrbot_logs(caplog):
+    """Capture AstrBot and plugin logger records directly."""
+    loggers = (
+        logging.getLogger("astrbot"),
+        logging.getLogger("astrbot.plugin.astrbot_plugin_qq_official_v2adapter"),
+    )
+    for logger in loggers:
+        logger.addHandler(caplog.handler)
+    try:
+        yield
+    finally:
+        for logger in loggers:
+            logger.removeHandler(caplog.handler)
 
 
 @pytest.fixture

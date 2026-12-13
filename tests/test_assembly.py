@@ -21,7 +21,7 @@ from v2.connection_config import DEFAULT_INTENTS
 
 
 @pytest.mark.assembly
-async def test_real_astrbot_assembly(config, monkeypatch, caplog, qq_reject_server, qq_portal_server):
+async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbot_logs, qq_reject_server, qq_portal_server):
     plugin_dir = Path("/work/data/plugins") / PLUGIN_NAME
     plugin_dir.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile("/opt/qq-v2-plugin.zip") as release:
