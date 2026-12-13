@@ -40,12 +40,20 @@ def permitted(node, scene, admin):
     return node["enabled"] and (admin or not any(p == "admin" or scene in {"group", "channel"} and p in {"group_admin", "shared_group_admin"} for p in node["permission"]))
 
 
+def menu_command(catalog):
+    """Resolve the display command prefix for catalog navigation links and buttons."""
+    panel_menu = catalog.get("panel_menu")
+    if isinstance(panel_menu, dict) and type(panel_menu.get("command")) is str and panel_menu["command"]:
+        return panel_menu["command"]
+    prefix = catalog.get("prefix", "")
+    if type(prefix) is str:
+        return prefix + "v2menu"
+    raise V2Error("menu_unavailable", "The effective menu command is unavailable.")
+
+
 def render_help(catalog, settings, query="", *, admin=False, markdown=False):
     nodes = [n for n in catalog["nodes"] if permitted(n, catalog["scene"], admin)]
-    menu = [n for n in nodes if n["menu_entry"]]
-    if len(menu) != 1:
-        raise V2Error("menu_unavailable", "The effective menu command is disabled or ambiguous.")
-    prefix = menu[0]["command"]
+    prefix = menu_command(catalog)
     query = query.strip()
     args = query.split(maxsplit=2)
     mode = args[0] if args else "home"
@@ -88,9 +96,9 @@ def render_help(catalog, settings, query="", *, admin=False, markdown=False):
     if mode == "home":
         entries = [{"id": "system", "label": "系统指令", "description": "适用于当前会话的系统命令", "command": command("system 0")},
                    {"id": "plugins", "label": "插件分类", "description": "按插件浏览，或使用 search 0 关键词", "command": command("plugins 0")}]
-        entries += [node_entry(n) for n in ordered if n["id"] in rank and not n["menu_entry"]]
+        entries += [node_entry(n) for n in ordered if n["id"] in rank and not n.get("menu_entry")]
     elif mode == "plugins":
-        plugins = sorted({n["plugin"] for n in nodes if not n["system"] and not n["menu_entry"]})
+        plugins = sorted({n["plugin"] for n in nodes if not n["system"] and not n.get("menu_entry")})
         entries = [{"id": name, "label": name, "description": "插件指令", "command": command("plugin " + hashlib.sha256(name.encode()).hexdigest()[:16] + " 0")} for name in plugins]
         breadcrumb.append("插件分类")
         layer = "plugin"
@@ -243,6 +251,31 @@ def _menu_send_result(result, *, fallback, markdown, keyboard):
             "operation_id": result["operation_id"], "result": public}
 
 
+async def _send_keyboard_page(tickets, route, actor, catalog, settings, page, body, admin, send_chain):
+    """Send one rendered keyboard page and fall back once to plain text on definite keyboard rejection."""
+    keyboard = None
+    try:
+        if route.scene not in {"group", "c2c"} or not settings["extensions"]["keyboard_enabled"]:
+            text = "当前场景或开关未启用回调键盘；保留文字预填帮助。\n" + page["text"]
+            result = await send_chain(text, markdown=True, keyboard=None)
+            return result, False, True, False
+        if tickets is None:
+            raise unsupported("This instance has no keyboard service.")
+        from .extensions.keyboard import build_owned_keyboard
+        keyboard = build_owned_keyboard(tickets, route, actor, catalog, page)
+        result = await send_chain(page["text"], markdown=True, keyboard=keyboard)
+        return result, False, True, True
+    except V2Error as exc:
+        if keyboard is not None and exc.phase in {"not_sent", "rejected"}:
+            keyboard.revoke()
+        if not menu_text_fallback(exc, markdown=True):
+            raise
+        plain = render_help(catalog, settings, body, admin=admin, markdown=False)
+        text = "键盘/Markdown被明确拒绝或不可用，改用纯文本帮助。\n" + plain["text"]
+        result = await send_chain(text, markdown=False, keyboard=None)
+        return result, True, False, False
+
+
 async def deliver_menu_keyboard(owner, client, scene, origin, query):
     """Send one kb menu through the bound client. Tickets and the client stay here."""
     if type(query) is not str:
@@ -258,52 +291,36 @@ async def deliver_menu_keyboard(owner, client, scene, origin, query):
     config = owner.context.get_config(origin)
     admin = menu_is_admin(config, actor)
     page, settings, catalog = load_menu(owner, client, scene, config, body, admin, markdown=True)
-    keyboard = None
-    try:
-        if scene not in {"group", "c2c"} or not settings["extensions"]["keyboard_enabled"]:
-            text = "当前场景或开关未启用回调键盘；保留文字预填帮助。\n" + page["text"]
-            result = await client.send(route, MessageChain([Plain(text)]).use_markdown(True))
-            return _menu_send_result(result, fallback=False, markdown=True, keyboard=False)
-        extensions = getattr(client._state, "extensions", None)
-        tickets = getattr(extensions, "tickets", None)
-        if tickets is None:
-            raise unsupported("This instance has no keyboard service.")
-        from .extensions.keyboard import build_owned_keyboard
-        keyboard = build_owned_keyboard(tickets, route, actor, catalog, page)
-        result = await client.send(route, MessageChain([Plain(page["text"])]).use_markdown(True), keyboard=keyboard)
-        return _menu_send_result(result, fallback=False, markdown=True, keyboard=True)
-    except V2Error as exc:
-        if keyboard is not None and exc.phase in {"not_sent", "rejected"}:
-            keyboard.revoke()
-        if not menu_text_fallback(exc, markdown=True):
-            raise
-        plain = render_help(catalog, settings, body, admin=admin, markdown=False)
-        text = "键盘/Markdown被明确拒绝或不可用，改用纯文本帮助。\n" + plain["text"]
-        result = await client.send(route, MessageChain([Plain(text)]).use_markdown(False))
-        return _menu_send_result(result, fallback=True, markdown=False, keyboard=False)
+    tickets = getattr(getattr(client._state, "extensions", None), "tickets", None)
+
+    async def send_chain(text, *, markdown, keyboard=None):
+        chain = MessageChain([Plain(text)]).use_markdown(markdown)
+        return await client.send(route, chain, keyboard=keyboard)
+
+    result, fallback, used_markdown, used_keyboard = await _send_keyboard_page(
+        tickets, route, actor, catalog, settings, page, body, admin, send_chain)
+    return _menu_send_result(result, fallback=fallback, markdown=used_markdown, keyboard=used_keyboard)
 
 
-async def send_help(owner, event, query):
-    body, markdown, keyboard_requested = split_menu_query(query)
-    config = owner.context.get_config(event.unified_msg_origin)
-    page, settings, catalog = load_menu(
-        owner, event.bot, event.route.scene, config, body, event.is_admin(), markdown=markdown)
-    keyboard = None
-    try:
-        if keyboard_requested:
-            if event.route.scene not in {"group", "c2c"} or not settings["extensions"]["keyboard_enabled"]:
-                page["text"] = "当前场景或开关未启用回调键盘；保留文字预填帮助。\n" + page["text"]
-            else:
-                from .extensions.keyboard import make_keyboard
-                keyboard = make_keyboard(event.bot._state.extensions.tickets, event, catalog, page)
-        if keyboard:
-            await event.send_card(page["text"], keyboard)
-        else:
-            await event.send(MessageChain([Plain(page["text"])]).use_markdown(markdown))
-    except V2Error as exc:
-        if not menu_text_fallback(exc, markdown=markdown):
-            raise
-        if keyboard:
-            keyboard.revoke()
-        page = render_help(catalog, settings, body, admin=event.is_admin(), markdown=False)
-        await event.send(MessageChain([Plain("键盘/Markdown被明确拒绝或不可用，改用纯文本帮助。\n" + page["text"])]).use_markdown(False))
+async def deliver_navigation_menu(owner, event, ticket, tickets):
+    """Deliver the next keyboard page for a redeemed navigation ticket using its interaction reply source."""
+    menu_cmd = ticket.get("node_command")
+    command = ticket.get("command")
+    if type(menu_cmd) is not str or not menu_cmd or type(command) is not str or not command.startswith(menu_cmd + " kb "):
+        raise V2Error("invalid_keyboard_command", "Navigation must target a kb menu query.")
+    body, _markdown, keyboard_requested = split_menu_query(command[len(menu_cmd) + 1:])
+    if not keyboard_requested:
+        raise V2Error("invalid_keyboard_command", "Navigation must target a kb menu query.")
+    catalog = tickets.catalog(event.route)
+    settings = owner.store.get(event.bot.identity.settings_key)["applied"]
+    if getattr(owner, "panels", None) is not None:
+        settings = owner.panels.filter_pins(event.bot, settings, catalog)
+    admin = menu_is_admin(tickets.config(event.route), ticket["actor"])
+    page = render_help(catalog, settings, body, admin=admin, markdown=True)
+
+    async def send_chain(text, *, markdown, keyboard=None):
+        if keyboard is not None:
+            return await event.send_card(text, keyboard)
+        return await event.send(MessageChain([Plain(text)]).use_markdown(markdown))
+
+    await _send_keyboard_page(tickets, event.route, ticket["actor"], catalog, settings, page, body, admin, send_chain)

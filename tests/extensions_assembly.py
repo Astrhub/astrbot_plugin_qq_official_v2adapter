@@ -88,13 +88,13 @@ async def extension_roundtrip(lifecycle, client, headers, owner, instance, callb
     cfg = {"appid": "new-fixture-app"}
     frame = interaction(cfg, token=portable[0]["action"]["data"], event_id="assembly-outer", interaction_id="assembly-inner")
     frame["d"]["timestamp"] = datetime.now(UTC).isoformat()
-    body, projected = await click(frame)
+    body, _ = await receive(frame, pipeline=False)
+    settled = await asyncio.wait_for(completed.get(), 5)
+    assert settled.get_extra("qq_source_kind") == "interaction_button"
     assert probe.acks == ["/interactions/assembly-inner"]
     assert body["event_id"] == "assembly-outer" and "msg_id" not in body and "keyboard" in body
-    assert projected.command_admitted and not projected.call_llm and projected._has_send_oper
-    assert projected.message_obj.message_id == "" and projected.raw_data["derived_from_interaction"]
     assert before == [tuple(r) for r in owner.messages.db.execute("SELECT * FROM identities")]
-    assert instance.extensions.records()[0]["business"] == "finished_unconfirmed"
+    assert instance.extensions.records()[0]["business"] == "navigation_sent"
     req = signed(frame, appid="new-fixture-app", secret="new-fixture-secret", now=int(time.time()))
     assert (await client.post(callback, content=req.raw, headers=dict(req.headers))).status_code == 200
     assert probe.acks == ["/interactions/assembly-inner"] and replies.empty()
@@ -124,15 +124,15 @@ async def extension_roundtrip(lifecycle, client, headers, owner, instance, callb
     assert executed.command_admitted and not executed.call_llm
     assert [h.handler_name for h in executed.get_extra("activated_handlers")] == ["sid"]
     from astrbot.core.star.filter.permission import PermissionType, PermissionTypeFilter
-    handler = next(h for h in projected.get_extra("activated_handlers") if h.handler_name == "menu")
+    handler = next(h for h in executed.get_extra("activated_handlers") if h.handler_name == "sid")
     config = owner.context.get_config()
     config["admins_id"] = ["user-one"]
     config.save_config()
     with monkeypatch.context() as patch:
         patch.setattr(handler, "event_filters", [*handler.event_filters, PermissionTypeFilter(PermissionType.ADMIN)])
         catalog = instance.extensions.tickets.catalog(event.route)
-        node = next(n for n in catalog["nodes"] if n["menu_entry"])
-        ticket = instance.extensions.tickets.issue(event.route, "user-one", node, node["command"] + " kb home 0", "navigate", catalog["version"])
+        node = next(n for n in catalog["nodes"] if n["command"] == "/sid")
+        ticket = instance.extensions.tickets.issue(event.route, "user-one", node, node["command"], "execute", catalog["version"])
         commit = instance.commit_event
         def restricted(projection):
             if projection.raw_data.get("derived_from_interaction"):

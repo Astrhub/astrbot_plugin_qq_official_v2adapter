@@ -12,15 +12,13 @@ from test_messaging_delivery import accept
 from test_messaging_delivery import receiver as receiver
 from test_messaging_state import NOW
 
+from v2.commands import panel_menu_identity
 from v2.errors import V2Error
 from v2.extensions.interactions import OWNED_CLICK_REJECTED
 from v2.extensions.keyboard import OwnedKeyboard, make_keyboard
 
-MENU = {"id": "fixture.menu", "binding": "menu-v1", "command": "/v2menu", "parameters": [], "group": False,
-        "enabled": True, "permission": [], "menu_entry": True, "system": False, "parent": None,
-        "name": "fixture menu", "plugin": "fixture", "description": ""}
-LEAF = {"id": "fixture.sid", "binding": "sid-v1", "command": "/sid", "parameters": [], "group": False,
-        "enabled": True, "permission": [], "menu_entry": False, "system": False, "parent": None,
+LEAF = {"id": "fixture.sid", "binding": "sid-v1", "command": "/sid", "usage": "/sid", "parameters": [],
+        "group": False, "enabled": True, "permission": [], "menu_entry": False, "system": False, "parent": None,
         "name": "fixture sid", "plugin": "fixture", "description": ""}
 
 
@@ -32,14 +30,15 @@ async def menu(dispatch):
     saved = s.owner.store.mutate(key, current["revision"], "fixture", operation="save",
                                  patch={"extensions": {"keyboard_enabled": True, "keyboard_execute": True, "ticket_ttl": 120}})
     s.owner.store.mutate(key, saved["revision"], "fixture", operation="apply")
-    catalog = {"version": "catalog-v1", "scene": "group", "nodes": [MENU, LEAF]}
+    catalog = {"version": "catalog-v1", "scene": "group", "prefix": "/",
+               "panel_menu": panel_menu_identity("group", "/"), "nodes": [LEAF]}
     s.service.tickets.catalog_provider = lambda route: catalog
     accept(s.owner, s.instance)
     assert s.instance.consumer.step()
     chat = s.instance._event_queue.get_nowait()
     page = {"text": "menu", "markdown": True, "layout": {"style": "heading", "columns": 2},
             "items": [{"id": LEAF["id"], "label": "sid 会话", "description": "", "command": LEAF["command"]}],
-            "navigation": [("首页", "/v2menu kb home 0")]}
+            "navigation": [("首页", "/v2menu md home 0")]}
     chat.cleanup_temporary_local_files()
     yield SimpleNamespace(service=s.service, instance=s.instance, owner=s.owner, calls=s.calls, modes=s.modes,
                           config=s.config, chat=chat, page=page, catalog=catalog)
@@ -91,10 +90,10 @@ def test_menu_keyboard_mixes_portable_callbacks_with_native_prefill(menu):
 
 def test_menu_keyboard_truncates_labels_and_keeps_the_button_budget(menu):
     m = menu
-    page = {**m.page, "items": [], "navigation": [("长" * 30, "/v2menu kb home 0")]}
+    page = {**m.page, "items": [], "navigation": [("长" * 30, "/v2menu md home 0")]}
     body = make_keyboard(m.service.tickets, m.chat, m.catalog, page).validate(m.chat.route)
     assert labelled(body, "长" * 10)["action"]["type"] == 1
-    crowded = {**m.page, "items": [], "navigation": [(f"n{index}", "/v2menu kb home 0") for index in range(11)]}
+    crowded = {**m.page, "items": [], "navigation": [(f"n{index}", "/v2menu md home 0") for index in range(11)]}
     with pytest.raises(V2Error) as limit:
         make_keyboard(m.service.tickets, m.chat, m.catalog, crowded)
     assert limit.value.code == "keyboard_limit"
@@ -133,24 +132,57 @@ def test_owned_keyboard_rejects_foreign_permissions_and_stale_tickets(menu):
     assert expired.value.code == "ticket_unavailable"
 
 
-async def test_owned_click_navigates_through_the_host_queue(menu):
+async def test_owned_click_navigates_directly_with_event_reply_source(menu):
     m = menu
     keyboard = make_keyboard(m.service.tickets, m.chat, m.catalog, m.page)
-    event = await press(m, labelled(keyboard.validate(m.chat.route), "首页")["action"]["data"])
+    nav_data = labelled(keyboard.validate(m.chat.route), "首页")["action"]["data"]
+    event = await press(m, nav_data)
     assert m.calls[0][:2] == ("PUT", "/interactions/menu-click") and m.calls[0][2] == {"code": 0}
-    projected = m.instance._event_queue.get_nowait()
-    assert projected.message_str == "/v2menu kb home 0"
-    assert projected.get_extra("qq_source_kind") == "interaction_projection"
-    assert projected.bot._source.event_id == "menu-outer"
-    assert m.service.records()[0]["business"] == "queued"
-    projected.set_extra("activated_handlers", [SimpleNamespace(handler_full_name=MENU["id"])])
-    assert projected.command_admitted
-    projected.delivery_finished()
-    assert m.service.records()[0]["business"] == "finished_unconfirmed"
+    assert m.instance._event_queue.empty()
+    sent = [call for call in m.calls if call[1].endswith("/messages")]
+    assert len(sent) == 1 and sent[0][2]["event_id"] == "menu-outer" and "msg_id" not in sent[0][2]
+    assert sent[0][2]["msg_type"] == 2 and "keyboard" in sent[0][2]
+    assert "机器人菜单" in sent[0][2]["markdown"]["content"]
+    assert "%E9%A6%96%E9%A1%B5" in sent[0][2]["markdown"]["content"]
+    assert any(
+        btn["render_data"]["label"] == "首页"
+        for row in sent[0][2]["keyboard"]["content"]["rows"]
+        for btn in row["buttons"]
+    )
+    assert m.service.records()[0]["business"] == "navigation_sent"
+    second = await press(m, nav_data, interaction_id="nav-replay", event_id="nav-replay-outer")
+    assert m.calls[-1][2]["content"] == OWNED_CLICK_REJECTED
+    assert m.service.records()[0]["business"] == "rejected"
+    assert second.ledger_owned
     event.cleanup_temporary_local_files()
-    projected.cleanup_temporary_local_files()
-    assert m.service.records()[0]["business"] == "finished_unconfirmed"
+    second.cleanup_temporary_local_files()
     assert not m.owner.delivery_slots.events
+
+
+@pytest.mark.parametrize("failure", ["actor", "expired", "catalog", "disabled", "revision"])
+async def test_navigate_click_failures_answer_once_without_leaking_tickets(menu, failure):
+    m = menu
+    keyboard = make_keyboard(m.service.tickets, m.chat, m.catalog, m.page)
+    nav = labelled(keyboard.validate(m.chat.route), "首页")["action"]["data"]
+    key = m.instance.identity.settings_key
+    actor = "other" if failure == "actor" else "user-one"
+    if failure == "expired":
+        with m.owner.messages.transaction():
+            m.owner.messages.db.execute("UPDATE keyboard_tickets SET expires=1")
+    elif failure == "catalog":
+        m.catalog["version"] = "catalog-v2"
+    elif failure in {"disabled", "revision"}:
+        patch = {"extensions": {"keyboard_enabled": False}} if failure == "disabled" else {"title": "新版菜单"}
+        current = m.owner.store.get(key)
+        saved = m.owner.store.mutate(key, current["revision"], "fixture", operation="save", patch=patch)
+        m.owner.store.mutate(key, saved["revision"], "fixture", operation="apply")
+    event = await press(m, nav, actor=actor, interaction_id="nav-rejected", event_id="nav-rejected-outer")
+    notices = [call for call in m.calls if call[1].endswith("/messages")]
+    assert event.ledger_owned and m.instance._event_queue.empty()
+    assert len(notices) == 1 and notices[0][2]["content"] == OWNED_CLICK_REJECTED
+    assert nav not in str(notices) and "qv2." not in str(notices)
+    assert m.service.records()[0]["business"] == "rejected" and m.service.records()[0]["error"]["code"]
+    event.cleanup_temporary_local_files()
 
 
 async def test_owned_click_execute_sends_the_confirmation_card_and_consumes_the_ticket(menu):
@@ -163,12 +195,18 @@ async def test_owned_click_execute_sends_the_confirmation_card_and_consumes_the_
     assert m.service.records()[0]["business"] == "confirmation_sent"
     assert m.instance._event_queue.empty()
     confirm = sent[0][2]["keyboard"]["content"]["rows"][0]["buttons"][0]
+    back = sent[0][2]["keyboard"]["content"]["rows"][0]["buttons"][1]
     assert confirm["render_data"]["label"] == "确认执行" and confirm["action"]["permission"] == {"type": 2}
+    assert back["render_data"]["label"] == "返回首页" and back["action"]["permission"] == {"type": 2}
     action_id, ticket = decode_button_callback(confirm["action"]["data"])
     assert action_id == confirm["id"]
+    back_event = await press(m, back["action"]["data"], interaction_id="back-click", event_id="back-outer")
+    assert m.service.records()[0]["business"] == "navigation_sent"
+    assert m.calls[-1][2]["event_id"] == "back-outer" and m.instance._event_queue.empty()
+    back_event.cleanup_temporary_local_files()
     second = await press(m, execute, interaction_id="replay-click", event_id="replay-outer")
     cards = [call for call in m.calls if call[1].endswith("/messages") and call[2].get("msg_type") == 2]
-    assert len(cards) == 1
+    assert len(cards) == 2
     assert m.calls[-1][2]["content"] == OWNED_CLICK_REJECTED
     assert m.instance._event_queue.empty()
     assert m.service.records()[0]["business"] == "rejected"

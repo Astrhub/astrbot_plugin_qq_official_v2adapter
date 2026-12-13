@@ -126,7 +126,7 @@ Pages 的本地设置支持草稿、应用、回滚和版本恢复。常用默�
 3. 保存后重载平台，在 Pages 状态页确认 `online` 和 `message_ready`。
 4. 在已配置的群中 @机器人发送消息，或向机器人发送 C2C 消息。
 
-本体 `v2menu` 只处理 `kb` 键盘请求。普通文本和 `v2menu md` 由扩展插件通过 `menu_page` 发送。代发键盘仍由本体持有票据和客户端。
+本体不再注册聊天菜单命令；`v2menu`、`v2menu md` 与 `v2menu kb` 均由可选扩展插件调用 `qq-extension` 的 `menu_page` 和 `send_menu_keyboard` 完成。本体继续持有键盘票据、互动 ACK、自有按钮点击处理（菜单翻页与确认/执行投影）以及 QQ 客户端。
 
 ```text
 v2menu

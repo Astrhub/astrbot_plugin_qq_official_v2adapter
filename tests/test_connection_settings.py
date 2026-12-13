@@ -209,7 +209,7 @@ async def test_both_registered_forms_leave_shared_host_management_metadata_uncha
             event = object.__new__(plugin_module.V2MessageEvent)
             event.platform_meta = SimpleNamespace(name=kind)
             event.raw_data = {"t": "GROUP_AT_MESSAGE_CREATE"}
-            assert plugin_module.V2Only().filter(event, {}) and plugin_module.V2Addressed().filter(event, {})
+            assert plugin_module.V2Addressed().filter(event, {})
         other = plugin_module.QQOfficialV2(context(), {})
         with pytest.raises(RuntimeError) as exc:
             await other.initialize()
