@@ -21,7 +21,7 @@ from v2.connection_config import DEFAULT_INTENTS
 
 
 @pytest.mark.assembly
-async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_portal_server):
+async def test_real_astrbot_assembly(config, monkeypatch, caplog, qq_reject_server, qq_portal_server):
     plugin_dir = Path("/work/data/plugins") / PLUGIN_NAME
     plugin_dir.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile("/opt/qq-v2-plugin.zip") as release:
@@ -31,32 +31,44 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
     install_consumers(plugin_dir.parent)
     install_menu_consumer(plugin_dir.parent)
 
+    from astrbot.core import LogBroker, astrbot_config, db_helper, html_renderer
+    from astrbot.core.core_lifecycle import AstrBotCoreLifecycle
+    from astrbot.core.platform.manager import PlatformManager
+    from astrbot.core.platform.register import platform_cls_map
+    from astrbot.dashboard.server import AstrBotDashboard
     from test_transport_http import MappedSession
+
+    hook_config = dict(config, id="startup-hook", type="qq_official_v2_webhook",
+                       appid="new-fixture-app", secret="new-fixture-secret")
+    enabled_ids = [config["id"], hook_config["id"]]
     mapped_sessions = []
+
     def map_qq():
         module = importlib.import_module(f"data.plugins.{PLUGIN_NAME}.v2.transport.http")
+
         def make_session(self):
+            if self.identity.platform_id == hook_config["id"]:
+                return MappedSession(qq_portal_server[0])
             session = MappedSession(qq_reject_server[0])
             mapped_sessions.append(session)
             return session
         monkeypatch.setattr(module.HTTPTransport, "_make_session", make_session)
-    map_qq()
-    from astrbot.core import LogBroker, astrbot_config, db_helper, html_renderer
-    from astrbot.core.platform.manager import PlatformManager
+
     platform_loads = []
     original_load_platform = PlatformManager.load_platform
 
     async def tracked_load_platform(manager, platform_config):
-        platform_loads.append(platform_config["id"])
+        if platform_config["id"] in enabled_ids:
+            # A real plugin reload replaces the packaged transport module.
+            map_qq()
+            platform_loads.append(platform_config["id"])
         return await original_load_platform(manager, platform_config)
 
     monkeypatch.setattr(PlatformManager, "load_platform", tracked_load_platform)
-    from astrbot.core.core_lifecycle import AstrBotCoreLifecycle
-    from astrbot.core.platform.register import platform_cls_map
-    from astrbot.dashboard.server import AstrBotDashboard
+    caplog.set_level("INFO", logger="astrbot")
 
     # These are exclusively fresh /work test settings, not operator configuration.
-    astrbot_config["platform"] = [dict(config)]
+    astrbot_config["platform"] = [dict(config), hook_config]
     astrbot_config["provider"] = []
     astrbot_config["dashboard"]["username"] = "fixture-admin"
     astrbot_config["dashboard"]["jwt_secret"] = "fixture-key-not-a-production-secret-0000000000"
@@ -68,13 +80,17 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
     initialized = False
     try:
         await asyncio.wait_for(lifecycle.initialize(), timeout=60)
-        assert platform_loads == [config["id"]]
         initialized = True
         assert not lifecycle.plugin_manager.failed_plugin_dict, lifecycle.plugin_manager.failed_plugin_dict.keys()
         metadata = lifecycle.star_context.get_registered_star(PLUGIN_NAME)
         assert metadata is not None
         owner = metadata.star_cls
         assert owner and not owner.stopping
+        await owner.host_ready()
+        assert owner.catalog_ready and platform_loads == enabled_ids
+        assert any("Loading IM platform adapter" in r.getMessage() for r in caplog.records)
+        assert not any("Failed to initialize platform adapter" in r.getMessage() for r in caplog.records)
+        assert not any(item["secret"] in caplog.text for item in (config, hook_config))
         from astrbot.core.provider.register import llm_tools
         assert not hasattr(owner, "group_tools")
         assert not any(tool.name.startswith("qq_v2_") for tool in llm_tools.func_list)
@@ -92,8 +108,10 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
         old_list = old_native.list_instances
         assert first_consumer.token and second_consumer.token and first_consumer.token != second_consumer.token
         assert PLATFORM_TYPE in platform_cls_map
-        assert len(owner.instances) == 1
-        instance = next(iter(owner.instances))
+        instance, startup_hook = (lifecycle.star_context.get_platform_inst(key) for key in enabled_ids)
+        assert owner.instances == {instance, startup_hook}
+        await asyncio.wait_for(startup_hook.ready.wait(), 5)
+        assert startup_hook.state == "webhook_ready"
         # Await the host wrapper rather than guessing from import or run task creation.
         tasks = lifecycle.platform_manager._platform_tasks[instance.client_self_id]
         await asyncio.wait_for(tasks.wrapper, timeout=5)
@@ -238,6 +256,8 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
                 await old_list()
             assert PLATFORM_TYPE not in platform_cls_map
             assert instance.client_self_id not in lifecycle.platform_manager._platform_tasks
+            assert startup_hook.client_self_id not in lifecycle.platform_manager._platform_tasks
+            assert startup_hook.http.session.closed
             assert not any(api[0].startswith(f"/{PLUGIN_NAME}/") for api in lifecycle.star_context.registered_web_apis)
             with pytest.raises(RuntimeError) as exc:
                 await old_client.get_status()
@@ -245,20 +265,32 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             assert (await old_handler()).status_code == 503
             await owner.terminate()
             await lifecycle.plugin_manager.turn_on_plugin(PLUGIN_NAME)
+            assert platform_loads == enabled_ids
+            previous = [lifecycle.star_context.get_platform_inst(key) for key in enabled_ids]
+            await asyncio.wait_for(previous[1].ready.wait(), 5)
+            platform_loads.clear()
+            assert (await lifecycle.plugin_manager.reload(PLUGIN_NAME))[0]
+            assert all(i.client_self_id not in lifecycle.platform_manager._platform_tasks for i in previous)
+            assert all(i.http.closed for i in previous)
             await lifecycle.plugin_manager.turn_on_plugin(CONSUMERS[0])
             await lifecycle.plugin_manager.turn_on_plugin(MENU_CONSUMER)
             await consumers_ready(lifecycle)
             await menu_consumer_ready(lifecycle)
-            assert platform_loads == [config["id"]]
+            assert platform_loads == enabled_ids
             assert (await registry.require(PROVIDER, "qq-native")) is not old_native
             new_owner = lifecycle.star_context.get_registered_star(PLUGIN_NAME).star_cls
             assert new_owner is not owner and not new_owner.stopping
             assert not hasattr(new_owner, "group_tools")
             assert not any(tool.name.startswith("qq_v2_") for tool in llm_tools.func_list)
             assert new_owner.store.get(instance.identity.settings_key)["applied"]["title"] == "fixture title"
-            map_qq()
-            new_instance = next(iter(new_owner.instances))
-            await lifecycle.platform_manager._platform_tasks[new_instance.client_self_id].wrapper
+            new_instance, restored_hook = (lifecycle.star_context.get_platform_inst(key) for key in enabled_ids)
+            assert new_owner.instances == {new_instance, restored_hook}
+            assert new_instance.identity.generation != previous[0].identity.generation
+            assert restored_hook.identity.generation != previous[1].identity.generation
+            await asyncio.wait_for(restored_hook.ready.wait(), 5)
+            assert restored_hook.config["webhook_uuid"] == startup_hook.config["webhook_uuid"]
+            await asyncio.wait_for(lifecycle.platform_manager._platform_tasks[new_instance.client_self_id].wrapper, 5)
+            assert not any(item["secret"] in caplog.text for item in (config, hook_config))
             assert new_instance.identity.generation != instance.identity.generation
             assert new_instance.local_settings["title"] == "fixture title"
             reloaded_catalog = (await client.get(prefix + "/commands", params={"platform_id": config["id"], "scene": "group"}, headers=headers)).json()
@@ -279,6 +311,8 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             new_owner.onboarding.factory = lambda: MappedSession(qq_portal_server[0])
             from astrbot.dashboard.services.config_service import BotConfigService
             bot_service = BotConfigService(lifecycle)
+            await bot_service.delete_bot(hook_config["id"])
+            assert restored_hook.http.session.closed
             template_hook = dict(platform_form["config_template"]["qq_official_v2_webhook"])
             raw_mask = DEFAULT_INTENTS | (1 << 31)
             template_hook.update(id="template-hook", appid="new-fixture-app", secret="new-fixture-secret", intents=raw_mask)

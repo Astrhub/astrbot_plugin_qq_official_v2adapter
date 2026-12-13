@@ -2,6 +2,8 @@
 
 ## 实例身份
 
+冷启动时由 AstrBot 统一加载已启用的 WebSocket 和 Webhook 实例，启动完成钩子不重试失败的配置。插件重新启用或热重载时，只恢复尚未加载的已启用实例。
+
 `InstanceKey` 由平台 ID、机器人 AppID、传输方式、环境和分片信息组成。平台配置发生变化时，实例的 fingerprint 不再匹配，旧实例进入 `reload_required`，所有绑定的 client、source、订阅和上传句柄都必须停止发起新请求。
 
 不要缓存以下对象跨重载使用：

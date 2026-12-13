@@ -177,6 +177,38 @@ async def test_registration_collision_does_not_unregister_other_owner(plugin_mod
         unregister_platform_adapters_by_module(Other.__module__)
 
 
+async def test_startup_hooks_leave_platform_loading_to_host(plugin_module, config, caplog):
+    ctx = context()
+    ctx.get_config()["platform"].append(config)
+    owner = plugin_module.QQOfficialV2(ctx, {})
+    await owner.initialize()
+    try:
+        ctx.get_registered_star = lambda name: owner.fixture_metadata
+        manager = ctx.platform_manager
+        # Another adapter can be present before the host reaches the QQ configuration.
+        manager.platform_insts.append(SimpleNamespace(meta=lambda: SimpleNamespace(id="early", name="early")))
+        attempts = []
+
+        async def fail_load(item):
+            attempts.append(item["id"])
+            raise RuntimeError(item["secret"])
+
+        manager.load_platform = fail_load
+        await owner.catalog_loaded(owner.fixture_metadata)
+        assert attempts == []
+        await owner.host_ready()
+        assert owner.catalog_ready and attempts == []
+
+        manager.platform_insts.append(SimpleNamespace(meta=lambda: SimpleNamespace(id="webchat", name="webchat")))
+        ctx.get_config()["platform"].append(dict(config, id="disabled", enable=False))
+        await owner.catalog_loaded(owner.fixture_metadata)
+        assert attempts == [config["id"]]
+        assert any(config["id"] in r.getMessage() and "RuntimeError" in r.getMessage() for r in caplog.records)
+        assert config["secret"] not in caplog.text
+    finally:
+        await owner.terminate()
+
+
 async def test_constructor_failure_has_no_owned_instance(plugin_module, config):
     config["id"] = "constructor-failure-fixture"
     owner = plugin_module.QQOfficialV2(context(), {})

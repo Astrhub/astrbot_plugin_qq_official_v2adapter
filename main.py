@@ -190,44 +190,34 @@ class QQOfficialV2(Star):
 
     @filter.on_astrbot_loaded()
     async def host_ready(self):
-        """AstrBot 启动完成后标记指令目录已就绪，并恢复已启用的平台实例。"""
+        """AstrBot 启动完成后标记指令目录已就绪。"""
         self.catalog_ready = True
-        await self._restore_platforms()
-
-    def _platform_manager_ready(self):
-        manager = getattr(self.context, "platform_manager", None)
-        get_insts = getattr(manager, "get_insts", None)
-        return callable(get_insts) and bool(get_insts())
-
-    async def _restore_platforms(self):
-        manager = getattr(self.context, "platform_manager", None)
-        get_insts = getattr(manager, "get_insts", None)
-        manager_ids = {
-            instance.meta().id for instance in get_insts()
-        } if callable(get_insts) else set()
-        for item in self.context.get_config().get("platform", []):
-            if item.get("type") not in PLATFORM_TYPES or item.get("enable") is not True:
-                continue
-            platform_id = item.get("id")
-            if platform_id in manager_ids or any(
-                instance.identity.platform_id == platform_id for instance in self.instances
-            ):
-                continue
-            try:
-                await self.context.platform_manager.load_platform(item)
-            except Exception:
-                logger.exception("qq-v2 failed to restore platform %s after plugin reload", platform_id)
 
     @filter.on_plugin_loaded()
     async def catalog_loaded(self, plugin):
-        """清理面板目录，并在宿主 ready 后恢复适配器热重载丢失的平台实例。"""
+        """清理面板目录缓存，仅在宿主平台初始化后恢复本插件的实例。"""
         if self.panels:
             self.panels.stable.clear()
         if plugin is not self.context.get_registered_star(PLUGIN_NAME):
             return
-        if not self.catalog_ready and not self._platform_manager_ready():
+
+        manager = self.context.platform_manager
+        loaded = [instance.meta() for instance in manager.get_insts()]
+        # AstrBot 4.30.4 在遍历完平台配置后才添加内置 WebChat，冷启动由宿主统一加载。
+        if not any(meta.name == "webchat" and meta.id == "webchat" for meta in loaded):
             return
-        await self._restore_platforms()
+
+        loaded_ids = {meta.id for meta in loaded}
+        for item in self.context.get_config().get("platform", []):
+            if item.get("type") not in PLATFORM_TYPES or item.get("enable") is not True:
+                continue
+            platform_id = item.get("id")
+            if platform_id in loaded_ids or any(i.identity.platform_id == platform_id for i in self.instances):
+                continue
+            try:
+                await manager.load_platform(item)
+            except Exception as exc:
+                logger.error("qq-v2 failed to restore platform %s after plugin reload: %s", platform_id, type(exc).__name__)
 
     @filter.on_plugin_unloaded()
     async def catalog_unloaded(self, plugin):
