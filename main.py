@@ -32,6 +32,9 @@ from .v2.web_api import ControlAPI
 
 
 
+_HOST_READY_MARKER = "_qq_official_v2_host_ready"
+
+
 
 INTENT_I18N_RESOURCES = {
     "zh-CN": {
@@ -122,6 +125,7 @@ class QQOfficialV2(Star):
         self.media_pool = None
         self.panels = None
         self.catalog_ready = False
+        self._restore_pending: set[str] = set()
         self.delivery_slots = DeliverySlots()
         self.connections = None
         self.onboarding = None
@@ -192,23 +196,53 @@ class QQOfficialV2(Star):
     async def host_ready(self):
         """AstrBot 启动完成后标记指令目录已就绪。"""
         self.catalog_ready = True
+        self._restore_pending.clear()
+        setattr(self.context.platform_manager, _HOST_READY_MARKER, True)
 
     @filter.on_plugin_loaded()
     async def catalog_loaded(self, plugin):
-        """插件加载后清理面板稳定目录缓存，并在本插件重载后恢复已启用的 QQ V2 平台实例。"""
+        """清理面板目录缓存，仅在宿主启动完成后恢复本插件的实例。"""
         if self.panels:
             self.panels.stable.clear()
         if plugin is not self.context.get_registered_star(PLUGIN_NAME):
             return
+
+        manager = self.context.platform_manager
+        loaded = [instance.meta() for instance in manager.get_insts()]
+        if not (
+            getattr(manager, _HOST_READY_MARKER, False)
+            or any(meta.name == "webchat" and meta.id == "webchat" for meta in loaded)
+        ):
+            self._restore_pending = {
+                item["id"]
+                for item in self.context.get_config().get("platform", [])
+                if item.get("type") in PLATFORM_TYPES
+                and item.get("enable") is True
+                and isinstance(item.get("id"), str)
+            }
+            if self._restore_pending:
+                logger.warning(
+                    "qq-v2 deferred platform restore until host readiness: pending=%d; "
+                    "use connection reload after host startup",
+                    len(self._restore_pending),
+                )
+            return
+
+        loaded_ids = {meta.id for meta in loaded}
+
         for item in self.context.get_config().get("platform", []):
             if item.get("type") not in PLATFORM_TYPES or item.get("enable") is not True:
                 continue
-            if any(instance.identity.platform_id == item.get("id") for instance in self.instances):
+            platform_id = item.get("id")
+            if platform_id in loaded_ids or any(i.identity.platform_id == platform_id for i in self.instances):
                 continue
             try:
-                await self.context.platform_manager.load_platform(item)
-            except Exception:
-                logger.exception("qq-v2 failed to restore platform %s after plugin reload", item.get("id"))
+                await manager.load_platform(item)
+            except Exception as exc:
+                error_code = getattr(exc, "code", None)
+                if not isinstance(error_code, str) or not error_code:
+                    error_code = type(exc).__name__
+                logger.error("qq-v2 failed to restore platform %s after plugin reload: %s", platform_id, error_code)
 
     @filter.on_plugin_unloaded()
     async def catalog_unloaded(self, plugin):

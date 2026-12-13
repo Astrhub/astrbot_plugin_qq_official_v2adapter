@@ -177,6 +177,71 @@ async def test_registration_collision_does_not_unregister_other_owner(plugin_mod
         unregister_platform_adapters_by_module(Other.__module__)
 
 
+async def test_startup_hooks_leave_platform_loading_to_host(plugin_module, config, caplog, capture_astrbot_logs):
+    ctx = context()
+    ctx.get_config()["platform"].append(config)
+    owner = plugin_module.QQOfficialV2(ctx, {})
+    await owner.initialize()
+    try:
+        ctx.get_registered_star = lambda name: owner.fixture_metadata
+        manager = ctx.platform_manager
+        # Another adapter can be present before the host reaches the QQ configuration.
+        manager.platform_insts.append(SimpleNamespace(meta=lambda: SimpleNamespace(id="early", name="early")))
+        attempts = []
+
+        class CodedFailure(RuntimeError):
+            code = "fixture_failure"
+
+        async def fail_load(item):
+            attempts.append(item["id"])
+            if len(attempts) == 1:
+                raise CodedFailure(item["secret"])
+            raise RuntimeError(item["secret"])
+
+        manager.load_platform = fail_load
+        await owner.catalog_loaded(owner.fixture_metadata)
+        assert attempts == []
+        assert any("deferred platform restore" in record.getMessage() for record in caplog.records)
+        await owner.host_ready()
+        assert owner.catalog_ready and attempts == []
+
+        ctx.get_config()["platform"].append(dict(config, id="disabled", enable=False))
+        await owner.catalog_loaded(owner.fixture_metadata)
+        assert attempts == [config["id"]]
+        messages = [record.getMessage() for record in caplog.records]
+        assert any(config["id"] in message and "fixture_failure" in message for message in messages)
+        assert config["secret"] not in caplog.text
+
+        await owner.catalog_loaded(owner.fixture_metadata)
+        assert attempts == [config["id"], config["id"]]
+        messages = [record.getMessage() for record in caplog.records]
+        assert any(config["id"] in message and "RuntimeError" in message for message in messages)
+        assert config["secret"] not in caplog.text
+    finally:
+        await owner.terminate()
+
+
+async def test_plugin_loaded_after_host_start_restores_without_start_hook(plugin_module, config):
+    ctx = context()
+    ctx.get_config()["platform"].append(config)
+    owner = plugin_module.QQOfficialV2(ctx, {})
+    await owner.initialize()
+    try:
+        ctx.get_registered_star = lambda name: owner.fixture_metadata
+        manager = ctx.platform_manager
+        manager.platform_insts.append(SimpleNamespace(meta=lambda: SimpleNamespace(id="webchat", name="webchat")))
+        attempts = []
+
+        async def load_platform(item):
+            attempts.append(item["id"])
+
+        manager.load_platform = load_platform
+        await owner.catalog_loaded(owner.fixture_metadata)
+        assert not owner.catalog_ready and attempts == [config["id"]]
+    finally:
+        await owner.terminate()
+
+
 async def test_constructor_failure_has_no_owned_instance(plugin_module, config):
     config["id"] = "constructor-failure-fixture"
     owner = plugin_module.QQOfficialV2(context(), {})
