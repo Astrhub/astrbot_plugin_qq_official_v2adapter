@@ -2,6 +2,7 @@
 
 from .events import EventService, QQEvents
 from .extension import ExtensionService, QQExtension
+from .group_tools import GroupToolsService, QQGroupTools
 from .native import NativeService, OneBotService
 from .native_contract import QQNative, QQOneBot
 from .runtime import Runtime
@@ -17,7 +18,8 @@ class PluginServices:
     def registrations(self):
         return ((QQNative, NativeService(self.runtime)), (QQOneBot, OneBotService(self.runtime)),
                 (QQEvents, self.events), (QQTransfers, self.transfers),
-                (QQExtension, ExtensionService(self.runtime)))
+                (QQExtension, ExtensionService(self.runtime)),
+                (QQGroupTools, GroupToolsService(self.runtime)))
 
     def revoke_owner(self, star):
         self.runtime.revoke_owner(star)

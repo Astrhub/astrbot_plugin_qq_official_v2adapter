@@ -9,6 +9,7 @@
 | [`qq-events`](../../contract/qq-events/__init__.pyi) | 绑定消费插件、订阅事件、查询收件进度、签发按钮 |
 | [`qq-transfers`](../../contract/qq-transfers/__init__.pyi) | 使用任务 ID 分片上传或分段输入文本流 |
 | [`qq-extension`](../../contract/qq-extension/__init__.pyi) | 读取命令目录、返回 v2menu 帮助文本，并代发已签名回复引用上的 kb 键盘 |
+| [`qq-group-tools`](../../contract/qq-group-tools/__init__.pyi) | 对已签名的群回复引用调用现有 13 个群工具 |
 
 表中的 `.pyi` 供查阅签名和静态类型检查，不是运行时导入入口。例如，在宿主事件处理函数中查询当前 QQ 实例的状态，不需要先绑定消费方：
 
@@ -154,7 +155,9 @@ class Demo(Star):
 
 `send_menu_keyboard(ref, scene, query, options)` 只接受带 `owner_token` 的 `qq_v2_reply_ref`，`source` 必须是真实聊天 `ReplySource`。`query` 只能是 `kb` 或 `kb` 开头的菜单查询。`options` 只接受 `unified_msg_origin`，不能代替 `source`。服务持有键盘票据，经现有发送账本发出；扩展不接触票据、`OwnedKeyboard` 或客户端。场景不是 group/c2c，或键盘开关关闭时，发送说明性 Markdown，不签发票据。QQ 明确拒绝 Markdown/键盘，或本地 `ticket_capacity`、`keyboard_limit`、`keyboard_disabled`，先撤销未使用票据，再用同一来源发送纯文本。超时、5xx、unknown、partial、权限、内容和来源错误直接抛出，不补发，也不撤销 unknown 或 partial。返回 `sent`、`fallback`、`markdown`、`keyboard` 和 `operation_id`。本体 `menu` 仍处理 `kb`。
 
-群工具、面板和 `kb` 键盘仍在本体。扩展插件处理普通 `v2menu`，本体 `menu` 只接 `kb`。
+群工具也留在本体，并由 `qq-group-tools` 对已签名的群回复引用提供同一套调用。扩展插件处理普通 `v2menu`，本体 `menu` 只接 `kb`。
+
+`qq-group-tools.call(ref, name, args, options)` 的 `name` 只能是现有群工具。`ref` 使用带消费方 `owner_token` 的 `qq_v2_reply_ref`，该绑定的服务 ID 必须是 `group-tools-owner`。`source` 必须是当前代次、未过期的群 `ReplySource`。`options` 只接受 `unified_msg_origin`；省略时按签名 route 和 actor 生成与群事件相同的公开会话，传入时必须与它完全一致，不能用来替换 `source`。宿主管理员和会话插件开关由本体根据已验证 actor、会话配置和绑定里的插件名计算。写操作沿用原来的 operation ledger、一次性入群 flag 和 unknown/partial/rejected 重放边界。返回有限 JSON，不返回客户端、数据库、token 或回调。
 
 ## 具名调用与操作结果
 

@@ -18,7 +18,7 @@ flowchart LR
 
 ## 运行时组件
 
-- `PluginServices`：在插件初始化时向 AstrBot 注册 `qq-native`、`qq-onebot`、`qq-events`、`qq-transfers` 和 `qq-extension`。`qq-extension` 读取命令目录，按已验证来源返回 v2menu 文本或 Markdown，并代发已签名的 kb 键盘。服务层按引用选择当前 `V2Client`，复用平台的 QQ I/O、权限检查和账本。
+- `PluginServices`：在插件初始化时向 AstrBot 注册 `qq-native`、`qq-onebot`、`qq-events`、`qq-transfers`、`qq-extension` 和 `qq-group-tools`。`qq-extension` 读取命令目录，按已验证来源返回 v2menu 文本或 Markdown，并代发已签名的 kb 键盘。服务层按引用选择当前 `V2Client`，复用平台的 QQ I/O、权限检查和账本。
 - `V2Adapter`：绑定一个平台配置和一个不可变 `InstanceKey`，负责启动、撤销、重载和关闭该实例的子服务。
 - `HTTPTransport`：获取 QQ access token，执行官方 HTTPS 请求，处理 `Retry-After` 和有界退避。
 - `GatewayGroup` / `Gateway`：负责网关发现、分片、Identify/Resume、心跳和断线恢复。

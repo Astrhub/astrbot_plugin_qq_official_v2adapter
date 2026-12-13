@@ -18,6 +18,7 @@ from v2.models import InstanceKey, RobotKey, SessionRoute
 from v2.services import PluginServices
 from v2.services.events import EventService, QQEvents
 from v2.services.extension import ExtensionService, QQExtension
+from v2.services.group_tools import GroupToolsService, QQGroupTools
 from v2.services.native import NativeService, OneBotService
 from v2.services.native_contract import QQNative, QQOneBot
 from v2.services.runtime import Runtime
@@ -78,10 +79,10 @@ async def bind(runtime, meta, consumer):
 
 def test_registrations_append_extension_without_replacing_the_existing_services():
     pairs = PluginServices(SimpleNamespace()).registrations()
-    assert [contract for contract, _ in pairs] == [QQNative, QQOneBot, QQEvents, QQTransfers, QQExtension]
+    assert [contract for contract, _ in pairs] == [
+        QQNative, QQOneBot, QQEvents, QQTransfers, QQExtension, QQGroupTools]
     assert [type(impl) for _, impl in pairs] == [
-        NativeService, OneBotService, EventService, TransferService, ExtensionService,
-    ]
+        NativeService, OneBotService, EventService, TransferService, ExtensionService, GroupToolsService]
     declaration = vars(QQExtension)["command_catalog"]
     assert inspect.iscoroutinefunction(declaration) and declaration.__doc__
     assert inspect.signature(ExtensionService.command_catalog) == inspect.signature(declaration)

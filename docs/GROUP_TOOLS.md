@@ -19,3 +19,5 @@
 | `get_operation_status` | 查询同会话、同操作者提交的写操作 |
 
 成员、禁言、黑名单和申请数据的权限与当前性以 QQ 响应为准。分页必须继续使用官方 cursor；unknown/partial 只能查询原操作状态。QQ 群管理员权限与 AstrBot 管理员权限是两套独立权限。机器人自身群角色不作为写操作的前置校验，管理写直接交给 QQ 判定；QQ 返回 11282/11253 时清掉该群 `bot_state` 缓存并重新读取一次，写请求本身不重放。`bot_state` 读取仍按群缓存 300 秒，11253 权限缺失缓存 60 秒。
+
+`qq-group-tools.call` 执行上述同一个 13 个工具。引用必须带 `group-tools-owner` 绑定的 `owner_token` 和未过期的群 `ReplySource`。`options` 只接受 `unified_msg_origin`，不传时按签名 route 和 actor 生成公开会话，传入时必须与该会话一致，不能代替 `source`。返回有限 JSON。
