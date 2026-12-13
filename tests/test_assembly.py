@@ -42,6 +42,15 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
         monkeypatch.setattr(module.HTTPTransport, "_make_session", make_session)
     map_qq()
     from astrbot.core import LogBroker, astrbot_config, db_helper, html_renderer
+    from astrbot.core.platform.manager import PlatformManager
+    platform_loads = []
+    original_load_platform = PlatformManager.load_platform
+
+    async def tracked_load_platform(manager, platform_config):
+        platform_loads.append(platform_config["id"])
+        return await original_load_platform(manager, platform_config)
+
+    monkeypatch.setattr(PlatformManager, "load_platform", tracked_load_platform)
     from astrbot.core.core_lifecycle import AstrBotCoreLifecycle
     from astrbot.core.platform.register import platform_cls_map
     from astrbot.dashboard.server import AstrBotDashboard
@@ -59,6 +68,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
     initialized = False
     try:
         await asyncio.wait_for(lifecycle.initialize(), timeout=60)
+        assert platform_loads == [config["id"]]
         initialized = True
         assert not lifecycle.plugin_manager.failed_plugin_dict, lifecycle.plugin_manager.failed_plugin_dict.keys()
         metadata = lifecycle.star_context.get_registered_star(PLUGIN_NAME)
@@ -77,6 +87,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
         first_consumer, second_consumer = await consumers_ready(lifecycle)
         menu_consumer = await menu_consumer_ready(lifecycle)
         assert menu_consumer.ready.is_set()
+        platform_loads.clear()
         old_native = await registry.require(PROVIDER, "qq-native", timeout=0)
         old_list = old_native.list_instances
         assert first_consumer.token and second_consumer.token and first_consumer.token != second_consumer.token
@@ -238,6 +249,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             await lifecycle.plugin_manager.turn_on_plugin(MENU_CONSUMER)
             await consumers_ready(lifecycle)
             await menu_consumer_ready(lifecycle)
+            assert platform_loads == [config["id"]]
             assert (await registry.require(PROVIDER, "qq-native")) is not old_native
             new_owner = lifecycle.star_context.get_registered_star(PLUGIN_NAME).star_cls
             assert new_owner is not owner and not new_owner.stopping

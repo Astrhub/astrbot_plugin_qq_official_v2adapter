@@ -190,25 +190,44 @@ class QQOfficialV2(Star):
 
     @filter.on_astrbot_loaded()
     async def host_ready(self):
-        """AstrBot 启动完成后标记指令目录已就绪。"""
+        """AstrBot 启动完成后标记指令目录已就绪，并恢复已启用的平台实例。"""
         self.catalog_ready = True
+        await self._restore_platforms()
 
-    @filter.on_plugin_loaded()
-    async def catalog_loaded(self, plugin):
-        """插件加载后清理面板稳定目录缓存，并在本插件重载后恢复已启用的 QQ V2 平台实例。"""
-        if self.panels:
-            self.panels.stable.clear()
-        if plugin is not self.context.get_registered_star(PLUGIN_NAME):
-            return
+    def _platform_manager_ready(self):
+        manager = getattr(self.context, "platform_manager", None)
+        get_insts = getattr(manager, "get_insts", None)
+        return callable(get_insts) and bool(get_insts())
+
+    async def _restore_platforms(self):
+        manager = getattr(self.context, "platform_manager", None)
+        get_insts = getattr(manager, "get_insts", None)
+        manager_ids = {
+            instance.meta().id for instance in get_insts()
+        } if callable(get_insts) else set()
         for item in self.context.get_config().get("platform", []):
             if item.get("type") not in PLATFORM_TYPES or item.get("enable") is not True:
                 continue
-            if any(instance.identity.platform_id == item.get("id") for instance in self.instances):
+            platform_id = item.get("id")
+            if platform_id in manager_ids or any(
+                instance.identity.platform_id == platform_id for instance in self.instances
+            ):
                 continue
             try:
                 await self.context.platform_manager.load_platform(item)
             except Exception:
-                logger.exception("qq-v2 failed to restore platform %s after plugin reload", item.get("id"))
+                logger.exception("qq-v2 failed to restore platform %s after plugin reload", platform_id)
+
+    @filter.on_plugin_loaded()
+    async def catalog_loaded(self, plugin):
+        """清理面板目录，并在宿主 ready 后恢复适配器热重载丢失的平台实例。"""
+        if self.panels:
+            self.panels.stable.clear()
+        if plugin is not self.context.get_registered_star(PLUGIN_NAME):
+            return
+        if not self.catalog_ready and not self._platform_manager_ready():
+            return
+        await self._restore_platforms()
 
     @filter.on_plugin_unloaded()
     async def catalog_unloaded(self, plugin):
