@@ -13,6 +13,12 @@ for one plain or md help page. It does not send, execute a handler, or issue a
 keyboard ticket. Admin state comes from the verified source actor and that
 session's admins_id; no source or actor means not an admin. Neither call
 returns a client, database, HTTP session, token or async generator.
+send_menu_keyboard accepts only qq_v2_reply_ref plus the caller's owner_token.
+The service holds the keyboard tickets and does not return them, the client, or a token.
+A non-group/c2c scene or a disabled keyboard sends explanatory Markdown and issues no ticket.
+Definite Markdown/keyboard rejection, ticket_capacity, keyboard_limit, or keyboard_disabled
+revokes unused tickets and sends plain text from the same source. Timeouts, 5xx, unknown,
+partial, permission, content, and source errors are raised without another send.
 """
 
 from typing import Protocol
@@ -30,4 +36,8 @@ class QQExtension(Protocol):
 
     async def menu_page(self, ref: dict, scene: str, query: str, options: dict | None = None) -> dict:
         """Return one text or Markdown help page. Does not send or issue keyboard tickets."""
+        ...
+
+    async def send_menu_keyboard(self, ref: dict, scene: str, query: str, options: dict | None = None) -> dict:
+        """Send one kb menu for a signed chat reply. Does not return tickets or a client."""
         ...

@@ -168,9 +168,14 @@ class OwnedKeyboard:
 
 
 def make_keyboard(service, event, catalog, page, *, confirmation=None):
-    """Build one owned keyboard: portable callback rows plus native prefill buttons."""
+    """Build one owned keyboard from the event route and sender."""
+    return build_owned_keyboard(
+        service, event.route, event.get_sender_id(), catalog, page, confirmation=confirmation)
+
+
+def build_owned_keyboard(service, route, actor, catalog, page, *, confirmation=None):
+    """Build one owned keyboard for a verified route and actor."""
     settings = service.settings()
-    route, actor = event.route, event.get_sender_id()
     nodes = {node["id"]: node for node in catalog["nodes"]}
     menu = next(node for node in catalog["nodes"] if node["menu_entry"] and node["enabled"])
     ttl = settings["applied"]["extensions"].get("ticket_ttl", 120)

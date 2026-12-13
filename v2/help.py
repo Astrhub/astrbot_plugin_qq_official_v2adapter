@@ -7,8 +7,10 @@ from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
 
 from .commands import collect_catalog
-from .errors import V2Error
+from .errors import V2Error, unsupported
 from .messaging.outbound import MARKDOWN_DENIED
+from .messaging.convert import ReplySource
+from .models import text_id
 from .settings import effective_layout
 
 
@@ -212,6 +214,75 @@ def render_menu_page(owner, client, scene, origin, query, *, plain):
     return {"text": page["text"], "markdown": markdown}
 
 
+_KEYBOARD_BUSINESS = MARKDOWN_DENIED | {305007, 40034029}
+_KEYBOARD_LOCAL = {"ticket_capacity", "keyboard_limit", "keyboard_disabled"}
+
+
+def menu_text_fallback(exc, *, markdown):
+    """Allow plain text only after a definite Markdown/keyboard rejection or a local keyboard limit."""
+    if not markdown:
+        return False
+    denied = exc.phase == "rejected" and exc.business_code in _KEYBOARD_BUSINESS
+    local = exc.phase == "not_sent" and exc.code in _KEYBOARD_LOCAL
+    return denied or local
+
+
+def _menu_send_result(result, *, fallback, markdown, keyboard):
+    """Keep a sent receipt. Tokens, keyboards and ledger internals stay out of the result."""
+    if type(result) is not dict or result.get("state") != "sent" or type(result.get("operation_id")) is not str:
+        raise V2Error("invalid_service_result", "The menu send did not finish as sent.",
+                      status=502, phase="result_unknown")
+    message_id = result.get("message_id")
+    if type(message_id) is not str or not message_id:
+        raise V2Error("invalid_service_result", "The menu send did not finish as sent.",
+                      status=502, phase="result_unknown")
+    public = {"message_id": message_id, "operation_id": result["operation_id"], "state": "sent"}
+    if type(result.get("msg_seq")) is int:
+        public["msg_seq"] = result["msg_seq"]
+    return {"sent": True, "fallback": fallback, "markdown": markdown, "keyboard": keyboard,
+            "operation_id": result["operation_id"], "result": public}
+
+
+async def deliver_menu_keyboard(owner, client, scene, origin, query):
+    """Send one kb menu through the bound client. Tickets and the client stay here."""
+    if type(query) is not str:
+        raise V2Error("invalid_params", "Menu query must be one string.")
+    body, _markdown, keyboard_requested = split_menu_query(query)
+    if not keyboard_requested:
+        raise V2Error("invalid_params", "Keyboard queries must start with kb.")
+    source, route, actor = client._source, client._route, client.qq._actor
+    if (type(source) is not ReplySource or route is None or route != source.route or route.scene != scene
+            or route.robot != client.identity.robot or source.generation != client.identity.generation):
+        raise V2Error("reply_source_required", "Menu keyboards require a signed chat reply reference.", status=409)
+    text_id(actor)
+    config = owner.context.get_config(origin)
+    admin = menu_is_admin(config, actor)
+    page, settings, catalog = load_menu(owner, client, scene, config, body, admin, markdown=True)
+    keyboard = None
+    try:
+        if scene not in {"group", "c2c"} or not settings["extensions"]["keyboard_enabled"]:
+            text = "当前场景或开关未启用回调键盘；保留文字预填帮助。\n" + page["text"]
+            result = await client.send(route, MessageChain([Plain(text)]).use_markdown(True))
+            return _menu_send_result(result, fallback=False, markdown=True, keyboard=False)
+        extensions = getattr(client._state, "extensions", None)
+        tickets = getattr(extensions, "tickets", None)
+        if tickets is None:
+            raise unsupported("This instance has no keyboard service.")
+        from .extensions.keyboard import build_owned_keyboard
+        keyboard = build_owned_keyboard(tickets, route, actor, catalog, page)
+        result = await client.send(route, MessageChain([Plain(page["text"])]).use_markdown(True), keyboard=keyboard)
+        return _menu_send_result(result, fallback=False, markdown=True, keyboard=True)
+    except V2Error as exc:
+        if keyboard is not None and exc.phase in {"not_sent", "rejected"}:
+            keyboard.revoke()
+        if not menu_text_fallback(exc, markdown=True):
+            raise
+        plain = render_help(catalog, settings, body, admin=admin, markdown=False)
+        text = "键盘/Markdown被明确拒绝或不可用，改用纯文本帮助。\n" + plain["text"]
+        result = await client.send(route, MessageChain([Plain(text)]).use_markdown(False))
+        return _menu_send_result(result, fallback=True, markdown=False, keyboard=False)
+
+
 async def send_help(owner, event, query):
     body, markdown, keyboard_requested = split_menu_query(query)
     config = owner.context.get_config(event.unified_msg_origin)
@@ -230,9 +301,7 @@ async def send_help(owner, event, query):
         else:
             await event.send(MessageChain([Plain(page["text"])]).use_markdown(markdown))
     except V2Error as exc:
-        denied = exc.phase == "rejected" and exc.business_code in MARKDOWN_DENIED | {305007, 40034029}
-        local_fallback = exc.phase == "not_sent" and exc.code in {"ticket_capacity", "keyboard_limit", "keyboard_disabled"}
-        if not markdown or not (denied or local_fallback):
+        if not menu_text_fallback(exc, markdown=markdown):
             raise
         if keyboard:
             keyboard.revoke()

@@ -13,7 +13,7 @@
 | `MESSAGE_CREATE` | `channel` | channel user ID |
 | `DIRECT_MESSAGE_CREATE` | `dm` | channel user ID |
 
-`V2MessageEvent` 绑定当前代次、会话和客户端。宿主回复继续用 `event.send(...)`；需要调用插件服务时，从 `event.get_extra("qq_v2_ref")` 取得同一实例的 JSON 引用。有核实过的事件来源时引用中才有 `source`。普通聊天的真实 `ReplySource` 另放在 `qq_v2_reply_ref`，不改 `qq_v2_ref`；它只含平台、代次和签名来源，供以后核验来源的服务与消费方自己的 `owner_token` 一起使用。没有 `ReplySource`，或来源是互动 `EventReplySource` 时，不生成该字段。引用消息只能根据官方提供的合法索引或引用元素还原，不能凭 ID 猜正文或作者。
+`V2MessageEvent` 绑定当前代次、会话和客户端。宿主回复继续用 `event.send(...)`；需要调用插件服务时，从 `event.get_extra("qq_v2_ref")` 取得同一实例的 JSON 引用。有核实过的事件来源时引用中才有 `source`。普通聊天的真实 `ReplySource` 另放在 `qq_v2_reply_ref`，不改 `qq_v2_ref`；它只含平台、代次和签名来源，交给 `send_menu_keyboard` 时附上消费方自己的 `owner_token`。服务持有键盘票据，扩展不接触票据或客户端。没有 `ReplySource`，或来源是互动 `EventReplySource` 时，不生成该字段。引用消息只能根据官方提供的合法索引或引用元素还原，不能凭 ID 猜正文或作者。
 
 引用机器人已确认发送的消息（含 `ext_info.ref_idx`）时，`Reply.sender_id` 会对齐 `self_id` 并触发与 @ 等同的唤醒；判定只来自本机器人自身的发送记录。插件经 StarTools 重建的同会话消息在 `adapter.create_event` 时按当前代次恢复来源与原始载荷，无法恢复时保持主动发送。
 
