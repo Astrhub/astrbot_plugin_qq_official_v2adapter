@@ -322,6 +322,7 @@ onBeforeUnmount(() => { window.removeEventListener("pagehide", leave); leave(); 
         </div>
         <label class="check-row"><input v-model="state.extensions.typing_enabled" type="checkbox"> {{ t("conn.typingEnabled") }}</label>
         <label class="check-row"><input v-model="state.extensions.management_writes" type="checkbox"> {{ t("conn.managementWrites") }}</label>
+        <label class="check-row"><input v-model="state.extensions.panel_writes" type="checkbox"> {{ t("conn.panelWrites") }}</label>
       </fieldset>
 
       <div class="form-grid">

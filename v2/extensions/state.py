@@ -18,6 +18,7 @@ class ExtensionStore:
         self.messages, self.db, self.capacity = messages, messages.db, capacity
         self.tasks = set()
         self.priority_tasks = set()
+        self._panel_locks = {}
         self.closed = False
         self.storage_failed = False
         if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_schema'").fetchone():
@@ -148,7 +149,7 @@ class ExtensionStore:
             raise V2Error("operation_conflict", "The retained operation belongs to a different panel request.", status=409)
         result = json.loads(row["result"]) if row["result"] else None
         if row["state"] == "succeeded" and isinstance(result, dict) and result.get("state") == "succeeded":
-            # Managed sync retains panel_id/version beside the state marker; manual writes only the marker.
+            # Managed sync and native panel creates/updates retain panel_id/version; manual writes without them keep only the marker.
             return {"outcome": "succeeded", "result": result} if payload else "succeeded"
         if row["state"] in {"not_sent", "rejected"}:
             if payload:
@@ -247,6 +248,17 @@ class ExtensionStore:
                           phase="result_unknown" if attempted else "not_sent", operation_id=op_id) from None
         finally:
             tasks.discard(task)
+
+    def panel_lock(self, robot):
+        if self.closed:
+            raise V2Error("service_stopped", "Extension operations are stopped.", status=503)
+        key = robot_key(robot)
+        lock = self._panel_locks.get(key)
+        if lock is None:
+            if len(self._panel_locks) >= 256:
+                raise V2Error("panel_capacity", "Too many robot panel coordinators.", status=429)
+            lock = self._panel_locks[key] = asyncio.Lock()
+        return lock
 
     async def close(self):
         self.closed = True

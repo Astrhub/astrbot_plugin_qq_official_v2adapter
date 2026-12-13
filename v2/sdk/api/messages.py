@@ -55,12 +55,16 @@ class NativeMessageMixin:
             raise
 
     async def _native_write(self, method, path, body, *, kind, operation_id=None, scene=None, target=None,
-                            params=None, allow_message=False, response_check=None):
+                            params=None, allow_message=False, allow_panel=False, response_check=None):
         self._check()
         state = self._client._state
         if state.extension_state is None or state.http is None or state.sender is None:
             raise not_ready()
-        if not allow_message:
+        if allow_panel:
+            if state.management is None:
+                raise not_ready()
+            state.management.check(panel=True)
+        elif not allow_message:
             manager = state.management
             if manager is None:
                 raise not_ready()
@@ -99,12 +103,18 @@ class NativeMessageMixin:
                         or type(result.get("ttl")) is not int or result["ttl"] < 0):
                     raise V2Error("invalid_upload_response", "QQ did not return a usable file_info.", phase="result_unknown", status=502)
                 return {"file_uuid": result.get("file_uuid") if isinstance(result.get("file_uuid"), str) else None, "ttl": result["ttl"]}
+            if kind == "create_panel":
+                return {"state": "succeeded", "panel_id": text_id(result["panel_id"])}
+            if kind in {"update_panel", "put_menu"}:
+                return {"state": "succeeded", "version": result["version"]}
             if result not in (None, {}) and not isinstance(result, dict):
                 raise V2Error("invalid_native_response", "QQ returned an invalid mutation result.", phase="result_unknown", status=502)
             return {"state": "succeeded"}
         def before_send():
             self._check()
-            if not allow_message:
+            if allow_panel:
+                state.management.check(panel=True)
+            elif not allow_message:
                 state.management.check(write=True)
             if route is not None:
                 state.sender.check(route, None)

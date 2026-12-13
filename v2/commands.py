@@ -1,6 +1,7 @@
 """Read effective host command metadata without executing filters or handlers."""
 
 import copy
+import fnmatch
 import functools
 import hashlib
 import inspect
@@ -24,7 +25,7 @@ from astrbot.core.star.filter.platform_adapter_type import (
 from astrbot.core.star.star_handler import EventType, star_handlers_registry
 
 from .errors import V2Error
-from .models import SCENES
+from .models import SCENES, SessionRoute
 from .settings import effective_layout
 
 
@@ -288,3 +289,51 @@ def layout_preview(catalog, settings, *, layer="home", node=None, page=0):
             "page_size": count, "total": len(candidates), "navigation_slots": 4,
             "items": candidates[page * count:(page + 1) * count],
             "note": "本地文本预览；导航预留4格，未发送 Markdown/键盘，非 QQ 客户端截图。"}
+
+
+def routed_configs(context, identity, scene):
+    base_umo = str(SessionRoute(identity.robot, scene, "*").public_session(identity.platform_id, sender="*"))
+    plat, msg_type, _ = base_umo.split(":", 2)
+    try:
+        primary = context.get_config(base_umo)
+    except TypeError:
+        primary = context.get_config()
+    configs = [primary]
+    manager = getattr(context, "astrbot_config_mgr", None)
+    confs = getattr(manager, "confs", {}) or {}
+    router = getattr(manager, "ucr", None)
+    routing = getattr(router, "umop_to_conf_id", None)
+    if isinstance(routing, dict):
+        for pattern, conf_id in routing.items():
+            parts = pattern.split(":", 2) if isinstance(pattern, str) else []
+            if len(parts) == 3 and (parts[0] in ("", "*") or fnmatch.fnmatchcase(plat, parts[0])) and (parts[1] in ("", "*") or fnmatch.fnmatchcase(msg_type, parts[1])):
+                cfg = confs.get(conf_id)
+                if cfg is not None and all(cfg is not item for item in configs):
+                    configs.append(cfg)
+    return configs
+
+
+def filter_pins(store, settings_key, settings, catalog):
+    value = copy.deepcopy(settings)
+    selected = value["panels"][catalog["scene"]]
+    if selected["mode"] == "custom":
+        bindings = store.command_bindings(settings_key)
+        nodes = {node["id"]: node for node in catalog["nodes"]}
+        selected["selected"] = [identity for identity in selected["selected"] if identity in nodes and nodes[identity]["binding"] and bindings.get(identity) == nodes[identity]["binding"]]
+    return value
+
+
+def capture_bindings(context, store, identity, settings, *, confirm=False, catalog_fn=collect_catalog):
+    selected = {n for p in settings["panels"].values() if p["mode"] == "custom" for n in p["selected"] if n != PANEL_MENU_ID}
+    nodes = {}
+    for scene in SCENES:
+        cfgs = routed_configs(context, identity, scene)
+        cfg = next((c for c in cfgs if isinstance(c, dict) and c.get("plugin_set") != []), cfgs[0])
+        nodes.update({n["id"]: n for n in catalog_fn(cfg, scene, context=context)["nodes"]})
+    current = store.command_bindings(identity.settings_key)
+    changes = [node_id for node_id in selected if node_id not in nodes or current.get(node_id) != nodes[node_id]["binding"]]
+    if changes and confirm is not True:
+        raise V2Error("command_binding_confirmation", "Confirm the current handler sources and parameters before binding selected shortcuts.", status=409)
+    if any(node_id not in nodes or not nodes[node_id]["binding"] for node_id in selected):
+        raise V2Error("command_unavailable", "A selected command source is unavailable.", status=409)
+    return {node_id: nodes[node_id]["binding"] for node_id in selected}

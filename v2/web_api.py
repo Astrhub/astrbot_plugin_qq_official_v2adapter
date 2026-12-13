@@ -13,12 +13,12 @@ from astrbot.api import logger
 from astrbot.api.web import json_response, request
 
 from . import PLATFORM_TYPES, PLUGIN_NAME
-from .commands import collect_catalog, layout_preview, panel_preview
+from .commands import capture_bindings, collect_catalog, layout_preview, panel_preview, routed_configs
 from .connection_config import normalize_connection
 from .errors import V2Error, unsupported
 from .host_auth import require_admin
 from .models import SCENES, InstanceKey
-from .panels import routed_configs
+from .panels import export_panel_snapshot
 from .settings import DEFAULTS, merge_patch, validate_settings
 from .transport.webhook import bounded_body
 
@@ -88,7 +88,7 @@ class ControlAPI:
                                        ("connection/reload", "POST", "connection_reload"),
                                        ("panels/plan", "POST", "panel_plan"), ("panels/enable", "POST", "panel_enable"),
                                        ("panels/sync", "POST", "panel_sync"), ("panels/disable", "POST", "panel_disable"),
-                                       ("panels/status", "GET", "panel_status"),
+                                       ("panels/status", "GET", "panel_status"), ("panels/export", "GET", "panel_export"),
                                        ("inbox/retained", "GET", "inbox_retained"), ("inbox/discard", "POST", "inbox_discard"),
                                        ("history/status", "GET", "history_status"), ("history/query", "GET", "history_query"),
                                        ("history/message", "GET", "history_message"), ("history/policy", "POST", "history_policy"),
@@ -193,9 +193,13 @@ class ControlAPI:
     async def dispatch_panels(self, operation, body):
         platform_id = body.get("platform_id") if request.method == "POST" else request.query.get("platform_id")
         config, identity, fingerprint = self.platform(platform_id)
+        if operation == "panel_export":
+            return export_panel_snapshot(self.owner, platform_id, identity)
         scene = body.get("scene", "group") if request.method == "POST" else request.query.get("scene", "group")
         if scene not in SCENES:
             raise V2Error("invalid_scene", "Unknown panel scene.")
+        if self.owner.panels is None:
+            raise V2Error("service_stopped", "Panel synchronization is unavailable.", status=503)
         instance = next((i for i in self.owner.instances if i.identity.platform_id == platform_id and i.identity.robot == identity.robot), None)
         target = instance or SimpleNamespace(identity=identity)
         if operation == "panel_status":
@@ -454,7 +458,9 @@ class ControlAPI:
         action = body.get("operation")
         if action == "apply" and body.get("confirm") is not True:
             raise V2Error("confirmation_required", "Confirm local application; this does not publish to QQ.")
-        bindings = self.owner.panels.capture_bindings(SimpleNamespace(identity=identity), current["draft"], confirm=body.get("confirm_bindings")) if action == "apply" else None
+        bindings = capture_bindings(
+            self.owner.context, self.owner.store, identity, current["draft"],
+            confirm=body.get("confirm_bindings")) if action == "apply" else None
         state = self.owner.store.mutate(identity.settings_key, body.get("revision"), username,
                                         operation=action, patch=body.get("patch"), restore_revision=body.get("restore_revision"), bindings=bindings)
         if action == "apply":

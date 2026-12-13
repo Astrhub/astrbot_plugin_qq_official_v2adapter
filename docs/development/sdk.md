@@ -8,7 +8,7 @@
 | [`qq-onebot`](../../contract/qq-onebot/__init__.pyi) | 通过 `call_action(ref, action, params)` 调用支持的 OneBot v11 OpenID 子集 |
 | [`qq-events`](../../contract/qq-events/__init__.pyi) | 绑定消费插件、订阅事件、查询收件进度、签发按钮 |
 | [`qq-transfers`](../../contract/qq-transfers/__init__.pyi) | 使用任务 ID 分片上传或分段输入文本流 |
-| [`qq-extension`](../../contract/qq-extension/__init__.pyi) | 读取命令目录、返回 v2menu 帮助文本，并代发已签名回复引用上的 kb 键盘 |
+| [`qq-extension`](../../contract/qq-extension/__init__.pyi) | 读取命令目录与路由变体、检查已观测目标、返回 v2menu 帮助文本，并代发已签名回复引用上的 kb 键盘 |
 
 表中的 `.pyi` 供查阅签名和静态类型检查，不是运行时导入入口。例如，在宿主事件处理函数中查询当前 QQ 实例的状态，不需要先绑定消费方：
 
@@ -156,13 +156,15 @@ class Demo(Star):
 
 13 个 `qq_v2_*` 群工具与 `v2menu`（普通文本、Markdown 与 `kb`）聊天菜单入口已全部迁移至可选扩展插件，本体不再注册 `v2menu` 命令或群工具，继续保留 `qq-native`、`qq-extension`、键盘票据与点击分发、平台账本及托管面板。
 
+`qq-extension.routed_catalogs(ref, scene)` 返回该实例在当前场景下的主目录 `primary` 与按 `version` 去重后的宿主路由配置变体 `variants`（仅传普通目录 JSON，不暴露底层配置映射）。`qq-extension.observed_targets(ref, scene, targets)` 核对最多 20 个不重复目标 OpenID 是否存在本机器人未过期的实聊观测，分别返回 `observed` 与 `missing` 列表，不暴露原始会话或消息元数据。
+
 ## 具名调用与操作结果
 
 `qq-native` 在 `ref` 后保留具名参数，例如 `await native.get_group_member_info(ref, group_openid, member_openid)` 返回 QQ 成员字段。`qq-onebot` 的同名 action 接受 `group_id`、`user_id` 并返回 OneBot 投影。所有服务方法都需要 `await`，包括 `send_status` 和 `profiles_get_roster_status`。服务只交换 JSON；领域异常保留 `code`、`phase`、`operation_id` 以及可用的 `business_code`、`http_status`、`trace_id`、`retry_after` 和 `details`。
 
-原生服务的 `iter_*` 每次返回一页 JSON，不返回异步迭代器。例如 `iter_group_members(ref, group_openid, cursor=...)` 返回 `members` 和 `next_cursor`；下一次传回该游标，空串表示结束。`request(ref, spec)` 只接受当前实例的 QQ GET/HEAD 路径；写操作使用具名方法。管理写入仍受 `management_writes` 和 QQ 权限控制。
+原生服务的 `iter_*` 每次返回一页 JSON，不返回异步迭代器。例如 `iter_group_members(ref, group_openid, cursor=...)` 返回 `members` 和 `next_cursor`；下一次传回该游标，空串表示结束。`request(ref, spec)` 只接受当前实例的 QQ GET/HEAD 路径；写操作使用具名方法。群与频道管理写操作受 `management_writes` 控制，面板与官方菜单写操作（`put_menu`、`create_panel`、`update_panel`、`delete_panel`、`set_panel_target`）独立受 `panel_writes` 和 QQ 权限控制。
 
-发送结果不确定时，用原 `operation_id` 调用 `await native.send_status(ref, operation_id)`；管理等扩展写入使用 `await native.extension_status(ref, operation_id)`。`unknown`、`result_unknown` 或 `partial` 都不能换 ID 自动重发。`qq-onebot` 的 `get_msg` / `get_forward_msg` 查本实例的本地历史，不查询这些写入账本。
+发送结果不确定时，用原 `operation_id` 调用 `await native.send_status(ref, operation_id)`；管理、菜单与面板写入使用 `await native.extension_status(ref, operation_id)`，其中 `create_panel` 会保留 `result.panel_id`，`update_panel` 与 `put_menu` 会保留 `result.version`。`unknown`、`result_unknown` 或 `partial` 都不能换 ID 自动重发。`qq-onebot` 的 `get_msg` / `get_forward_msg` 查本实例的本地历史，不查询这些写入账本。
 
 ## 分片上传与文本流
 

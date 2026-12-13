@@ -14,11 +14,11 @@ EXTENSION_DEFAULTS = {
     "media_max_bytes": 32_000_000,
     "stream_fallback": "aggregate", "stream_max_chars": 4096, "stream_timeout": 120,
     "typing_enabled": False, "keyboard_enabled": False, "keyboard_execute": False,
-    "ticket_ttl": 120, "management_writes": False,
+    "ticket_ttl": 120, "management_writes": False, "panel_writes": False,
 }
 RUNTIME_EXTENSION_KEYS = frozenset({
     "media_max_bytes", "stream_fallback", "stream_max_chars", "stream_timeout",
-    "typing_enabled", "management_writes",
+    "typing_enabled", "management_writes", "panel_writes",
 })
 DEFAULTS = {
     "schema_version": 2, "title": "机器人菜单", "extensions": copy.deepcopy(EXTENSION_DEFAULTS),
@@ -59,9 +59,12 @@ def validate_settings(value):
     if isinstance(options, dict) and "media_roots" in options:
         options = {key: val for key, val in options.items() if key != "media_roots"}
         value = {**value, "extensions": options}
+    if isinstance(options, dict) and "panel_writes" not in options and options.keys() == EXTENSION_DEFAULTS.keys() - {"panel_writes"}:
+        options = {**options, "panel_writes": False}
+        value = {**value, "extensions": options}
     if not isinstance(options, dict) or options.keys() != EXTENSION_DEFAULTS.keys():
         invalid("Only documented advanced options are accepted.")
-    for key in ("typing_enabled", "keyboard_enabled", "keyboard_execute", "management_writes"):
+    for key in ("typing_enabled", "keyboard_enabled", "keyboard_execute", "management_writes", "panel_writes"):
         if type(options[key]) is not bool:
             invalid("Advanced capability switches must be booleans.")
     for key, low, high in (("media_max_bytes", 1, 200_000_000), ("stream_max_chars", 1, 4096), ("stream_timeout", 1, 180), ("ticket_ttl", 30, 300)):
@@ -229,6 +232,8 @@ class SettingsStore:
             invalid("revision must be a nonnegative integer.")
         if not isinstance(policy, dict) or policy.keys() - RUNTIME_EXTENSION_KEYS:
             invalid("Only documented runtime policy fields are accepted.")
+        if any(value is None for value in policy.values()):
+            invalid("Runtime policy fields cannot be null.")
         current = self.get(key)
         if current["revision"] != revision:
             raise V2Error("config_conflict", "Runtime policy changed; reload before saving.", status=409)
@@ -257,3 +262,8 @@ class SettingsStore:
 
     def versions(self, key):
         return [row[0] for row in self.db.execute("SELECT revision FROM versions WHERE key=? ORDER BY revision DESC", (key,))]
+
+    def command_bindings(self, key):
+        if self.closed:
+            raise V2Error("service_stopped", "Settings service is stopped.", status=503)
+        return dict(self.db.execute("SELECT handler,binding FROM command_bindings WHERE settings_key=?", (key,)))

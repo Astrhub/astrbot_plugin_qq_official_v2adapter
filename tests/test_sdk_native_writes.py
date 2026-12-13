@@ -54,10 +54,12 @@ async def native(tmp_path):
             return SimpleNamespace(data=data, status=200, trace_id="fixture-trace")
     http = HTTP()
     sender = SendingCore(identity, http, store, is_online=lambda: True, ws_online=lambda: True)
-    policy = {"management_writes": True}
+    policy = {"management_writes": True, "panel_writes": True}
     class Management:
-        def check(self, *, write=False):
+        def check(self, *, write=False, panel=False):
             http.check()
+            if panel and not policy["panel_writes"]:
+                raise V2Error("panel_writes_disabled", "fixture", status=403)
             if write and not policy["management_writes"]:
                 raise V2Error("management_disabled", "fixture", status=403)
     state = ClientState(identity)

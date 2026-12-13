@@ -25,9 +25,9 @@ class NativeMenuMixin:
     async def _panel_write(self, panel_id, method, path, body, *, kind, operation_id=None, response_check=None):
         self._check()
         state = self._client._state
-        if state.panels is None or state.management is None:
+        if state.extension_state is None or state.http is None or state.sender is None or state.management is None:
             raise not_ready()
-        state.management.check(write=True)
+        state.management.check(panel=True)
         body = deepcopy(body)
         op_id = text_id(self._operation_id(operation_id) or uuid4().hex)
         mutation = ({"op_id": op_id, "kind": kind, "binding": digest([method, path, None, body]),
@@ -35,8 +35,12 @@ class NativeMenuMixin:
                      "panel": body["panel"] if kind == "update_panel" else None} if panel_id is not None else None)
         async def write():
             return await self._native_write(method, path, body, kind=kind, operation_id=op_id,
-                                            response_check=response_check)
-        return await state.panels.manual_write(self._client, panel_id, write, mutation=mutation)
+                                            allow_panel=True, response_check=response_check)
+        if state.panels is not None:
+            return await state.panels.manual_write(self._client, panel_id, write, mutation=mutation)
+        async with state.extension_state.panel_lock(self._client.identity.robot):
+            self._check()
+            return await write()
 
     async def put_menu(self, menu: dict, *, operation_id=None) -> dict:
         """Replace the full official menu under the robot's panel coordinator."""

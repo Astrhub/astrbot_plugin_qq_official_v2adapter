@@ -19,6 +19,10 @@ A non-group/c2c scene or a disabled keyboard sends explanatory Markdown and issu
 Definite Markdown/keyboard rejection, ticket_capacity, keyboard_limit, or keyboard_disabled
 revokes unused tickets and sends plain text from the same source. Timeouts, 5xx, unknown,
 partial, permission, content, and source errors are raised without another send.
+
+routed_catalogs returns primary plus deduplicated catalog variants across AstrBot routing
+profiles for the bound instance and scene. observed_targets checks up to 20 target OpenIDs
+against this robot's active, unexpired target observations without returning row metadata.
 """
 
 from typing import Protocol
@@ -40,4 +44,12 @@ class QQExtension(Protocol):
 
     async def send_menu_keyboard(self, ref: dict, scene: str, query: str, options: dict | None = None) -> dict:
         """Send one kb menu for a signed chat reply. Does not return tickets or a client."""
+        ...
+
+    async def routed_catalogs(self, ref: dict, scene: str) -> dict:
+        """Return the primary scene catalog and unique routed config variants for conflict checks."""
+        ...
+
+    async def observed_targets(self, ref: dict, scene: str, targets: list[str]) -> dict:
+        """Check whether target OpenIDs have active, unexpired observations for this robot and scene."""
         ...

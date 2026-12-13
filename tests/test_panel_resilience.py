@@ -27,7 +27,7 @@ def native_panel_client(env):
     state.extension_state = env.owner.extension_state = extension
     state.panels = env.owner.panels = env.service
     manager = Management(env.instance.identity, env.instance.http, extension, env.owner.messages,
-                         settings=lambda: {"management_writes": True})
+                         settings=lambda: {"management_writes": True, "panel_writes": True})
     state.management = manager
     return V2Client(env.instance.identity, state=state), manager, extension
 

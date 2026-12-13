@@ -420,6 +420,16 @@ class MessageStore:
             failure("identity_not_observed", "Active sends require a real, unexpired target observation.", 404)
         return dict(row)
 
+    def has_target(self, route):
+        if self.closed:
+            failure("service_stopped", "Message state is closed.", 503)
+        now = max(self._water, self.clock())
+        row = self.db.execute(
+            "SELECT 1 FROM targets WHERE robot=? AND scene=? AND target=? AND last>?",
+            (*route_key(route), now - self.retention_seconds),
+        ).fetchone()
+        return row is not None
+
     def resolve_session(self, robot, message_type, session_id):
         if message_type not in {MessageType.GROUP_MESSAGE, MessageType.FRIEND_MESSAGE}:
             failure("invalid_session", "Unsupported host message type.")

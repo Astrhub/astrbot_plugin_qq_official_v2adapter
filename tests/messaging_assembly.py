@@ -138,7 +138,7 @@ async def messaging_roundtrip(lifecycle, client, headers, owner, instance, callb
             assert response.json()["panel_id"] == "assembly-panel" and response.json()["state"] == "synced"
             assert panel_requests.count(("POST", "/v2/panels")) == 1
             previous_policy = instance.management.settings
-            instance.management.settings = lambda: {"management_writes": True}
+            instance.management.settings = lambda: {"panel_writes": True}
             try:
                 manual_panel = copy.deepcopy(panels["assembly-panel"]["panel"])
                 manual_panel["remark"] = "assembly-manual"
@@ -160,10 +160,19 @@ async def messaging_roundtrip(lifecycle, client, headers, owner, instance, callb
                 assert recreated.status_code == 200, recreated.text
                 assert recreated.json()["panel_id"] == "assembly-panel-2"
                 assert panel_requests.count(("POST", "/v2/panels")) == 2
+                blocked_export = (await client.get(prefix + "/panels/export", params={"platform_id": instance.identity.platform_id}, headers=headers)).json()
+                assert not blocked_export["migratable"]
+                assert "legacy_scope_enabled" in blocked_export["managed_panels"]["group"]["blockers"]
             finally:
                 instance.management.settings = previous_policy
             stopped = await client.post(prefix + "/panels/disable", json={**body, "confirm": True}, headers=headers)
             assert stopped.status_code == 200 and not stopped.json()["enabled"] and len(panels) == 1
+            exported = (await client.get(prefix + "/panels/export", params={"platform_id": instance.identity.platform_id}, headers=headers)).json()
+            assert exported["migratable"] is True and exported["platform_id"] == instance.identity.platform_id
+            assert exported["managed_panels"]["group"]["panel_id"] == "assembly-panel-2"
+            assert exported["managed_panels"]["group"]["previous"] and exported["managed_panels"]["group"]["intent"]
+            assert isinstance(exported["command_bindings"], dict)
+            assert "new-fixture-secret" not in json.dumps(exported)
             await extension_roundtrip(lifecycle, client, headers, owner, instance, callback, base, replies, completed, probe, event, monkeypatch)
             from services_assembly import service_roundtrip
             await service_roundtrip(lifecycle, client, instance, callback, replies, completed, probe, uncertain_writes)

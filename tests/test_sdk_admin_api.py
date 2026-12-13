@@ -400,3 +400,101 @@ async def test_legacy_owner_unloaded_after_wire_or_prequery_and_partial_kick(leg
         p.write_release.set()
 
 
+async def test_panel_writes_decoupled_from_panel_service_and_management_writes(admin):
+    m = admin
+    m.client._state.panels = None
+
+    # panel_writes=True alone permits panel/menu writes while blocking management writes.
+    m.policy["panel_writes"] = True
+    m.policy["management_writes"] = False
+    with pytest.raises(V2Error) as mgmt_denied:
+        await m.client.qq.put_pin("c", "m", operation_id="mgmt-blocked")
+    assert mgmt_denied.value.code == "management_disabled" and not m.calls
+
+    m.response[0] = {"panel_id": "panel-standalone"}
+    created = await m.client.qq.create_panel("group", PANEL, operation_id="standalone-create")
+    assert created == {"panel_id": "panel-standalone"}
+    assert m.extension.operation(m.client.identity.robot, "standalone-create")["result"] == {
+        "state": "succeeded", "panel_id": "panel-standalone",
+    }
+
+    m.response[0] = {"version": 7}
+    updated = await m.client.qq.update_panel("panel-standalone", PANEL, operation_id="standalone-update")
+    assert updated == {"version": 7}
+    assert m.extension.operation(m.client.identity.robot, "standalone-update")["result"] == {
+        "state": "succeeded", "version": 7,
+    }
+
+    m.response[0] = {"version": 3}
+    menu_res = await m.client.qq.put_menu({"items": []}, operation_id="standalone-menu")
+    assert menu_res == {"version": 3}
+    assert m.extension.operation(m.client.identity.robot, "standalone-menu")["result"] == {
+        "state": "succeeded", "version": 3,
+    }
+
+    m.response[0] = {}
+    assert await m.client.qq.set_panel_target("panel-standalone", "add", group_openids=["g1"], operation_id="standalone-target") == {}
+    assert await m.client.qq.delete_panel("panel-standalone", operation_id="standalone-delete") == {}
+
+    # management_writes=True alone permits management writes while blocking all panel/menu writes.
+    before_calls = len(m.calls)
+    m.policy["panel_writes"] = False
+    m.policy["management_writes"] = True
+    m.response[0] = {"message_ids": ["m"]}
+    assert await m.client.qq.put_pin("c", "m", operation_id="mgmt-allowed") == {"message_ids": ["m"]}
+    assert len(m.calls) == before_calls + 1
+
+    for call in (
+        lambda: m.client.qq.put_menu({"items": []}, operation_id="blocked-menu"),
+        lambda: m.client.qq.create_panel("group", PANEL, operation_id="blocked-create"),
+        lambda: m.client.qq.update_panel("panel-standalone", PANEL, operation_id="blocked-update"),
+        lambda: m.client.qq.delete_panel("panel-standalone", operation_id="blocked-delete"),
+        lambda: m.client.qq.set_panel_target("panel-standalone", "add", group_openids=["g1"], operation_id="blocked-target"),
+    ):
+        with pytest.raises(V2Error) as panel_denied:
+            await call()
+        assert panel_denied.value.code == "panel_writes_disabled"
+    assert len(m.calls) == before_calls + 1
+
+
+async def test_standalone_panel_writes_serialize_per_robot(admin):
+    m = admin
+    m.client._state.panels = None
+    m.policy["panel_writes"] = True
+    entered, release = asyncio.Event(), asyncio.Event()
+    order = []
+    original_request = m.client._state.http.request
+
+    async def slow_request(spec, *, before_send=None):
+        order.append(("enter", spec.url))
+        if spec.method == "POST":
+            entered.set()
+            await release.wait()
+        result = await original_request(spec, before_send=before_send)
+        order.append(("exit", spec.url))
+        return result
+
+    m.client._state.http.request = slow_request
+    m.response[0] = {"panel_id": "panel-locked"}
+    first = asyncio.create_task(m.client.qq.create_panel("group", PANEL, operation_id="lock-first"))
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        second = asyncio.create_task(m.client.qq.update_panel("panel-locked", PANEL, operation_id="lock-second"))
+        await asyncio.sleep(0)
+        assert order == [("enter", "https://api.bot.qq.com/v2/panels")]
+        assert not second.done()
+        m.response[0] = {"panel_id": "panel-locked", "version": 2}
+        release.set()
+        assert await first == {"panel_id": "panel-locked", "version": 2}
+        assert await second == {"panel_id": "panel-locked", "version": 2}
+        assert order == [
+            ("enter", "https://api.bot.qq.com/v2/panels"),
+            ("exit", "https://api.bot.qq.com/v2/panels"),
+            ("enter", "https://api.bot.qq.com/v2/panels/panel-locked"),
+            ("exit", "https://api.bot.qq.com/v2/panels/panel-locked"),
+        ]
+    finally:
+        release.set()
+        m.client._state.http.request = original_request
+
+
