@@ -154,7 +154,7 @@ class Demo(Star):
 
 `send_menu_keyboard(ref, scene, query, options)` 只接受带 `owner_token` 的 `qq_v2_reply_ref`，`source` 必须是真实聊天 `ReplySource`。`query` 只能是 `kb` 或 `kb` 开头的菜单查询。`options` 只接受 `unified_msg_origin`，不能代替 `source`。服务持有键盘票据，经现有发送账本发出；扩展不接触票据、`OwnedKeyboard` 或客户端。场景不是 group/c2c，或键盘开关关闭时，发送说明性 Markdown，不签发票据。QQ 明确拒绝 Markdown/键盘，或本地 `ticket_capacity`、`keyboard_limit`、`keyboard_disabled`，先撤销未使用票据，再用同一来源发送纯文本。超时、5xx、unknown、partial、权限、内容和来源错误直接抛出，不补发，也不撤销 unknown 或 partial。返回 `sent`、`fallback`、`markdown`、`keyboard` 和 `operation_id`。本体 `menu` 仍处理 `kb`。
 
-群工具、面板和 `kb` 键盘仍在本体。扩展插件处理普通 `v2menu`，本体 `menu` 只接 `kb`。
+13 个 `qq_v2_*` 群工具已迁移至可选扩展插件，本体保留 `qq-native` 公共群管理能力、平台账本、托管面板与 `v2menu kb` 兼容桥；普通 `v2menu` 已由扩展插件通过 `menu_page` 处理。
 
 ## 具名调用与操作结果
 

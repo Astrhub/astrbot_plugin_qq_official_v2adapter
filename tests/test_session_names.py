@@ -12,7 +12,6 @@ from test_lifecycle import plugin_module as plugin_module
 from test_messaging_state import NOW, chat_payload
 
 from v2.errors import V2Error
-from v2.group_tools import GroupTools
 from v2.messaging.convert import convert_chat
 from v2.models import InstanceKey
 from v2.profiles.session_names import SessionDisplayNames
@@ -335,40 +334,3 @@ def test_channel_name_conversion_validation(config):
     bad["d"]["channel_name"] = "bad\nname"
     bad_chat = convert_chat(InstanceKey.from_config(config), RawEnvelope(bad, NOW))
     assert bad_chat.message.group.group_name is None
-
-
-async def test_group_tools_default_session_gate_follows_430_config():
-    target_umo = "p:GroupMessage:g"
-    other_umo = "p:GroupMessage:other"
-    session_cfg = {"plugin_set": ["*"], "disabled_plugins": []}
-    default_cfg = {"plugin_set": ["*"], "disabled_plugins": []}
-    seen_umos = []
-    reserved = [False]
-
-    def get_config(umo=None):
-        seen_umos.append(umo)
-        return session_cfg if umo == target_umo else default_cfg
-
-    ctx = SimpleNamespace(
-        get_config=get_config,
-        get_registered_star=lambda name: SimpleNamespace(name=name, reserved=reserved[0]),
-    )
-    tools = GroupTools(SimpleNamespace(context=ctx))
-    assert await tools._session_plugin_enabled(target_umo, "astrbot_plugin_qq_official_v2adapter") is True
-
-    session_cfg["disabled_plugins"] = ["astrbot_plugin_qq_official_v2adapter"]
-    assert await tools._session_plugin_enabled(target_umo, "astrbot_plugin_qq_official_v2adapter") is False
-    assert await tools._session_plugin_enabled(other_umo, "astrbot_plugin_qq_official_v2adapter") is True
-
-    reserved[0] = True
-    assert await tools._session_plugin_enabled(target_umo, "astrbot_plugin_qq_official_v2adapter") is True
-
-    reserved[0] = False
-    session_cfg["disabled_plugins"] = []
-    session_cfg["plugin_set"] = ["other-plugin"]
-    assert await tools._session_plugin_enabled(target_umo, "astrbot_plugin_qq_official_v2adapter") is False
-    assert await tools._session_plugin_enabled(other_umo, "astrbot_plugin_qq_official_v2adapter") is True
-
-    session_cfg["plugin_set"] = ["astrbot_plugin_qq_official_v2adapter"]
-    assert await tools._session_plugin_enabled(target_umo, "astrbot_plugin_qq_official_v2adapter") is True
-    assert seen_umos == [target_umo, target_umo, other_umo, target_umo, target_umo, other_umo, target_umo]

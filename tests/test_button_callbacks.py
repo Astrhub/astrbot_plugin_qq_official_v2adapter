@@ -189,7 +189,8 @@ async def test_callback_rejects_credential_in_consumer_data_without_persisting_i
 
 async def test_consumer_failure_does_not_leak_its_token_to_the_click_ledger(callback_case, plugin_module):
     s, event, star, seen = callback_case
-    star.failure = plugin_module.V2Error("consumer_error", star.token, details={"ref": star.token})
+    v2_error = importlib.import_module(plugin_module.__package__ + ".v2.errors").V2Error
+    star.failure = v2_error("consumer_error", star.token, details={"ref": star.token})
     button = await star.button(event, label="确认", data="once")
     await event.send(MessageChain([Json(card(button))]))
     s.service.accept(interaction(s.config, token=button["action"]["data"]), NOW)

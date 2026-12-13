@@ -2,7 +2,6 @@
 
 import asyncio
 import copy
-import json
 import re
 
 from astrbot.api import logger
@@ -18,11 +17,9 @@ from .v2 import PLATFORM_TYPE, PLATFORM_TYPES, PLUGIN_NAME, WEBHOOK_TYPE
 from .v2.adapter import DEFAULT_PLATFORM_CONFIG, V2Adapter
 from .v2.connection_config import INTENT_BOOL_FIELDS, intent_switches
 from .v2.connections import Connections
-from .v2.errors import V2Error
 from .v2.event import V2MessageEvent
 from .v2.extensions.keyboard import handle_owned_button
 from .v2.extensions.state import ExtensionStore
-from .v2.group_tools import GroupTools
 from .v2.help import send_help
 from .v2.media.io import BlobPool
 from .v2.messaging.delivery import DeliverySlots
@@ -153,7 +150,6 @@ class QQOfficialV2(Star):
         self.profiles = None
         self.media_pool = None
         self.panels = None
-        self.group_tools = None
         self.catalog_ready = False
         self.delivery_slots = DeliverySlots()
         self.connections = None
@@ -205,7 +201,6 @@ class QQOfficialV2(Star):
             self.onboarding = Onboarding(self)
             self.panels = PanelService(self)
             self.panels.start()
-            self.group_tools = GroupTools(self)
             self.context.service.provide(*self.plugin_services.registrations())
         except BaseException:
             await self.terminate()
@@ -231,133 +226,6 @@ class QQOfficialV2(Star):
     async def owned_button(self, event: AstrMessageEvent):
         """自有便携按钮的点击经票据层校验后进入宿主管线。"""
         await handle_owned_button(event)
-
-    async def _tool_json(self, event, name, **args):
-        if self.group_tools is None:
-            raise V2Error("service_stopped", "Group tools are not initialized.", status=503)
-        return json.dumps(await self.group_tools.call(event, name, **args), ensure_ascii=False)
-
-    @filter.llm_tool(name="qq_v2_get_group")
-    async def tool_get_group(self, event: AstrMessageEvent):
-        """Read the current QQ V2 group."""
-        return await self._tool_json(event, "get_group")
-
-    @filter.llm_tool(name="qq_v2_get_member")
-    async def tool_get_member(self, event: AstrMessageEvent, member_openid: str, refresh: bool = False):
-        """Read a current-group member without granting historical roles.
-
-        Args:
-            member_openid(string): Exact member OpenID.
-            refresh(boolean): Require a live QQ read.
-        """
-        return await self._tool_json(event, "get_member", member_openid=member_openid, refresh=refresh)
-
-    @filter.llm_tool(name="qq_v2_list_members")
-    async def tool_list_members(self, event: AstrMessageEvent, cursor: str = ""):
-        """Read one non-atomic current-group member page.
-
-        Args:
-            cursor(string): Official next cursor.
-        """
-        return await self._tool_json(event, "list_members", cursor=cursor)
-
-    @filter.llm_tool(name="qq_v2_find_known_members")
-    async def tool_find_known_members(self, event: AstrMessageEvent, query: str):
-        """Find same-group historical name candidates without QQ network access.
-
-        Args:
-            query(string): Nickname or OpenID fragment.
-        """
-        return await self._tool_json(event, "find_known_members", query=query)
-
-    @filter.llm_tool(name="qq_v2_list_mutes")
-    async def tool_list_mutes(self, event: AstrMessageEvent):
-        """Read current-group mute state after checking a live administrator role."""
-        return await self._tool_json(event, "list_mutes")
-
-    @filter.llm_tool(name="qq_v2_mute_members")
-    async def tool_mute_members(self, event: AstrMessageEvent, member_openids: list[str], duration_seconds: int):
-        """Mute up to 20 explicit group members; zero unmutes.
-
-        Args:
-            member_openids(list[string]): Exact member OpenIDs.
-            duration_seconds(number): Mute seconds or zero.
-        """
-        return await self._tool_json(event, "mute_members", member_openids=member_openids, duration_seconds=duration_seconds)
-
-    @filter.llm_tool(name="qq_v2_kick_members")
-    async def tool_kick_members(self, event: AstrMessageEvent, member_openids: list[str], blacklist: bool = False):
-        """Remove explicit group members without replaying partial results.
-
-        Args:
-            member_openids(list[string]): Exact member OpenIDs.
-            blacklist(boolean): Also request QQ blacklisting.
-        """
-        return await self._tool_json(event, "kick_members", member_openids=member_openids, blacklist=blacklist)
-
-    @filter.llm_tool(name="qq_v2_list_blacklist")
-    async def tool_list_blacklist(self, event: AstrMessageEvent, cursor: str = "", limit: int = 20):
-        """Read one current-group blacklist page.
-
-        Args:
-            cursor(string): Official next cursor.
-            limit(number): Maximum page size.
-        """
-        return await self._tool_json(event, "list_blacklist", cursor=cursor, limit=limit)
-
-    @filter.llm_tool(name="qq_v2_change_blacklist")
-    async def tool_change_blacklist(self, event: AstrMessageEvent, op: str, member_openids: list[str]):
-        """Add or remove explicit current-group blacklist members.
-
-        Args:
-            op(string): Add or del.
-            member_openids(list[string]): Exact member OpenIDs.
-        """
-        return await self._tool_json(event, "change_blacklist", op=op, member_openids=member_openids)
-
-    @filter.llm_tool(name="qq_v2_list_join_requests")
-    async def tool_list_join_requests(self, event: AstrMessageEvent, cursor: str = "", limit: int = 20):
-        """Read current-group applications and mint real pending flags.
-
-        Args:
-            cursor(string): Official next cursor.
-            limit(number): Maximum page size.
-        """
-        return await self._tool_json(event, "list_join_requests", cursor=cursor, limit=limit)
-
-    @filter.llm_tool(name="qq_v2_approve_join_request")
-    async def tool_approve_join_request(self, event: AstrMessageEvent, flag: str, approve: bool,
-                                        reason: str = "", blacklist: bool = False):
-        """Resolve an observed pending application of this group.
-
-        Args:
-            flag(string): Real pending flag from list_join_requests.
-            approve(boolean): Accept or decline.
-            reason(string): Optional decline reason.
-            blacklist(boolean): Blacklist on decline.
-        """
-        return await self._tool_json(event, "approve_join_request", flag=flag, approve=approve,
-                                     reason=reason, blacklist=blacklist)
-
-    @filter.llm_tool(name="qq_v2_list_join_strategies")
-    async def tool_list_join_strategies(self, event: AstrMessageEvent, cursor: str = "", limit: int = 20):
-        """Read robot-wide strategy summaries for AstrBot administrators.
-
-        Args:
-            cursor(string): Official next cursor.
-            limit(number): Maximum page size.
-        """
-        return await self._tool_json(event, "list_join_strategies", cursor=cursor, limit=limit)
-
-    @filter.llm_tool(name="qq_v2_get_operation_status")
-    async def tool_get_operation_status(self, event: AstrMessageEvent, operation_id: str):
-        """Read only this actor and session's retained group-tool outcome.
-
-        Args:
-            operation_id(string): Tool operation ID.
-        """
-        return await self._tool_json(event, "get_operation_status", operation_id=operation_id)
-
 
     @filter.on_astrbot_loaded()
     async def host_ready(self):

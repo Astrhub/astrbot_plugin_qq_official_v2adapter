@@ -24,7 +24,7 @@ bash scripts/test-isolated.sh -q
 | 平台事件与 SDK | `test_sdk_event_shapes.py`, `test_sdk_events.py`, `test_sdk_ingress.py`, `test_sdk_public_compat.py` |
 | 消息与来源 | `test_messaging_delivery.py`, `test_messaging_faults.py`, `test_reply_fallback.py`, `test_streaming.py` |
 | 媒体 | `test_media_contract.py`, `test_media_boundary.py`, `test_media_faults.py`, `test_media_upload.py` |
-| 互动与管理 | `test_button_callbacks.py`, `test_extension_dispatch.py`, `test_management.py`, `test_sdk_group_tools.py` |
+| 互动与管理 | `test_button_callbacks.py`, `test_extension_dispatch.py`, `test_management.py`, `test_group_tools_boundary.py` |
 | 进程内 OneBot 兼容 | `test_sdk_compat_dispatch.py`, `test_onebot_config_instances.py`, `test_sdk_onebot_profiles.py` |
 | Pages | `test_page.py`, `test_panel_config_routing.py`, `test_panel_resilience.py` |
 

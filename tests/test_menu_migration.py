@@ -46,7 +46,7 @@ def test_provider_menu_bridge_is_keyboard_only(plugin_module):
     assert any(type(item).__name__ == "MenuKeyboard" for item in menu.event_filters)
     assert any(handler.handler_name == "owned_button" and any(isinstance(item, ButtonActionFilter)
                for item in handler.event_filters) for handler in owned)
-    assert "qq_v2_get_group" in {tool.name for tool in llm_tools.func_list}
+    assert not any(tool.name.startswith("qq_v2_") for tool in llm_tools.func_list)
 
     def message(text):
         return SimpleNamespace(get_message_str=lambda: text, get_platform_name=lambda: "qq_official_v2")
