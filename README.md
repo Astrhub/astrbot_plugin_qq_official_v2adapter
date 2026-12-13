@@ -21,7 +21,7 @@
 - 媒体发送：群/C2C 支持图片、语音、视频和文件；频道支持图片 URL 或本地 multipart；DM 支持图片 URL。
 - 流式与输入状态：C2C 使用 QQ 原生流；其他场景可配置有界聚合或明确拒绝，C2C typing 受 `typing_enabled` 控制。
 - 管理能力：群成员、禁言、踢出、黑名单、入群申请、频道管理、撤回、菜单和面板。
-- 插件间服务：`qq-native` 提供具名 QQ API 和状态查询，`qq-onebot` 提供 OneBot 子集，`qq-events` 交付事件和按钮点击，`qq-transfers` 管理分片上传和文本流。`qq-extension` 读取当前实例的命令目录，并返回 v2menu 的文本或 Markdown 帮助页。
+- 插件间服务：`qq-native` 提供具名 QQ API 和状态查询，`qq-onebot` 提供 OneBot 子集，`qq-events` 交付事件和按钮点击，`qq-transfers` 管理分片上传和文本流。`qq-extension` 读取当前实例的命令目录，返回 v2menu 的文本或 Markdown 帮助页，并可用带 `owner_token` 的 `qq_v2_reply_ref` 代发 `kb` 键盘。
 - 管理页面：Plugin Pages 的 `control` 页面提供连接、扫码、菜单草稿、预览、托管面板、消息与存储和保留事件管理；Vue 源码位于 `dash/`。
 
 ## 页面预览
@@ -126,7 +126,7 @@ Pages 的本地设置支持草稿、应用、回滚和版本恢复。常用默�
 3. 保存后重载平台，在 Pages 状态页确认 `online` 和 `message_ready`。
 4. 在已配置的群中 @机器人发送消息，或向机器人发送 C2C 消息。
 
-本体 `v2menu` 只处理 `kb` 键盘请求。普通文本和 `v2menu md` 由扩展插件通过 `menu_page` 发送。
+本体 `v2menu` 只处理 `kb` 键盘请求。普通文本和 `v2menu md` 由扩展插件通过 `menu_page` 发送。代发键盘仍由本体持有票据和客户端。
 
 ```text
 v2menu

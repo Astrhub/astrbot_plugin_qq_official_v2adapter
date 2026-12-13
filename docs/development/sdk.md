@@ -8,7 +8,7 @@
 | [`qq-onebot`](../../contract/qq-onebot/__init__.pyi) | 通过 `call_action(ref, action, params)` 调用支持的 OneBot v11 OpenID 子集 |
 | [`qq-events`](../../contract/qq-events/__init__.pyi) | 绑定消费插件、订阅事件、查询收件进度、签发按钮 |
 | [`qq-transfers`](../../contract/qq-transfers/__init__.pyi) | 使用任务 ID 分片上传或分段输入文本流 |
-| [`qq-extension`](../../contract/qq-extension/__init__.pyi) | 读取命令目录并返回 v2menu 帮助文本，不执行指令 |
+| [`qq-extension`](../../contract/qq-extension/__init__.pyi) | 读取命令目录、返回 v2menu 帮助文本，并代发已签名回复引用上的 kb 键盘 |
 
 表中的 `.pyi` 供查阅签名和静态类型检查，不是运行时导入入口。例如，在宿主事件处理函数中查询当前 QQ 实例的状态，不需要先绑定消费方：
 
@@ -24,7 +24,7 @@ if ref is not None:
 ## 选择实例和回复来源
 
 - **宿主 QQ 事件**：从 `event.get_extra("qq_v2_ref")` 取 `ref`；其他平台的事件没有这个字段。`ref` 带 `platform_id`、`generation`，只有适配器能核实来源时才带 `source`。把原引用传给服务即可保留回复来源；不要用消息 ID 或会话字符串拼造 `source`。
-- **聊天回复引用**：有真实 `ReplySource` 的普通聊天另给出 `qq_v2_reply_ref`（`platform_id`、`generation` 和签名 `source`），不写入 `qq_v2_ref`。以后交给会校验来源的服务时，附上消费方自己的 `owner_token`。没有来源，或来源是互动 `EventReplySource` 时，不生成。
+- **聊天回复引用**：有真实 `ReplySource` 的普通聊天另给出 `qq_v2_reply_ref`（`platform_id`、`generation` 和签名 `source`），不写入 `qq_v2_ref`。交给 `send_menu_keyboard` 时附上消费方自己的 `owner_token`。没有来源，或来源是互动 `EventReplySource` 时，不生成。
 - **后台任务**：`await native.list_instances()` 返回当前实例引用。按配置的 `platform_id` 选定实例，使用返回的 `generation`。实例根引用没有聊天来源。平台重载后要重新选择代次，不能据此重发旧操作。
 - **订阅、回调按钮、分片与流任务**需要消费插件的绑定。把令牌加到宿主事件或实例引用的**副本**：`owned_ref = {**ref, "owner_token": token}`。反向回调的 `notice["ref"]` 已经绑定到接收方，后续 QQ 调用直接沿用它。不要把令牌或完整私有引用放进宿主事件、卡片、按钮数据、日志或对外响应。
 
@@ -151,6 +151,8 @@ class Demo(Star):
 
 `options` 只接受 `unified_msg_origin`。传入时使用该会话的宿主配置，并要求会话平台和消息类型与实例、场景一致；不传则使用宿主默认配置。返回体是目录 JSON，包含 `nodes`（含 `permission`、`parameters`、`binding`、`enabled`、`reasons`）、`scene`、`prefix` 和 `version`。`version` 是这份目录的指纹。`panel_menu` 只用于面板展示和计划，不是可执行 handler，没有 binding，也不授权键盘或命令执行。服务不返回客户端、数据库、HTTP session、内部 token 或异步生成器。
 `menu_page(ref, scene, query, options)` 使用同一套引用检查。`query` 只接受普通查询和 `md` 前缀。`options` 只接受 `unified_msg_origin` 和 `plain`；`plain` 只关闭 Markdown。管理员由已验证 source 的 actor 对照该会话 `admins_id` 计算，没有 source 或 actor 时不是管理员。返回 `text` 与 `markdown`，不发送消息，也不签发键盘票据。
+
+`send_menu_keyboard(ref, scene, query, options)` 只接受带 `owner_token` 的 `qq_v2_reply_ref`，`source` 必须是真实聊天 `ReplySource`。`query` 只能是 `kb` 或 `kb` 开头的菜单查询。`options` 只接受 `unified_msg_origin`，不能代替 `source`。服务持有键盘票据，经现有发送账本发出；扩展不接触票据、`OwnedKeyboard` 或客户端。场景不是 group/c2c，或键盘开关关闭时，发送说明性 Markdown，不签发票据。QQ 明确拒绝 Markdown/键盘，或本地 `ticket_capacity`、`keyboard_limit`、`keyboard_disabled`，先撤销未使用票据，再用同一来源发送纯文本。超时、5xx、unknown、partial、权限、内容和来源错误直接抛出，不补发，也不撤销 unknown 或 partial。返回 `sent`、`fallback`、`markdown`、`keyboard` 和 `operation_id`。本体 `menu` 仍处理 `kb`。
 
 群工具、面板和 `kb` 键盘仍在本体。扩展插件处理普通 `v2menu`，本体 `menu` 只接 `kb`。
 

@@ -1,4 +1,4 @@
-"""JSON command-catalog and v2menu page reads for the optional extension plugin."""
+"""JSON command catalog, v2menu pages and signed menu-keyboard sends."""
 
 from typing import Protocol
 
@@ -22,6 +22,10 @@ class QQExtension(Protocol):
 
     async def menu_page(self, ref: dict, scene: str, query: str, options: dict | None = None) -> dict:
         """Return one text or Markdown help page. Does not send or issue keyboard tickets."""
+        ...
+
+    async def send_menu_keyboard(self, ref: dict, scene: str, query: str, options: dict | None = None) -> dict:
+        """Send one kb menu for a signed chat reply. Does not return tickets or a client."""
         ...
 
 
@@ -75,3 +79,17 @@ class ExtensionService:
             raise V2Error("invalid_params", "plain must be a boolean.")
         from ..help import render_menu_page
         return _result(render_menu_page(self._runtime.owner, client, scene, origin, query, plain=plain))
+
+    async def send_menu_keyboard(self, ref: dict, scene: str, query: str, options: dict | None = None) -> dict:
+        """Send one kb menu for a signed chat reply. Does not return tickets or a client."""
+        client, _options, origin = self._bound(
+            ref, scene, options, {"unified_msg_origin"}, "Options accept only unified_msg_origin.")
+        if origin is not None and client._route is not None:
+            expected = client._route.public_session(
+                client.identity.platform_id,
+                sender=client.qq._actor if client._route.scene == "dm" else None,
+            )
+            if origin != str(expected):
+                raise V2Error("identity_mismatch", "The session does not match the signed reply source.", status=409)
+        from ..help import deliver_menu_keyboard
+        return _result(await deliver_menu_keyboard(self._runtime.owner, client, scene, origin, query))
