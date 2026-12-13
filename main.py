@@ -206,10 +206,15 @@ class QQOfficialV2(Star):
             return
 
         manager = self.context.platform_manager
-        if not getattr(manager, _HOST_READY_MARKER, False):
+        loaded = [instance.meta() for instance in manager.get_insts()]
+        if not (
+            getattr(manager, _HOST_READY_MARKER, False)
+            or any(meta.name == "webchat" and meta.id == "webchat" for meta in loaded)
+        ):
             return
 
-        loaded_ids = {instance.meta().id for instance in manager.get_insts()}
+        loaded_ids = {meta.id for meta in loaded}
+
         for item in self.context.get_config().get("platform", []):
             if item.get("type") not in PLATFORM_TYPES or item.get("enable") is not True:
                 continue

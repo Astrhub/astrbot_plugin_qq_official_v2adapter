@@ -220,6 +220,27 @@ async def test_startup_hooks_leave_platform_loading_to_host(plugin_module, confi
         await owner.terminate()
 
 
+async def test_plugin_loaded_after_host_start_restores_without_start_hook(plugin_module, config):
+    ctx = context()
+    ctx.get_config()["platform"].append(config)
+    owner = plugin_module.QQOfficialV2(ctx, {})
+    await owner.initialize()
+    try:
+        ctx.get_registered_star = lambda name: owner.fixture_metadata
+        manager = ctx.platform_manager
+        manager.platform_insts.append(SimpleNamespace(meta=lambda: SimpleNamespace(id="webchat", name="webchat")))
+        attempts = []
+
+        async def load_platform(item):
+            attempts.append(item["id"])
+
+        manager.load_platform = load_platform
+        await owner.catalog_loaded(owner.fixture_metadata)
+        assert not owner.catalog_ready and attempts == [config["id"]]
+    finally:
+        await owner.terminate()
+
+
 async def test_constructor_failure_has_no_owned_instance(plugin_module, config):
     config["id"] = "constructor-failure-fixture"
     owner = plugin_module.QQOfficialV2(context(), {})
