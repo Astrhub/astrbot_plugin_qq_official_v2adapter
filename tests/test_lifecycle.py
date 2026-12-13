@@ -201,6 +201,7 @@ async def test_startup_hooks_leave_platform_loading_to_host(plugin_module, confi
         manager.load_platform = fail_load
         await owner.catalog_loaded(owner.fixture_metadata)
         assert attempts == []
+        assert any("deferred platform restore" in record.getMessage() for record in caplog.records)
         await owner.host_ready()
         assert owner.catalog_ready and attempts == []
 

@@ -125,6 +125,7 @@ class QQOfficialV2(Star):
         self.media_pool = None
         self.panels = None
         self.catalog_ready = False
+        self._restore_pending: set[str] = set()
         self.delivery_slots = DeliverySlots()
         self.connections = None
         self.onboarding = None
@@ -195,6 +196,7 @@ class QQOfficialV2(Star):
     async def host_ready(self):
         """AstrBot 启动完成后标记指令目录已就绪。"""
         self.catalog_ready = True
+        self._restore_pending.clear()
         setattr(self.context.platform_manager, _HOST_READY_MARKER, True)
 
     @filter.on_plugin_loaded()
@@ -211,6 +213,19 @@ class QQOfficialV2(Star):
             getattr(manager, _HOST_READY_MARKER, False)
             or any(meta.name == "webchat" and meta.id == "webchat" for meta in loaded)
         ):
+            self._restore_pending = {
+                item["id"]
+                for item in self.context.get_config().get("platform", [])
+                if item.get("type") in PLATFORM_TYPES
+                and item.get("enable") is True
+                and isinstance(item.get("id"), str)
+            }
+            if self._restore_pending:
+                logger.warning(
+                    "qq-v2 deferred platform restore until host readiness: pending=%d; "
+                    "use connection reload after host startup",
+                    len(self._restore_pending),
+                )
             return
 
         loaded_ids = {meta.id for meta in loaded}
