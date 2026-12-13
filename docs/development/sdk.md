@@ -149,7 +149,7 @@ class Demo(Star):
 
 `qq-extension.command_catalog(ref, scene, options)` 读取当前宿主命令目录，不执行过滤器和处理器。`ref` 必须带活的 `owner_token`，并且 `platform_id` 和 `generation` 指向当前实例。普通聊天事件的 `qq_v2_ref` 没有 `source`，调用方传入 `c2c`、`group`、`channel` 或 `dm`。引用里已经有 `source` 时，`scene` 必须和来源一致。
 
-`options` 只接受 `unified_msg_origin`。传入时使用该会话的宿主配置，并要求会话平台和消息类型与实例、场景一致；不传则使用宿主默认配置。返回体是目录 JSON，包含 `nodes`（含 `permission`、`parameters`、`binding`、`enabled`、`reasons`）、`scene`、`prefix` 和 `version`。`version` 是这份目录的指纹。服务不返回客户端、数据库、HTTP session、内部 token 或异步生成器。
+`options` 只接受 `unified_msg_origin`。传入时使用该会话的宿主配置，并要求会话平台和消息类型与实例、场景一致；不传则使用宿主默认配置。返回体是目录 JSON，包含 `nodes`（含 `permission`、`parameters`、`binding`、`enabled`、`reasons`）、`scene`、`prefix` 和 `version`。`version` 是这份目录的指纹。`panel_menu` 只用于面板展示和计划，不是可执行 handler，没有 binding，也不授权键盘或命令执行。服务不返回客户端、数据库、HTTP session、内部 token 或异步生成器。
 `menu_page(ref, scene, query, options)` 使用同一套引用检查。`query` 只接受普通查询和 `md` 前缀。`options` 只接受 `unified_msg_origin` 和 `plain`；`plain` 只关闭 Markdown。管理员由已验证 source 的 actor 对照该会话 `admins_id` 计算，没有 source 或 actor 时不是管理员。返回 `text` 与 `markdown`，不发送消息，也不签发键盘票据。
 
 群工具、面板和 `kb` 键盘仍在本体。扩展插件处理普通 `v2menu`，本体 `menu` 只接 `kb`。
