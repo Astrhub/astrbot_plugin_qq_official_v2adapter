@@ -36,6 +36,8 @@ class CommandProjection(V2MessageEvent):
     def set_extra(self, key, value):
         if key == "activated_handlers":
             try:
+                if self.ticket.get("intent") != "execute":
+                    raise V2Error("command_not_activated", "Only execute tickets may activate host command handlers.", status=403)
                 self.tickets.check_contract(self.ticket)
                 selected = [handler for handler in value if handler.handler_full_name == self.ticket["handler"]]
                 if len(selected) != 1:

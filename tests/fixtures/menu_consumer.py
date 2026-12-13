@@ -63,6 +63,18 @@ class TextMenu(filter.CustomFilter):
         return type(query) is str and not keyboard_query(query)
 
 
+class KeyboardMenu(filter.CustomFilter):
+    """Match kb v2menu queries on the two QQ V2 platforms."""
+
+    def filter(self, event, cfg):
+        if not getattr(event, "is_at_or_wake_command", False):
+            return False
+        if not QQV2Platform().filter(event, cfg):
+            return False
+        query = menu_argument(event)
+        return type(query) is str and keyboard_query(query)
+
+
 def chat_scene(event):
     """Read the QQ scene from the event payload. Unknown events return None."""
     payload = getattr(getattr(event, "message_obj", None), "raw_message", None)
@@ -144,6 +156,27 @@ class MenuConsumer(Star):
             plain = await self._menu_page(event, scene, query, plain=True)
             await event.send(MessageChain([Plain(
                 "键盘/Markdown被明确拒绝或不可用，改用纯文本帮助。\n" + plain["text"])]).use_markdown(False))
+
+    @filter.custom_filter(KeyboardMenu, priority=100)
+    async def keyboard_menu(self, event):
+        """发送 QQ V2 的 kb 菜单键盘。"""
+        if not KeyboardMenu().filter(event, None):
+            return
+        scene = chat_scene(event)
+        query = menu_argument(event)
+        ref = event.get_extra("qq_v2_reply_ref") if hasattr(event, "get_extra") else None
+        if (scene is None or type(query) is not str or type(self._token) is not str
+                or type(ref) is not dict or self.extension is None):
+            return
+        event.stop_event()
+        event.should_call_llm(False)
+        options = {}
+        origin = getattr(event, "unified_msg_origin", None)
+        if type(origin) is str and origin:
+            options["unified_msg_origin"] = origin
+        result = await self.extension.send_menu_keyboard({**ref, "owner_token": self._token}, scene, query, options)
+        if type(result) is not dict or result.get("sent") is not True:
+            raise RuntimeError("QQ menu keyboard was not sent")
 
     async def _menu_page(self, event, scene, query, *, plain):
         """Call menu_page with this load's token. A missing binding does not render locally."""

@@ -9,6 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
+from astrbot.core.star.star_handler import star_handlers_registry
+from test_interactions import interaction
 from test_lifecycle import plugin_module as plugin_module
 from test_messaging_delivery import accept
 from test_messaging_delivery import receiver as receiver
@@ -62,6 +64,8 @@ async def keyboard_api(receiver):
             return web.json_response({"access_token": "keyboard-fixture", "expires_in": 7200})
         body = await request.json()
         calls.append((request.method, request.path, body))
+        if request.method == "PUT" and request.path.startswith("/interactions/"):
+            return web.Response(status=204)
         mode = modes.pop(0) if modes else "ok"
         if mode == "timeout":
             await asyncio.sleep(2)
@@ -75,6 +79,7 @@ async def keyboard_api(receiver):
 
     async with upstream(handler) as base:
         instance.http._factory = lambda: MappedSession(base)
+        instance.ack_http._factory = lambda: MappedSession(base)
         instance.sender.is_online = lambda: True
         instance.sender.ws_online = lambda: True
         enable_keyboard(owner, instance)
@@ -375,3 +380,59 @@ async def test_fallback_failure_is_not_reported_as_sent(keyboard_api):
     assert exc.value.phase == "result_unknown"
     assert len(api.calls) == 2 and "keyboard" in api.calls[0][2] and "keyboard" not in api.calls[1][2]
     assert ticket_count(api.owner) == 0
+
+
+async def test_navigation_click_works_without_provider_menu_handler_and_handles_fallback_or_unknown(keyboard_api, config):
+    api = keyboard_api
+    assert not any(
+        h.handler_name == "menu" and h.handler_module_path == api.owner.__module__
+        for h in star_handlers_registry
+    )
+    await api.service.send_menu_keyboard(api.ref, "group", "kb")
+    buttons = [
+        btn for row in api.calls[0][2]["keyboard"]["content"]["rows"] for btn in row["buttons"]
+    ]
+    system_btn = next(btn for btn in buttons if btn["render_data"]["label"] == "系统指令")
+
+    async def click(token, *, interaction_id, event_id):
+        payload = interaction(config, token=token, interaction_id=interaction_id, event_id=event_id)
+        assert api.instance.extensions.accept(payload, NOW)
+        await asyncio.wait_for(asyncio.gather(*tuple(api.instance.extensions.tasks)), 3)
+        event = api.instance._event_queue.get_nowait()
+        await api.instance.extensions.handle_owned_click(event)
+        event.cleanup_temporary_local_files()
+
+    await click(system_btn["action"]["data"], interaction_id="nav-1", event_id="nav-event-1")
+    nav_reply = api.calls[-1][2]
+    assert nav_reply["event_id"] == "nav-event-1" and "msg_id" not in nav_reply
+    assert nav_reply["msg_type"] == 2 and "keyboard" in nav_reply
+    assert "系统指令" in nav_reply["markdown"]["content"]
+    assert api.instance.extensions.records()[0]["business"] == "navigation_sent"
+
+    home_btn = next(
+        btn for row in nav_reply["keyboard"]["content"]["rows"] for btn in row["buttons"]
+        if btn["render_data"]["label"] == "首页"
+    )
+    api.modes.append(304036)
+    await click(home_btn["action"]["data"], interaction_id="nav-2", event_id="nav-event-2")
+    fallback_reply = api.calls[-1][2]
+    assert fallback_reply["event_id"] == "nav-event-2" and "keyboard" not in fallback_reply
+    assert fallback_reply["content"].startswith("键盘/Markdown被明确拒绝或不可用，改用纯文本帮助。")
+    assert api.instance.extensions.records()[0]["business"] == "navigation_sent"
+
+    await api.service.send_menu_keyboard(api.ref, "group", "kb")
+    fresh_buttons = [
+        btn for row in api.calls[-1][2]["keyboard"]["content"]["rows"] for btn in row["buttons"]
+    ]
+    fresh_system = next(btn for btn in fresh_buttons if btn["render_data"]["label"] == "系统指令")
+    before_tickets = ticket_count(api.owner)
+    before_calls = len(api.calls)
+    api.modes.append("500")
+    await click(fresh_system["action"]["data"], interaction_id="nav-3", event_id="nav-event-3")
+    assert api.instance.extensions.records()[0]["business"] == "unknown"
+    assert ticket_count(api.owner) >= before_tickets
+    # Unknown navigation sends stay quiet instead of emitting a bogus rejection notice.
+    assert [c[1] for c in api.calls[before_calls:]] == [
+        "/interactions/nav-3",
+        "/v2/groups/group-one/messages",
+    ]

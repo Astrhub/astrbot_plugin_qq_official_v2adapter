@@ -258,7 +258,7 @@ class ExtensionDispatcher:
         try:
             ticket = self.tickets.redeem(token, interaction, consume=False)
             slots = self.adapter.owner.delivery_slots
-            if ticket["intent"] != "confirm" and not slots.available(self.adapter._event_queue):
+            if ticket["intent"] == "execute" and not slots.available(self.adapter._event_queue):
                 raise V2Error("delivery_backpressure", "The host queue is full; this click did not execute and its ticket remains available.", status=503)
             ticket = self.tickets.redeem(token, interaction)
             projected = CommandProjection(self.adapter, interaction, ticket, self.tickets)
@@ -267,6 +267,10 @@ class ExtensionDispatcher:
             if ticket["intent"] == "confirm":
                 await self.confirm(projected, ticket)
                 self.update(key, business="confirmation_sent")
+                return
+            if ticket["intent"] == "navigate":
+                await self.navigate(projected, ticket)
+                self.update(key, business="navigation_sent")
                 return
             # The durable marker precedes queue admission; restart never re-executes a possibly admitted command.
             self.update(key, business="queued")
@@ -289,8 +293,10 @@ class ExtensionDispatcher:
         except V2Error as exc:
             self.last_error = exc.code
             event.ledger_owned = True
-            self.update(key, business="unknown" if exc.phase == "result_unknown" else "rejected", error=exc.as_dict())
-            await self.reject_owned_click(event)
+            unknown = exc.phase in {"result_unknown", "partial"}
+            self.update(key, business="unknown" if unknown else "rejected", error=exc.as_dict())
+            if not unknown:
+                await self.reject_owned_click(event)
         except Exception:
             self.last_error = "owned_click_failed"
             event.ledger_owned = True
@@ -342,7 +348,7 @@ class ExtensionDispatcher:
                 return
             ticket = self.tickets.redeem(token, event, consume=False)
             slots = self.adapter.owner.delivery_slots
-            if ticket["intent"] != "confirm" and not slots.available(self.adapter._event_queue):
+            if ticket["intent"] == "execute" and not slots.available(self.adapter._event_queue):
                 raise V2Error("delivery_backpressure", "The host queue is full; this click did not execute and its ticket remains available.", status=503)
             ticket = self.tickets.redeem(token, event)
             projected = CommandProjection(self.adapter, event, ticket, self.tickets)
@@ -350,6 +356,10 @@ class ExtensionDispatcher:
             if ticket["intent"] == "confirm":
                 await self.confirm(projected, ticket)
                 self.update(key, business="confirmation_sent")
+                return
+            if ticket["intent"] == "navigate":
+                await self.navigate(projected, ticket)
+                self.update(key, business="navigation_sent")
                 return
             # The durable marker precedes queue admission; restart never re-executes a possibly admitted command.
             self.update(key, business="queued")
@@ -371,7 +381,8 @@ class ExtensionDispatcher:
             raise
         except V2Error as exc:
             self.last_error = exc.code
-            self.update(key, business="unknown" if exc.phase == "result_unknown" else "rejected", error=exc.as_dict())
+            unknown = exc.phase in {"result_unknown", "partial"}
+            self.update(key, business="unknown" if unknown else "rejected", error=exc.as_dict())
         except Exception:
             self.last_error = "extension_processing_failed"
             self.update(key, business="unknown", error={"code": self.last_error})
@@ -388,6 +399,10 @@ class ExtensionDispatcher:
         page = render_help(catalog, settings, "home 0", admin=ticket["actor"] in self.tickets.config(event.route).get("admins_id", []), markdown=True)
         keyboard = make_keyboard(self.tickets, event, catalog, page, confirmation=ticket)
         await event.send_card("确认运行所选无参数指令；最终权限仍由正常管线校验。", keyboard)
+
+    async def navigate(self, event, ticket):
+        from ..help import deliver_navigation_menu
+        await deliver_navigation_menu(self.adapter.owner, event, ticket, self.tickets)
 
     async def close(self):
         self.closed = True

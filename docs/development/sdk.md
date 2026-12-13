@@ -152,9 +152,9 @@ class Demo(Star):
 `options` 只接受 `unified_msg_origin`。传入时使用该会话的宿主配置，并要求会话平台和消息类型与实例、场景一致；不传则使用宿主默认配置。返回体是目录 JSON，包含 `nodes`（含 `permission`、`parameters`、`binding`、`enabled`、`reasons`）、`scene`、`prefix` 和 `version`。`version` 是这份目录的指纹。`panel_menu` 只用于面板展示和计划，不是可执行 handler，没有 binding，也不授权键盘或命令执行。服务不返回客户端、数据库、HTTP session、内部 token 或异步生成器。
 `menu_page(ref, scene, query, options)` 使用同一套引用检查。`query` 只接受普通查询和 `md` 前缀。`options` 只接受 `unified_msg_origin` 和 `plain`；`plain` 只关闭 Markdown。管理员由已验证 source 的 actor 对照该会话 `admins_id` 计算，没有 source 或 actor 时不是管理员。返回 `text` 与 `markdown`，不发送消息，也不签发键盘票据。
 
-`send_menu_keyboard(ref, scene, query, options)` 只接受带 `owner_token` 的 `qq_v2_reply_ref`，`source` 必须是真实聊天 `ReplySource`。`query` 只能是 `kb` 或 `kb` 开头的菜单查询。`options` 只接受 `unified_msg_origin`，不能代替 `source`。服务持有键盘票据，经现有发送账本发出；扩展不接触票据、`OwnedKeyboard` 或客户端。场景不是 group/c2c，或键盘开关关闭时，发送说明性 Markdown，不签发票据。QQ 明确拒绝 Markdown/键盘，或本地 `ticket_capacity`、`keyboard_limit`、`keyboard_disabled`，先撤销未使用票据，再用同一来源发送纯文本。超时、5xx、unknown、partial、权限、内容和来源错误直接抛出，不补发，也不撤销 unknown 或 partial。返回 `sent`、`fallback`、`markdown`、`keyboard` 和 `operation_id`。本体 `menu` 仍处理 `kb`。
+`send_menu_keyboard(ref, scene, query, options)` 只接受带 `owner_token` 的 `qq_v2_reply_ref`，`source` 必须是真实聊天 `ReplySource`。`query` 只能是 `kb` 或 `kb` 开头的菜单查询。`options` 只接受 `unified_msg_origin`，不能代替 `source`。服务持有键盘票据，经现有发送账本发出；扩展不接触票据、`OwnedKeyboard` 或客户端。场景不是 group/c2c，或键盘开关关闭时，发送说明性 Markdown，不签发票据。QQ 明确拒绝 Markdown/键盘，或本地 `ticket_capacity`、`keyboard_limit`、`keyboard_disabled`，先撤销未使用票据，再用同一来源发送纯文本。超时、5xx、unknown、partial、权限、内容和来源错误直接抛出，不补发，也不撤销 unknown 或 partial。返回 `sent`、`fallback`、`markdown`、`keyboard` 和 `operation_id`。键盘按钮的后续翻页与确认卡由本体在互动点击管线内直接处理，执行类确认票据仍经 `CommandProjection` 走宿主管线。
 
-13 个 `qq_v2_*` 群工具已迁移至可选扩展插件，本体保留 `qq-native` 公共群管理能力、平台账本、托管面板与 `v2menu kb` 兼容桥；普通 `v2menu` 已由扩展插件通过 `menu_page` 处理。
+13 个 `qq_v2_*` 群工具与 `v2menu`（普通文本、Markdown 与 `kb`）聊天菜单入口已全部迁移至可选扩展插件，本体不再注册 `v2menu` 命令或群工具，继续保留 `qq-native`、`qq-extension`、键盘票据与点击分发、平台账本及托管面板。
 
 ## 具名调用与操作结果
 

@@ -146,15 +146,16 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             await exercise_inbox_recovery(owner, instance, client, prefix, headers, boot, key["api_key"], auth)
             catalog = (await client.get(prefix + "/commands", params={"platform_id": config["id"], "scene": "group"}, headers=headers)).json()
             assert any(n["system"] for n in catalog["nodes"])
-            assert len([n for n in catalog["nodes"] if n["menu_entry"]]) == 1
+            assert not any(n["menu_entry"] for n in catalog["nodes"])
+            assert catalog["panel_menu"]["id"] == "qq-v2-panel-menu"
+            assert catalog["panel_menu"]["command"] == "/v2menu"
             assert all(n["id"] for n in catalog["nodes"])
             from astrbot.core.star.star_handler import star_handlers_registry
             from test_command_framework_reuse import freeze
-            menu_node = next(n for n in catalog["nodes"] if n["menu_entry"])
-            menu_handler = star_handlers_registry.get_handler_by_full_name(menu_node["id"])
-            assert type(menu_handler.handler) is partial and menu_handler.handler.args == (owner,)
-            assert menu_node["binding"]
-            runtime = [menu_handler, *menu_handler.event_filters]
+            sid_node = next(n for n in catalog["nodes"] if n["command"] == "/sid")
+            sid_handler = star_handlers_registry.get_handler_by_full_name(sid_node["id"])
+            assert sid_node["binding"]
+            runtime = [sid_handler, *sid_handler.event_filters]
             snapshot = [freeze(vars(obj)) for obj in runtime]
             catalog_again = (await client.get(prefix + "/commands", params={"platform_id": config["id"], "scene": "group"}, headers=headers)).json()
             assert catalog_again == catalog and snapshot == [freeze(vars(obj)) for obj in runtime]
@@ -249,9 +250,15 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             assert new_instance.identity.generation != instance.identity.generation
             assert new_instance.local_settings["title"] == "fixture title"
             reloaded_catalog = (await client.get(prefix + "/commands", params={"platform_id": config["id"], "scene": "group"}, headers=headers)).json()
-            reloaded_menu = next(n for n in reloaded_catalog["nodes"] if n["menu_entry"])
-            assert reloaded_menu["binding"] == menu_node["binding"] and reloaded_menu["enabled"]
-            assert star_handlers_registry.get_handler_by_full_name(reloaded_menu["id"]).handler.args == (new_owner,)
+            assert not any(n["menu_entry"] for n in reloaded_catalog["nodes"])
+            assert reloaded_catalog["panel_menu"] == catalog["panel_menu"]
+            reloaded_sid = next(n for n in reloaded_catalog["nodes"] if n["command"] == "/sid")
+            assert reloaded_sid["binding"] == sid_node["binding"] and reloaded_sid["enabled"]
+            provider_handlers = [h for h in star_handlers_registry if h.handler_module_path == new_owner.__module__]
+            assert {h.handler_name for h in provider_handlers} == {
+                "addressed", "owned_button", "host_ready", "catalog_loaded", "catalog_unloaded"
+            }
+            assert all(type(h.handler) is partial and h.handler.args == (new_owner,) for h in provider_handlers)
             # P2: real host save/reload, QR lease/commit and unified callback dispatch.
             from test_transport_receive import StepClock, event, signed
             clock = StepClock()

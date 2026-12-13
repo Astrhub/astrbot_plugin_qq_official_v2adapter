@@ -1,18 +1,17 @@
-"""Plain v2menu stays on the extension; the provider keeps the keyboard bridge and menu_page checks."""
+"""v2menu entries live on the extension while the provider handles tickets, navigation and menu_page."""
 
 import copy
 import inspect
-from types import SimpleNamespace
 
 import pytest
 from astrbot.core.provider.register import llm_tools
 from astrbot.core.star.filter.button_action import ButtonActionFilter
-from astrbot.core.star.filter.command import CommandFilter
 from astrbot.core.star.star_handler import star_handlers_registry
 from test_lifecycle import plugin_module as plugin_module
 from test_service_extension import bind, publish, runtime
 from test_settings_commands import fixtures
 
+from v2 import PLUGIN_NAME
 from v2.commands import collect_catalog
 from v2.errors import V2Error
 from v2.help import render_help
@@ -37,57 +36,33 @@ def test_menu_page_matches_the_contract():
     assert "admin" not in inspect.signature(declaration).parameters
 
 
-def test_provider_menu_bridge_is_keyboard_only(plugin_module):
+def test_provider_registers_no_v2menu_bridge_and_keeps_owned_button(plugin_module):
     module = plugin_module.__name__
     owned = [handler for handler in star_handlers_registry if handler.handler_module_path == module]
-    menu = next(handler for handler in owned if handler.handler_name == "menu")
-    assert any(isinstance(item, CommandFilter) and item.command_name == "v2menu" for item in menu.event_filters)
-    assert any(type(item).__name__ == "V2Only" for item in menu.event_filters)
-    assert any(type(item).__name__ == "MenuKeyboard" for item in menu.event_filters)
+    assert {handler.handler_name for handler in owned} == {
+        "addressed", "owned_button", "host_ready", "catalog_loaded", "catalog_unloaded"
+    }
+    assert not hasattr(plugin_module, "MenuKeyboard")
+    assert not hasattr(plugin_module, "menu_argument")
+    assert not hasattr(plugin_module, "V2Only")
+    assert not hasattr(plugin_module.QQOfficialV2, "menu")
     assert any(handler.handler_name == "owned_button" and any(isinstance(item, ButtonActionFilter)
                for item in handler.event_filters) for handler in owned)
     assert not any(tool.name.startswith("qq_v2_") for tool in llm_tools.func_list)
 
-    def message(text):
-        return SimpleNamespace(get_message_str=lambda: text, get_platform_name=lambda: "qq_official_v2")
 
-    keyboard = plugin_module.MenuKeyboard()
-    assert keyboard.filter(message("v2menu kb"), {}) is True
-    assert keyboard.filter(message("v2menu  kb home 0"), {}) is True
-    assert keyboard.filter(message("v2menu"), {}) is False
-    assert keyboard.filter(message("v2menu system"), {}) is False
-    assert keyboard.filter(message("v2menu md system"), {}) is False
-    assert keyboard.filter(message("v2menu kbhome"), {}) is False
-    assert plugin_module.V2Only().filter(message("v2menu system"), {}) is True
-
-
-async def test_provider_menu_handler_sends_only_keyboard_queries(plugin_module, monkeypatch):
-    calls = []
-
-    async def fake_send(owner, event, query):
-        calls.append(query)
-
-    monkeypatch.setattr(plugin_module, "send_help", fake_send)
-    owner = plugin_module.QQOfficialV2.__new__(plugin_module.QQOfficialV2)
-    await owner.menu(SimpleNamespace(), "system")
-    await owner.menu(SimpleNamespace(), "md system")
-    await owner.menu(SimpleNamespace(), "")
-    await owner.menu(SimpleNamespace(), "kb home 0")
-    assert calls == ["kb home 0"]
-
-
-def test_menu_entry_stays_on_the_provider_handler():
+def test_catalog_marks_no_handler_as_menu_entry():
     handlers, plugins, add, _, _ = fixtures()
-    ext_md, _ = add("extra", module="data.plugins.ext.main", method="menu")
+    add("v2menu", module="data.plugins.provider.main", method="menu")
+    plugins["data.plugins.provider.main"].name = PLUGIN_NAME
+    add("extra", module="data.plugins.ext.main", method="menu")
     plugins["data.plugins.ext.main"].name = "astrbot_plugin_qq_official_v2extensions"
-    other_md, _ = add("plain", module="data.plugins.other.main", method="menu")
+    add("plain", module="data.plugins.other.main", method="menu")
     plugins["data.plugins.other.main"].name = "other-plugin"
     catalog = collect_catalog({"wake_prefix": ["/"]}, "group", handlers=handlers, plugins=plugins)
-    entries = {node["id"] for node in catalog["nodes"] if node["menu_entry"]}
-    fixture_menu = next(node["id"] for node in catalog["nodes"] if node["name"] == "v2menu")
-    assert entries == {fixture_menu}
-    assert ext_md.handler_full_name not in entries
-    assert other_md.handler_full_name not in entries
+    assert not any(node["menu_entry"] for node in catalog["nodes"])
+    assert catalog["panel_menu"]["command"] == "/v2menu"
+    assert "/v2menu system 0" in render_help(catalog, DEFAULTS, "home 0")["text"]
 
 
 def _menu_service(host, monkeypatch, settings, configs):

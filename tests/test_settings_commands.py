@@ -12,7 +12,6 @@ from astrbot.core.star.filter.platform_adapter_type import (
 )
 from astrbot.core.star.star_handler import EventType, StarHandlerMetadata
 
-from v2 import PLUGIN_NAME
 from v2.commands import (
     PANEL_MENU_DESCRIPTION,
     PANEL_MENU_ID,
@@ -108,7 +107,7 @@ def fixtures():
             parent.add_sub_command_filter(command)
         md.event_filters = [command]
         handlers.append(md)
-        plugins[module] = SimpleNamespace(name=PLUGIN_NAME if method == "menu" else module, activated=True,
+        plugins[module] = SimpleNamespace(name=module, activated=True,
                                            star_cls=object(), reserved=module.startswith("astrbot.builtin_stars."))
         return md, command
 
@@ -117,7 +116,6 @@ def fixtures():
     parent_md.event_filters.append(PermissionTypeFilter(PermissionType.ADMIN))
     child_md, child = add("child", parent=parent)
     child.handler_params = {"required_optional": int | None, "default": 3, "token": "do-not-leak", "rest": GreedyStr}
-    add("v2menu", module="data.plugins.v2.main", method="menu")
     add("plugin", module="data.plugins.sample.main")
     return handlers, plugins, add, child_md, child
 
@@ -210,34 +208,27 @@ def test_official_panel_limits(change):
 def test_panel_menu_identity_is_stable_without_a_handler():
     handlers, plugins, _, _, _ = fixtures()
     assert all(plugin.name != "astrbot_plugin_qq_official_v2extensions" for plugin in plugins.values())
-    plain = [handler for handler in handlers if handler.handler_name != "menu"]
-    with_menu = collect_catalog({"wake_prefix": ["/"]}, "group", handlers=handlers, plugins=plugins)
-    without = collect_catalog({"wake_prefix": ["/"]}, "group", handlers=plain, plugins=plugins)
-    assert with_menu["panel_menu"] == without["panel_menu"]
-    menu = with_menu["panel_menu"]
+    without = collect_catalog({"wake_prefix": ["/"]}, "group", handlers=handlers, plugins=plugins)
+    menu = without["panel_menu"]
     assert menu["kind"] == "panel_menu" and menu["executable"] is False and "binding" not in menu
     assert menu["scene"] == "group" and menu["command"] == "/v2menu" and menu["id"] == PANEL_MENU_ID
     assert menu["description"] == PANEL_MENU_DESCRIPTION and menu["enabled"] is True and menu["issue"] is None
-    assert menu["id"] not in {node["id"] for node in with_menu["nodes"]}
-    handler = next(node for node in with_menu["nodes"] if node["menu_entry"])
-    assert handler["binding"] and handler["id"] != menu["id"] and handler["command"] == "/v2menu"
+    assert menu["id"] not in {node["id"] for node in without["nodes"]}
     assert not any(node["menu_entry"] for node in without["nodes"])
-    repeated = collect_catalog({"wake_prefix": ["/"]}, "group", handlers=plain, plugins=plugins)
+    repeated = collect_catalog({"wake_prefix": ["/"]}, "group", handlers=handlers, plugins=plugins)
     assert repeated["panel_menu"] == menu and repeated["version"] == without["version"]
-    prefixed = collect_catalog({"wake_prefix": ["!"]}, "c2c", handlers=plain, plugins=plugins)
+    prefixed = collect_catalog({"wake_prefix": ["!"]}, "c2c", handlers=handlers, plugins=plugins)
     assert prefixed["panel_menu"]["id"] == PANEL_MENU_ID
     assert prefixed["panel_menu"]["scene"] == "c2c" and prefixed["panel_menu"]["command"] == "!v2menu"
     assert prefixed["version"] != without["version"]
-    longer = collect_catalog({"wake_prefix": ["!!!!!!!!!"]}, "group", handlers=plain, plugins=plugins)
+    longer = collect_catalog({"wake_prefix": ["!!!!!!!!!"]}, "group", handlers=handlers, plugins=plugins)
     assert longer["panel_menu"]["enabled"] is False and longer["panel_menu"]["id"] == PANEL_MENU_ID
     assert longer["panel_menu"]["issue"] == f"name_too_long:{PANEL_MENU_ID}"
     preview = panel_preview(without, DEFAULTS)
-    kept = panel_preview(with_menu, DEFAULTS)
     assert "menu_entry_unavailable_or_ambiguous" not in preview["issues"]
-    assert preview["items"][-1]["id"] == kept["items"][-1]["id"] == PANEL_MENU_ID
-    assert preview["items"][-1]["name"] == kept["items"][-1]["name"] == "/v2menu"
-    assert preview["items"][-1]["desc"] == kept["items"][-1]["desc"]
-    assert [item["name"] for item in kept["items"]].count("/v2menu") == 1
+    assert preview["items"][-1]["id"] == PANEL_MENU_ID
+    assert preview["items"][-1]["name"] == "/v2menu"
+    assert [item["name"] for item in preview["items"]].count("/v2menu") == 1
     desc = preview["items"][-1]["desc"]
     assert PANEL_MENU_DESCRIPTION.startswith(desc) and official_length(desc) <= 30
     assert desc == PANEL_MENU_DESCRIPTION or official_length(PANEL_MENU_DESCRIPTION[:len(desc) + 1]) > 30

@@ -23,7 +23,6 @@ from astrbot.core.star.filter.platform_adapter_type import (
 )
 from astrbot.core.star.star_handler import EventType, star_handlers_registry
 
-from . import PLUGIN_NAME
 from .errors import V2Error
 from .models import SCENES
 from .settings import effective_layout
@@ -150,7 +149,7 @@ def collect_catalog(config, scene, *, context=None, handlers=None, plugins=None)
         nodes.append({"id": handler.handler_full_name, "parent": ancestry[-1][0].handler_full_name if ancestry else None,
                       "binding": binding_fingerprint(plugin, handler, ancestry, params),
                       "plugin": plugin.name, "system": bool(plugin.reserved and handler.handler_module_path.startswith("astrbot.builtin_stars.")),
-                      "menu_entry": plugin.name == PLUGIN_NAME and handler.handler_name == "menu",
+                      "menu_entry": False,
                       "name": full_name, "command": prefix + full_name, "usage": usage,
                       "aliases": command_names(command),
                       "description": handler.desc or "未提供说明", "parameters": params,
