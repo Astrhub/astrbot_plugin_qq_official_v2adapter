@@ -189,8 +189,13 @@ async def test_startup_hooks_leave_platform_loading_to_host(plugin_module, confi
         manager.platform_insts.append(SimpleNamespace(meta=lambda: SimpleNamespace(id="early", name="early")))
         attempts = []
 
+        class CodedFailure(RuntimeError):
+            code = "fixture_failure"
+
         async def fail_load(item):
             attempts.append(item["id"])
+            if len(attempts) == 1:
+                raise CodedFailure(item["secret"])
             raise RuntimeError(item["secret"])
 
         manager.load_platform = fail_load
@@ -199,11 +204,17 @@ async def test_startup_hooks_leave_platform_loading_to_host(plugin_module, confi
         await owner.host_ready()
         assert owner.catalog_ready and attempts == []
 
-        manager.platform_insts.append(SimpleNamespace(meta=lambda: SimpleNamespace(id="webchat", name="webchat")))
         ctx.get_config()["platform"].append(dict(config, id="disabled", enable=False))
         await owner.catalog_loaded(owner.fixture_metadata)
         assert attempts == [config["id"]]
-        assert any(config["id"] in r.getMessage() and "RuntimeError" in r.getMessage() for r in caplog.records)
+        messages = [record.getMessage() for record in caplog.records]
+        assert any(config["id"] in message and "fixture_failure" in message for message in messages)
+        assert config["secret"] not in caplog.text
+
+        await owner.catalog_loaded(owner.fixture_metadata)
+        assert attempts == [config["id"], config["id"]]
+        messages = [record.getMessage() for record in caplog.records]
+        assert any(config["id"] in message and "RuntimeError" in message for message in messages)
         assert config["secret"] not in caplog.text
     finally:
         await owner.terminate()
