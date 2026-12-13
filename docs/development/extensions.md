@@ -1,4 +1,4 @@
-# 扩展、按钮、面板与群工具
+# 扩展、按钮与托管面板
 
 ## 按钮回调
 
@@ -23,8 +23,6 @@ Pages 会从 AstrBot 当前命令注册表生成预览，检查命令绑定指�
 
 ## 群工具
 
-插件注册以下 13 个 `qq_v2_` 工具：
+13 个 `qq_v2_*` LLM 群工具已迁移至可选扩展插件 `astrbot_plugin_qq_official_v2extensions`，本体不再注册群工具入口。
 
-`get_group`、`get_member`、`list_members`、`find_known_members`、`list_mutes`、`mute_members`、`kick_members`、`list_blacklist`、`change_blacklist`、`list_join_requests`、`approve_join_request`、`list_join_strategies`、`get_operation_status`。
-
-工具从触发消息绑定机器人、群和当前操作者，模型不能指定其他实例或群。禁言、踢人和黑名单变更每次最多 20 个显式 OpenID；分页结果必须继续使用官方 cursor。入群申请批准只能使用真实查询得到的有效 flag。unknown/partial 只允许查询原操作状态。
+本体通过 `qq-native` 向所有消费插件保留具名群管理读写方法、已签名的 `qq_v2_reply_ref`、平台 `extension_ops` 写账本与既有记录，具体见 [QQ V2 群工具与平台边界](../GROUP_TOOLS.md)。

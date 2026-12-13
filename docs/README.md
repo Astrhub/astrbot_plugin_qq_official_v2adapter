@@ -16,7 +16,7 @@
 2. [连接、代次与配置](development/lifecycle-and-configuration.md)：理解实例身份、重载、WebSocket/Webhook 和 Pages 设置。
 3. [第三方插件接入示例](development/sdk.md)与[事件模型](development/events.md)：通过宿主服务注册表获取 QQ 接口，选择实例、保留事件来源并绑定消费方。
 4. [发送、媒体与幂等](development/delivery-and-media.md)：处理回复来源、流式、上传、unknown 和操作状态。
-5. [扩展、按钮与群工具](development/extensions.md)：接入按钮回调、托管面板和 13 个受控群工具。
+5. [扩展、按钮与托管面板](development/extensions.md)：接入按钮回调、托管面板与扩展插件群工具边界。
 6. [持久化与恢复](development/persistence-and-recovery.md)：理解账本、迁移和 unknown 的恢复边界。
 7. [Vue 控制页面与 SDK 集成](development/vue-control-page.md)：维护 Plugin Pages 前端、ControlAPI 和统一操作调度的边界。
 8. [从平台 SDK 迁到插件服务](development/sdk-migration.md)：区分原生字段与 OneBot 投影，迁移订阅、按钮和传输任务。

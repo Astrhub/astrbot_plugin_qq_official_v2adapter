@@ -140,7 +140,7 @@ v2menu kb
 
 提供方 ID 是 `astrhub/astrbot_plugin_qq_official_v2adapter`。一次调用可用 `await ctx.service.require(提供方ID, 服务名)`；长期使用服务的组件可通过 `ctx.service.attach(...)` 接收加载和卸载通知。QQ 聊天事件从 `event.get_extra("qq_v2_ref")` 取来源，后台任务从 `qq-native.list_instances()` 选择对应平台和代次。
 
-[SDK 接入指南](docs/development/sdk.md) 给出了依赖声明和完整插件示例。使用旧私有 `button_callback` 的插件需要迁移并重新发布按钮；普通 `event.send(...)` 回复和宿主便携按钮继续可用。
+[SDK 接入指南](docs/development/sdk.md) 给出了依赖声明和完整插件示例。使用旧私有 `button_callback` 的插件需要迁移并重新发布按钮；普通 `event.send(...)` 回复和宿主便携按钮继续可用。可选的 [QQ 官方 V2 扩展插件](https://github.com/piexian/astrbot_plugin_qq_official_v2extensions) 基于上述服务提供 `v2menu` 聊天菜单与 13 个群工具，本适配器自身不注册群管理 LLM 工具。
 
 ### 发送范围
 

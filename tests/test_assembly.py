@@ -66,14 +66,8 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
         owner = metadata.star_cls
         assert owner and not owner.stopping
         from astrbot.core.provider.register import llm_tools
-        from data.plugins.astrbot_plugin_qq_official_v2adapter.v2.group_tools import (
-            TOOL_NAMES,
-        )
-        owned_tools = [tool for tool in llm_tools.func_list if tool.name in {"qq_v2_" + name for name in TOOL_NAMES}]
-        assert len(owned_tools) == 13
-        assert all(tool.active and type(tool.handler) is partial and tool.handler.args == (owner,)
-                   and tool.handler_module_path == metadata.module_path for tool in owned_tools)
-        assert all(owner.group_tools._registered_tool_active(tool.name) for tool in owned_tools)
+        assert not hasattr(owner, "group_tools")
+        assert not any(tool.name.startswith("qq_v2_") for tool in llm_tools.func_list)
         from astrbot.api.star import ServiceUnavailableError
         from astrbot.core.star.star_manager import PluginDependencyError
 
@@ -246,6 +240,8 @@ async def test_real_astrbot_assembly(config, monkeypatch, qq_reject_server, qq_p
             assert (await registry.require(PROVIDER, "qq-native")) is not old_native
             new_owner = lifecycle.star_context.get_registered_star(PLUGIN_NAME).star_cls
             assert new_owner is not owner and not new_owner.stopping
+            assert not hasattr(new_owner, "group_tools")
+            assert not any(tool.name.startswith("qq_v2_") for tool in llm_tools.func_list)
             assert new_owner.store.get(instance.identity.settings_key)["applied"]["title"] == "fixture title"
             map_qq()
             new_instance = next(iter(new_owner.instances))

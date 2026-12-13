@@ -60,16 +60,11 @@ async def host_message_roundtrip(lifecycle, client, owner, instance, callback, r
         assert instance.session_names.lookup("group", "group-one") == {"name": "Assembly Group", "member_count": 12}
         from astrbot.core.session_overrides import update_overrides
         from data.plugins.astrbot_plugin_qq_official_v2adapter.v2 import PLUGIN_NAME
-        from data.plugins.astrbot_plugin_qq_official_v2adapter.v2.errors import V2Error
-        assert (await owner.group_tools.call(event, "find_known_members", query="absent-name"))["candidates"] == []
+        assert not hasattr(owner, "group_tools")
+        assert owner.profiles.find_known_members(instance.identity.robot, "group-one", "absent-name")["candidates"] == []
         await update_overrides(event.unified_msg_origin, {"disabled_plugins": [PLUGIN_NAME]})
         try:
-            try:
-                await owner.group_tools.call(event, "find_known_members", query="absent-name")
-            except V2Error as exc:
-                assert exc.code == "tool_disabled"
-            else:
-                raise AssertionError("Disabled plugin tool executed")
+            assert PLUGIN_NAME in owner.context.get_config(event.unified_msg_origin).get("disabled_plugins", [])
         finally:
             await update_overrides(event.unified_msg_origin, {"disabled_plugins": None})
         event, bodies = await receive("/sid")
