@@ -238,3 +238,65 @@ def test_panel_menu_identity_is_stable_without_a_handler():
     c2c = panel_preview(prefixed, DEFAULTS)
     assert c2c["items"][-1]["name"] == "!v2menu" and c2c["items"][-1]["id"] == PANEL_MENU_ID
     assert "menu_entry_unavailable_or_ambiguous" not in c2c["issues"]
+
+
+def test_panel_writes_legacy_normalization_and_standalone_bindings(tmp_path):
+    from v2.commands import capture_bindings, filter_pins
+    from v2.models import InstanceKey, RobotKey
+
+    legacy = copy.deepcopy(DEFAULTS)
+    legacy["extensions"].pop("panel_writes")
+    before = copy.deepcopy(legacy)
+    normalized = validate_settings(legacy)
+    assert legacy == before
+    assert normalized["extensions"]["panel_writes"] is False
+
+    with_roots = copy.deepcopy(legacy)
+    with_roots["extensions"]["media_roots"] = ["/unused"]
+    before_roots = copy.deepcopy(with_roots)
+    normalized_roots = validate_settings(with_roots)
+    assert with_roots == before_roots
+    assert "media_roots" not in normalized_roots["extensions"]
+    assert normalized_roots["extensions"]["panel_writes"] is False
+
+    store = SettingsStore(tmp_path / "bindings.db")
+    try:
+        saved = store.mutate("k", 0, "alice", operation="save", patch={"title": "pending"})
+        applied = store.apply_runtime_policy("k", saved["revision"], "alice", {"panel_writes": True})
+        assert applied["applied"]["extensions"]["panel_writes"] is True
+        assert applied["applied"]["extensions"]["management_writes"] is False
+        assert applied["applied"]["title"] == DEFAULTS["title"]
+        with pytest.raises(V2Error) as null_err:
+            store.validate_runtime_policy("k", applied["revision"], {"panel_writes": None})
+        assert null_err.value.code == "invalid_settings"
+        with pytest.raises(V2Error) as type_err:
+            store.validate_runtime_policy("k", applied["revision"], {"panel_writes": "yes"})
+        assert type_err.value.code == "invalid_settings"
+
+        handlers, plugins, _, _, _ = fixtures()
+        context = SimpleNamespace(get_config=lambda umo=None: {"wake_prefix": ["/"]}, get_all_stars=lambda: list(plugins.values()))
+        identity = InstanceKey("k", RobotKey("app"))
+        # Key stored bindings match identity.settings_key.
+        cat = collect_catalog({"wake_prefix": ["/"]}, "group", handlers=handlers, plugins=plugins)
+        plugin_node = next(n for n in cat["nodes"] if n["name"] == "plugin")
+        custom = copy.deepcopy(DEFAULTS)
+        custom["panels"]["group"] = {"mode": "custom", "selected": [plugin_node["id"], PANEL_MENU_ID]}
+
+        with pytest.raises(V2Error) as unconfirmed:
+            capture_bindings(context, store, identity, custom, confirm=False, catalog_fn=lambda *a, **kw: cat)
+        assert unconfirmed.value.code == "command_binding_confirmation"
+
+        bindings = capture_bindings(context, store, identity, custom, confirm=True, catalog_fn=lambda *a, **kw: cat)
+        assert bindings == {plugin_node["id"]: plugin_node["binding"]}
+        key = identity.settings_key
+        s_rev = store.mutate(key, 0, "alice", operation="save", patch={"panels": custom["panels"]})["revision"]
+        store.mutate(key, s_rev, "alice", operation="apply", bindings=bindings)
+        assert store.command_bindings(key) == bindings
+
+        kept = filter_pins(store, key, custom, cat)
+        assert kept["panels"]["group"]["selected"] == [plugin_node["id"]]
+        drifted = copy.deepcopy(cat)
+        drifted["nodes"] = [{**n, "binding": "drifted"} if n["id"] == plugin_node["id"] else n for n in cat["nodes"]]
+        assert filter_pins(store, key, custom, drifted)["panels"]["group"]["selected"] == []
+    finally:
+        store.close()

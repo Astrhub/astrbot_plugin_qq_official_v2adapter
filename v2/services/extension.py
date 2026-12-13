@@ -6,9 +6,9 @@ from astrbot.api.star import service_contract
 from astrbot.core.platform.message_session import MessageSession
 from astrbot.core.platform.message_type import MessageType
 
-from ..commands import collect_catalog
+from ..commands import collect_catalog, routed_configs
 from ..errors import V2Error
-from ..models import SCENES
+from ..models import SCENES, SessionRoute, text_id
 from .native import _arguments, _result
 
 
@@ -26,6 +26,14 @@ class QQExtension(Protocol):
 
     async def send_menu_keyboard(self, ref: dict, scene: str, query: str, options: dict | None = None) -> dict:
         """Send one kb menu for a signed chat reply. Does not return tickets or a client."""
+        ...
+
+    async def routed_catalogs(self, ref: dict, scene: str) -> dict:
+        """Return the primary scene catalog and unique routed config variants for conflict checks."""
+        ...
+
+    async def observed_targets(self, ref: dict, scene: str, targets: list[str]) -> dict:
+        """Check whether target OpenIDs have active, unexpired observations for this robot and scene."""
         ...
 
 
@@ -93,3 +101,39 @@ class ExtensionService:
                 raise V2Error("identity_mismatch", "The session does not match the signed reply source.", status=409)
         from ..help import deliver_menu_keyboard
         return _result(await deliver_menu_keyboard(self._runtime.owner, client, scene, origin, query))
+
+    async def routed_catalogs(self, ref: dict, scene: str) -> dict:
+        """Return the primary scene catalog and unique routed config variants for conflict checks."""
+        client, _options, _origin = self._bound(
+            ref, scene, None, set(), "routed_catalogs accepts no options.")
+        context = self._runtime.owner.context
+        catalogs = [collect_catalog(cfg, scene, context=context) for cfg in routed_configs(context, client.identity, scene)]
+        primary = catalogs[0]
+        seen, variants = set(), []
+        for catalog in catalogs:
+            version = catalog["version"]
+            if version not in seen:
+                seen.add(version)
+                variants.append(catalog)
+        return _result({"scene": scene, "primary": primary, "variants": variants})
+
+    async def observed_targets(self, ref: dict, scene: str, targets: list[str]) -> dict:
+        """Check whether target OpenIDs have active, unexpired observations for this robot and scene."""
+        client, _options, _origin = self._bound(
+            ref, scene, None, set(), "observed_targets accepts no options.")
+        targets = _arguments(targets)
+        if type(targets) is not list or len(targets) > 20 or any(type(t) is not str for t in targets):
+            raise V2Error("invalid_params", "Supply at most 20 string target identifiers.")
+        checked = [text_id(t) for t in targets]
+        if len(set(checked)) != len(checked):
+            raise V2Error("invalid_params", "Duplicate target identifiers are not accepted.")
+        store = getattr(self._runtime.owner, "messages", None)
+        if store is None or getattr(store, "closed", False):
+            raise V2Error("service_stopped", "Message state is unavailable.", status=503)
+        observed, missing = [], []
+        for target in checked:
+            if store.has_target(SessionRoute(client.identity.robot, scene, target)):
+                observed.append(target)
+            else:
+                missing.append(target)
+        return _result({"scene": scene, "observed": observed, "missing": missing})

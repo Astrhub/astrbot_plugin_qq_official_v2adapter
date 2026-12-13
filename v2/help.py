@@ -6,7 +6,7 @@ from urllib.parse import quote
 from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
 
-from .commands import collect_catalog
+from .commands import collect_catalog, filter_pins
 from .errors import V2Error, unsupported
 from .messaging.outbound import MARKDOWN_DENIED
 from .messaging.convert import ReplySource
@@ -199,7 +199,7 @@ def split_menu_query(query):
 
 def load_menu(owner, client, scene, config, body, admin, *, markdown):
     catalog = collect_catalog(config, scene, context=owner.context)
-    settings = owner.panels.filter_pins(client, owner.store.get(client.identity.settings_key)["applied"], catalog)
+    settings = filter_pins(owner.store, client.identity.settings_key, owner.store.get(client.identity.settings_key)["applied"], catalog)
     page = render_help(catalog, settings, body, admin=admin, markdown=markdown)
     return page, settings, catalog
 
@@ -312,9 +312,7 @@ async def deliver_navigation_menu(owner, event, ticket, tickets):
     if not keyboard_requested:
         raise V2Error("invalid_keyboard_command", "Navigation must target a kb menu query.")
     catalog = tickets.catalog(event.route)
-    settings = owner.store.get(event.bot.identity.settings_key)["applied"]
-    if getattr(owner, "panels", None) is not None:
-        settings = owner.panels.filter_pins(event.bot, settings, catalog)
+    settings = filter_pins(owner.store, event.bot.identity.settings_key, owner.store.get(event.bot.identity.settings_key)["applied"], catalog)
     admin = menu_is_admin(tickets.config(event.route), ticket["actor"])
     page = render_help(catalog, settings, body, admin=admin, markdown=True)
 

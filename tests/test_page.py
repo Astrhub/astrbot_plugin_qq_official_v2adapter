@@ -30,6 +30,7 @@ def test_control_view_singlefile_artifact_and_i18n_metadata():
     assert "LIKE 降级" in html and "LIKE fallback" in html
     assert "资料库" in html and "Profile store" in html
     assert "保存并应用资料库设置" in html and "Save and apply profile store settings" in html
+    assert "允许指令面板与菜单写操作" in html and "Allow command panel and menu write operations" in html
     assert "管理确认已过期，已刷新，请再点击一次。" in html
     assert "Management confirmation expired and was refreshed. Click again to continue." in html
     assert "管理确认已过期且刷新失败，请点击「刷新」后重试。" in html
@@ -113,6 +114,7 @@ def test_runtime_policy_placement_and_shared_draft_actions():
         "stream_timeout",
         "typing_enabled",
         "management_writes",
+        "panel_writes",
     ):
         assert f"state.extensions.{field}" in connection
         assert f"state.extensions.{field}" not in command

@@ -71,6 +71,7 @@ keyboard_enabled=false
 keyboard_execute=false
 ticket_ttl=120
 management_writes=false
+panel_writes=false
 ```
 
 `apply` 只应用到本地运行设置。远端菜单/面板需要额外的 `remote_menu_sync` 总开关、Pages 确认和操作账本校验。

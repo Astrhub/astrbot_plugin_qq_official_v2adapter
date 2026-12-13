@@ -94,10 +94,14 @@ class Management:
         self.store.db.execute("CREATE INDEX IF NOT EXISTS join_flag_protected ON join_flags(state) WHERE state NOT IN ('succeeded','observed_approved')")
         self.store.db.commit()
 
-    def check(self, *, write=False):
+    def check(self, *, write=False, panel=False):
         if self.closed:
             raise V2Error("service_stopped", "Management service is stopped.", status=503)
         self.http.check()
+        if panel:
+            if not self.settings().get("panel_writes", False):
+                raise V2Error("panel_writes_disabled", "Enable panel writes in the advanced WebUI first.", status=403)
+            return
         if write and not self.settings().get("management_writes", False):
             raise V2Error("management_disabled", "Enable named management writes in the advanced WebUI first.", status=403)
 

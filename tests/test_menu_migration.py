@@ -65,7 +65,7 @@ def test_catalog_marks_no_handler_as_menu_entry():
     assert "/v2menu system 0" in render_help(catalog, DEFAULTS, "home 0")["text"]
 
 
-def _menu_service(host, monkeypatch, settings, configs):
+def _menu_service(host, monkeypatch, settings, configs, *, bindings=None):
     handlers, plugins, _, _, _ = fixtures()
     for module, plugin in plugins.items():
         plugin.module_path = module
@@ -81,25 +81,21 @@ def _menu_service(host, monkeypatch, settings, configs):
         seen["key"] = key
         return {"applied": copy.deepcopy(settings)}
 
-    def filter_pins(instance, value, catalog):
-        seen["pins"] = True
-        page = copy.deepcopy(value)
-        page["title"] = "过滤后的菜单"
-        return page
+    def command_bindings(key):
+        seen["bindings"] = key
+        return dict(bindings or {})
 
     host.owner.context.get_config = get_config
     stars = list(host.owner.context.get_all_stars())
     host.owner.context.get_all_stars = lambda: [*stars, *plugins.values()]
-    host.owner.store = type("Store", (), {"get": staticmethod(get)})()
-    host.owner.panels = type("Panels", (), {"filter_pins": staticmethod(filter_pins)})()
+    host.owner.store = type("Store", (), {"get": staticmethod(get), "command_bindings": staticmethod(command_bindings)})()
+    host.owner.panels = None
     return ExtensionService(host), handlers, plugins, seen
 
 
 def _expected(handlers, plugins, settings, query, *, admin, markdown=False):
     catalog = collect_catalog({"wake_prefix": ["/"], "admins_id": ["user-one"]}, "group", handlers=handlers, plugins=plugins)
-    page_settings = copy.deepcopy(settings)
-    page_settings["title"] = "过滤后的菜单"
-    return {"text": render_help(catalog, page_settings, query, admin=admin, markdown=markdown)["text"], "markdown": markdown}
+    return {"text": render_help(catalog, copy.deepcopy(settings), query, admin=admin, markdown=markdown)["text"], "markdown": markdown}
 
 
 async def test_menu_page_admin_comes_from_the_verified_source(monkeypatch):
@@ -116,7 +112,7 @@ async def test_menu_page_admin_comes_from_the_verified_source(monkeypatch):
     ref = {"platform_id": "p", "generation": client.identity.generation, "owner_token": token}
     plain = await service.menu_page(ref, "group", "system", {"unified_msg_origin": origin})
     assert plain == _expected(handlers, plugins, DEFAULTS, "system", admin=False)
-    assert seen == {"umo": origin, "key": client.identity.settings_key, "pins": True}
+    assert seen == {"umo": origin, "key": client.identity.settings_key}
     route = SessionRoute(client.identity.robot, "group", "group-one", "user-one")
     source = ReplySource(route, client.identity.generation, "message", "dispatch", None, "index", 100, 101)
     binding = host.binding({"owner_token": token})
@@ -175,3 +171,24 @@ async def test_menu_page_rejects_keyboard_unbound_stale_and_self_reported_admin(
     with pytest.raises(V2Error) as scene:
         await service.menu_page(signed, "c2c", "system")
     assert scene.value.code == "stale_source"
+
+
+async def test_menu_page_filters_custom_pins_without_panel_service(monkeypatch):
+    host, client = runtime()
+    meta, consumer = publish(host)
+    token = await bind(host, meta, consumer)
+    handlers, plugins, _, _, _ = fixtures()
+    catalog = collect_catalog({"wake_prefix": ["/"]}, "group", handlers=handlers, plugins=plugins)
+    plugin_node = next(n for n in catalog["nodes"] if n["name"] == "plugin")
+    sys_node = next(n for n in catalog["nodes"] if n["system"] and not n["group"])
+    settings = copy.deepcopy(DEFAULTS)
+    settings["panels"]["group"] = {"mode": "custom", "selected": [plugin_node["id"], sys_node["id"]]}
+
+    service, _, _, seen = _menu_service(
+        host, monkeypatch, settings, lambda umo=None: {"wake_prefix": ["/"], "admins_id": []},
+        bindings={plugin_node["id"]: plugin_node["binding"], sys_node["id"]: "stale-binding"},
+    )
+    ref = {"platform_id": "p", "generation": client.identity.generation, "owner_token": token}
+    home = await service.menu_page(ref, "group", "home 0")
+    assert seen["bindings"] == client.identity.settings_key
+    assert "\nplugin\n" in home["text"] and "\nhelp\n" not in home["text"]

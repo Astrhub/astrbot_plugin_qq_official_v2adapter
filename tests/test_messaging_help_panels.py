@@ -432,3 +432,104 @@ async def test_capture_does_not_bind_the_panel_menu_identity(panel_env, monkeypa
     assert "command_binding_confirmation" not in plan["issues"]
     assert "menu_entry_unavailable_or_ambiguous" not in plan["issues"]
     assert [item["name"] for item in plan["payload"]["panel"]["items"]] == ["/plugin", "/v2menu"]
+
+
+async def test_export_panel_snapshot_blockers_auth_and_standalone_menu_pins(panel_env, monkeypatch):
+    import json
+
+    from v2 import web_api as web_api_mod
+    from v2.help import deliver_navigation_menu, load_menu
+    from v2.panels import export_panel_snapshot
+    from v2.web_api import ControlAPI
+
+    e = panel_env
+    e.owner.panels = e.service
+    platform_id = e.instance.identity.platform_id
+    e.owner.context.get_config = lambda umo=None: {
+        "platform": [{"id": platform_id, "type": "qq_official_v2", "appid": e.instance.identity.robot.appid,
+                      "secret": "export-secret-must-not-leak", "enable": True, "intents": 0, "shard_mode": "auto"}],
+        "wake_prefix": ["/"],
+    }
+
+    # Initial clean snapshot is migratable.
+    initial = export_panel_snapshot(e.owner, platform_id, e.instance.identity)
+    assert initial["schema_version"] == 1 and initial["migratable"] is True
+    assert "export-secret-must-not-leak" not in str(initial)
+
+    # Enable group panel -> blocker legacy_scope_enabled until disabled.
+    created = await enable(e)
+    enabled_snap = export_panel_snapshot(e.owner, platform_id, e.instance.identity)
+    assert not enabled_snap["migratable"]
+    assert enabled_snap["managed_panels"]["group"]["blockers"] == ["legacy_scope_enabled"]
+
+    # After disabling, settled panel is cleanly migratable even when owner.panels is None.
+    e.service.disable(e.instance, "group", confirm=True)
+    e.owner.config["webui_enabled"] = True
+    settled = export_panel_snapshot(e.owner, platform_id, e.instance.identity)
+    assert settled["migratable"] is True
+    assert settled["managed_panels"]["group"]["panel_id"] == created["panel_id"]
+    assert settled["managed_panels"]["group"]["previous"] and settled["managed_panels"]["group"]["intent"]
+
+    e.owner.panels = None
+    assert export_panel_snapshot(e.owner, platform_id, e.instance.identity) == settled
+
+    # Verify unresolved blockers: pending, writing/unknown, manual override, and foreign owner.
+    robot = robot_key(e.instance.identity.robot)
+    base = e.service.state(e.instance, "group")
+    for label, patch, expected_blocker, op_key, op_val in (
+        ("writing", {"state": "writing", "pending": {"op_id": "op-w"}}, "unresolved_state", "pending_op_id", "op-w"),
+        ("manual", {"state": "paused", "manual": {"op_id": "op-m"}}, "unconfirmed_manual_override", "manual_op_id", "op-m"),
+        ("foreign", {"platform_id": "other-instance"}, "foreign_owner", None, None),
+    ):
+        broken = copy.deepcopy(base)
+        broken.update(patch)
+        e.owner.messages.db.execute("INSERT OR REPLACE INTO panels VALUES(?,?,?)", (robot, "group", json.dumps(broken)))
+        e.owner.messages.db.commit()
+        snap = export_panel_snapshot(e.owner, platform_id, e.instance.identity)
+        assert not snap["migratable"], label
+        assert expected_blocker in snap["managed_panels"]["group"]["blockers"], label
+        if op_key:
+            assert snap["managed_panels"]["group"][op_key] == op_val, label
+
+    # Restore clean disabled row and verify ControlAPI GET /panels/export + admin auth boundary.
+    e.owner.messages.db.execute("INSERT OR REPLACE INTO panels VALUES(?,?,?)", (robot, "group", json.dumps(base)))
+    e.owner.messages.db.commit()
+    api = ControlAPI(e.owner)
+    monkeypatch.setattr(web_api_mod, "request", SimpleNamespace(method="GET", query={"platform_id": platform_id}, _get_current=lambda: None))
+    monkeypatch.setattr(web_api_mod, "require_admin", lambda ctx: (_ for _ in ()).throw(V2Error("admin_required", "admin required", status=403)))
+    denied = await api.handle("panel_export")
+    assert denied.status_code == 403
+
+    monkeypatch.setattr(web_api_mod, "require_admin", lambda ctx: "admin")
+    ok = await api.handle("panel_export")
+    assert ok.status_code == 200
+    body = json.loads(bytes(ok.body))
+    assert body["migratable"] is True and body["managed_panels"]["group"]["panel_id"] == created["panel_id"]
+    assert "export-secret-must-not-leak" not in bytes(ok.body).decode()
+
+    # load_menu and deliver_navigation_menu filter custom pins when owner.panels is None.
+    monkeypatch.setattr("v2.help.collect_catalog", lambda cfg, scene, **kwargs: collect_catalog(cfg, scene, handlers=e.handlers, plugins=e.plugins))
+    plugin_node = next(n for n in collect_catalog({"wake_prefix": ["/"]}, "group", handlers=e.handlers, plugins=e.plugins)["nodes"] if n["name"] == "plugin")
+    key = e.instance.identity.settings_key
+    rev = e.settings.mutate(key, 0, "admin", operation="save", patch={"panels": {"group": {"mode": "custom", "selected": [plugin_node["id"], PANEL_MENU_ID]}}})["revision"]
+    e.settings.mutate(key, rev, "admin", operation="apply", bindings={plugin_node["id"]: plugin_node["binding"]})
+    fake_client = SimpleNamespace(identity=e.instance.identity)
+    page, _, _ = load_menu(e.owner, fake_client, "group", {"wake_prefix": ["/"]}, "home 0", False, markdown=False)
+    assert "\nplugin\n" in page["text"] and any(item["id"] == plugin_node["id"] for item in page["items"])
+
+    sent = []
+    class FakeTickets:
+        def catalog(self, route):
+            return collect_catalog({"wake_prefix": ["/"]}, route.scene, handlers=e.handlers, plugins=e.plugins)
+        def config(self, route):
+            return {"wake_prefix": ["/"], "admins_id": []}
+    event = SimpleNamespace(
+        route=SimpleNamespace(scene="group"),
+        bot=fake_client,
+        send=lambda chain: sent.append(chain.chain[0].text),
+    )
+    async def send_async(chain):
+        sent.append(chain.chain[0].text)
+    event.send = send_async
+    await deliver_navigation_menu(e.owner, event, {"node_command": "/v2menu", "command": "/v2menu kb home 0", "actor": "u1"}, FakeTickets())
+    assert sent and 'show="plugin"' in sent[-1]

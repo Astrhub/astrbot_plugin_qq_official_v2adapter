@@ -29,7 +29,7 @@ export const KNOWN_INTENT_BITS = [
 
 export const RUNTIME_POLICY_KEYS = [
   "media_max_bytes", "stream_fallback", "stream_max_chars", "stream_timeout",
-  "typing_enabled", "management_writes",
+  "typing_enabled", "management_writes", "panel_writes",
 ];
 
 export const COMMAND_EXTENSION_KEYS = ["ticket_ttl", "keyboard_enabled", "keyboard_execute"];

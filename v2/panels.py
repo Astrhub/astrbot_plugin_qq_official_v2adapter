@@ -1,17 +1,25 @@
 """Opt-in robot-wide panel ownership; unknown writes reconcile without recreation."""
 import asyncio
 import copy
-import fnmatch
 import hashlib
 import json
 import math
 import sqlite3
 import time
 from email.utils import parsedate_to_datetime
+from types import SimpleNamespace
 from urllib.parse import quote
 from uuid import uuid4
 
-from .commands import PANEL_MENU_ID, collect_catalog, panel_preview, validate_panel_payload
+from .commands import (
+    PANEL_MENU_ID,
+    capture_bindings as capture_command_bindings,
+    collect_catalog,
+    filter_pins as filter_command_pins,
+    panel_preview,
+    routed_configs,
+    validate_panel_payload,
+)
 from .errors import V2Error
 from .extensions.state import digest as ledger_digest
 from .messaging.store import robot_key
@@ -19,26 +27,77 @@ from .models import SCENES, SessionRoute, text_id
 from .protocol import ONCE_RETRY_CODES, RequestSpec
 
 
-def routed_configs(context, identity, scene):
-    base_umo = str(SessionRoute(identity.robot, scene, "*").public_session(identity.platform_id, sender="*"))
-    plat, msg_type, _ = base_umo.split(":", 2)
-    try:
-        primary = context.get_config(base_umo)
-    except TypeError:
-        primary = context.get_config()
-    configs = [primary]
-    manager = getattr(context, "astrbot_config_mgr", None)
-    confs = getattr(manager, "confs", {}) or {}
-    router = getattr(manager, "ucr", None)
-    routing = getattr(router, "umop_to_conf_id", None)
-    if isinstance(routing, dict):
-        for pattern, conf_id in routing.items():
-            parts = pattern.split(":", 2) if isinstance(pattern, str) else []
-            if len(parts) == 3 and (parts[0] in ("", "*") or fnmatch.fnmatchcase(plat, parts[0])) and (parts[1] in ("", "*") or fnmatch.fnmatchcase(msg_type, parts[1])):
-                cfg = confs.get(conf_id)
-                if cfg is not None and all(cfg is not item for item in configs):
-                    configs.append(cfg)
-    return configs
+def export_panel_snapshot(owner, platform_id, identity):
+    """Build a read-only JSON migration snapshot of legacy panel drafts, bindings and ownership state."""
+    if owner.store is None or getattr(owner.store, "closed", False):
+        raise V2Error("service_stopped", "Settings service is stopped.", status=503)
+    if owner.messages is not None and getattr(owner.messages, "closed", False):
+        raise V2Error("service_stopped", "Message state is closed.", status=503)
+    settings = owner.store.get(identity.settings_key)
+    bindings = owner.store.command_bindings(identity.settings_key)
+    robot = robot_key(identity.robot)
+    target = SimpleNamespace(identity=identity)
+    default_row = {"state": "not_managed", "enabled": False, "panel_id": None, "previous": None, "pending": None, "error": None}
+    has_panels_table = False
+    if owner.panels is None and owner.messages is not None:
+        has_panels_table = owner.messages.db.execute("SELECT 1 FROM sqlite_master WHERE name='panels'").fetchone() is not None
+
+    def read_scene(scene):
+        if owner.panels is not None:
+            return owner.panels.state(target, scene)
+        if has_panels_table:
+            row = owner.messages.db.execute("SELECT body FROM panels WHERE robot=? AND scene=?", (robot, scene)).fetchone()
+            if row is not None:
+                return json.loads(row[0])
+        return copy.deepcopy(default_row)
+
+    managed_panels = {}
+    for scene in SCENES:
+        raw = read_scene(scene)
+        pending = raw.get("pending")
+        manual = raw.get("manual")
+        blockers = []
+        if raw.get("state") in {"writing", "unknown"}:
+            blockers.append("unresolved_state")
+        if pending:
+            blockers.append("pending_write")
+        if manual:
+            blockers.append("unconfirmed_manual_override")
+        if raw.get("platform_id") not in (None, platform_id):
+            blockers.append("foreign_owner")
+        if raw.get("enabled") is True:
+            blockers.append("legacy_scope_enabled")
+        managed_panels[scene] = {
+            "state": raw.get("state", "not_managed"),
+            "enabled": raw.get("enabled") is True,
+            "platform_id": raw.get("platform_id"),
+            "panel_id": raw.get("panel_id"),
+            "intent": copy.deepcopy(raw.get("intent")),
+            "previous": copy.deepcopy(raw.get("previous")),
+            "has_pending": bool(pending),
+            "pending_op_id": pending.get("op_id") if isinstance(pending, dict) else None,
+            "has_manual": bool(manual),
+            "manual_op_id": manual.get("op_id") if isinstance(manual, dict) else None,
+            "fingerprint": raw.get("fingerprint"),
+            "checked": raw.get("checked"),
+            "migratable": not blockers,
+            "blockers": blockers,
+        }
+    return {
+        "schema_version": 1,
+        "platform_id": platform_id,
+        "identity": {"appid": identity.robot.appid, "environment": identity.robot.environment},
+        "remote_menu_sync": owner.config.get("remote_menu_sync") is True,
+        "migratable": all(item["migratable"] for item in managed_panels.values()),
+        "settings": {
+            "revision": settings["revision"],
+            "applied_revision": settings["applied_revision"],
+            "draft_panels": copy.deepcopy(settings["draft"]["panels"]),
+            "applied_panels": copy.deepcopy(settings["applied"]["panels"]),
+        },
+        "command_bindings": bindings,
+        "managed_panels": managed_panels,
+    }
 
 
 def digest(value):
@@ -169,29 +228,12 @@ class PanelService:
         return first
 
     def capture_bindings(self, instance, settings, *, confirm=False):
-        selected = {n for p in settings["panels"].values() if p["mode"] == "custom" for n in p["selected"] if n != PANEL_MENU_ID}
-        nodes = {}
-        for scene in SCENES:
-            cfgs = routed_configs(self.owner.context, instance.identity, scene)
-            cfg = next((c for c in cfgs if isinstance(c, dict) and c.get("plugin_set") != []), cfgs[0])
-            nodes.update({n["id"]: n for n in collect_catalog(cfg, scene, context=self.owner.context)["nodes"]})
-        key = instance.identity.settings_key
-        current = dict(self.owner.store.db.execute("SELECT handler,binding FROM command_bindings WHERE settings_key=?", (key,)))
-        changes = [identity for identity in selected if identity not in nodes or current.get(identity) != nodes[identity]["binding"]]
-        if changes and confirm is not True:
-            raise V2Error("command_binding_confirmation", "Confirm the current handler sources and parameters before binding selected shortcuts.", status=409)
-        if any(identity not in nodes or not nodes[identity]["binding"] for identity in selected):
-            raise V2Error("command_unavailable", "A selected command source is unavailable.", status=409)
-        return {identity: nodes[identity]["binding"] for identity in selected}
+        return capture_command_bindings(
+            self.owner.context, self.owner.store, instance.identity, settings,
+            confirm=confirm, catalog_fn=collect_catalog)
 
     def filter_pins(self, instance, settings, catalog):
-        value = copy.deepcopy(settings)
-        selected = value["panels"][catalog["scene"]]
-        if selected["mode"] == "custom":
-            bindings = dict(self.owner.store.db.execute("SELECT handler,binding FROM command_bindings WHERE settings_key=?", (instance.identity.settings_key,)))
-            nodes = {node["id"]: node for node in catalog["nodes"]}
-            selected["selected"] = [identity for identity in selected["selected"] if identity in nodes and nodes[identity]["binding"] and bindings.get(identity) == nodes[identity]["binding"]]
-        return value
+        return filter_command_pins(self.owner.store, instance.identity.settings_key, settings, catalog)
 
     def plan(self, instance, scene, *, target_type="all", targets=None, menu_only=False):
         if scene not in SCENES or type(menu_only) is not bool or target_type not in {"all", "specific"}:
