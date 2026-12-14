@@ -8,7 +8,7 @@
 | [`qq-onebot`](../../contract/qq-onebot/__init__.pyi) | 通过 `call_action(ref, action, params)` 调用支持的 OneBot v11 OpenID 子集 |
 | [`qq-events`](../../contract/qq-events/__init__.pyi) | 绑定消费插件、订阅事件、查询收件进度、签发按钮 |
 | [`qq-transfers`](../../contract/qq-transfers/__init__.pyi) | 使用任务 ID 分片上传或分段输入文本流 |
-| [`qq-extension`](../../contract/qq-extension/__init__.pyi) | 读取命令目录与路由变体、检查已观测目标、返回 v2menu 帮助文本，并代发已签名回复引用上的 kb 键盘 |
+| [`qq-extension`](../../contract/qq-extension/__init__.pyi) | 读取命令目录与路由变体、检查已观测目标、返回 v2menu 帮助文本，代发已签名回复引用上的 kb 键盘，并只读查询面板写入开关与旧托管阻断 |
 
 表中的 `.pyi` 供查阅签名和静态类型检查，不是运行时导入入口。例如，在宿主事件处理函数中查询当前 QQ 实例的状态，不需要先绑定消费方：
 
@@ -157,6 +157,8 @@ class Demo(Star):
 13 个 `qq_v2_*` 群工具与 `v2menu`（普通文本、Markdown 与 `kb`）聊天菜单入口已全部迁移至可选扩展插件，本体不再注册 `v2menu` 命令或群工具，继续保留 `qq-native`、`qq-extension`、键盘票据与点击分发、平台账本及托管面板。
 
 `qq-extension.routed_catalogs(ref, scene)` 返回该实例在当前场景下的主目录 `primary` 与按 `version` 去重后的宿主路由配置变体 `variants`（仅传普通目录 JSON，不暴露底层配置映射）。`qq-extension.observed_targets(ref, scene, targets)` 核对最多 20 个不重复目标 OpenID 是否存在本机器人未过期的实聊观测，分别返回 `observed` 与 `missing` 列表，不暴露原始会话或消息元数据。
+
+`qq-extension.panel_status(ref, scene)` 只读返回三组状态：已应用设置中的 `panel_writes`（草稿未 apply 时仍为 `false`）、本体开关 `remote_menu_sync`，以及该机器人在所选场景的旧托管摘要 `legacy`（`state`、`enabled`、`foreign_owner`、`has_panel`、`has_pending`、`has_manual`、`migratable`、`blockers`）和四场景汇总 `robot_legacy_migratable`、`robot_legacy_blockers`。该调用使用与导出快照相同的读取逻辑，不向 QQ 发送请求，不返回面板 ID、操作 ID、其他实例的平台 ID、token 或原始配置；消息库、面板协调器或扩展账本缺失、已关闭或不可靠时报错，不返回默认值。扩展账本中存在本机器人未完成的 `panel_sync` 操作时，`robot_legacy_migratable` 为 `false`，`robot_legacy_blockers` 包含 `unresolved_legacy_op`，且不返回对应的操作 ID。
 
 ## 具名调用与操作结果
 

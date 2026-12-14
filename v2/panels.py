@@ -27,14 +27,27 @@ from .models import SCENES, SessionRoute, text_id
 from .protocol import ONCE_RETRY_CODES, RequestSpec
 
 
-def export_panel_snapshot(owner, platform_id, identity):
-    """Build a read-only JSON migration snapshot of legacy panel drafts, bindings and ownership state."""
+def legacy_panel_rows(owner, platform_id, identity, *, require_messages=False):
+    """Read the four legacy managed-panel rows with their migration blockers.
+
+    With require_messages, fail closed when the message store, the panel
+    coordinator or the extension ledger that owns those rows is missing, closed
+    or unreliable.
+    """
     if owner.store is None or getattr(owner.store, "closed", False):
         raise V2Error("service_stopped", "Settings service is stopped.", status=503)
     if owner.messages is not None and getattr(owner.messages, "closed", False):
         raise V2Error("service_stopped", "Message state is closed.", status=503)
-    settings = owner.store.get(identity.settings_key)
-    bindings = owner.store.command_bindings(identity.settings_key)
+    if require_messages:
+        if owner.messages is None:
+            raise V2Error("service_stopped", "Message state is unavailable.", status=503)
+        if owner.panels is not None and getattr(owner.panels, "closed", False):
+            raise V2Error("service_stopped", "Panel synchronization is stopped.", status=503)
+        ledger = getattr(owner, "extension_state", None)
+        if ledger is None or getattr(ledger, "closed", False):
+            raise V2Error("service_stopped", "Extension operations are stopped.", status=503)
+        if getattr(ledger, "storage_failed", False):
+            raise V2Error("extension_storage_unavailable", "Extension state is not reliable.", status=503)
     robot = robot_key(identity.robot)
     target = SimpleNamespace(identity=identity)
     default_row = {"state": "not_managed", "enabled": False, "panel_id": None, "previous": None, "pending": None, "error": None}
@@ -83,6 +96,23 @@ def export_panel_snapshot(owner, platform_id, identity):
             "migratable": not blockers,
             "blockers": blockers,
         }
+    return managed_panels
+
+
+def unresolved_panel_sync(owner, identity):
+    """Return whether the ledger still holds an unfinished panel write for this robot."""
+    row = owner.messages.db.execute(
+        "SELECT 1 FROM extension_ops WHERE robot=? AND kind='panel_sync' AND state IN ('reserved','in_flight','unknown','partial') LIMIT 1",
+        (robot_key(identity.robot),),
+    ).fetchone()
+    return row is not None
+
+
+def export_panel_snapshot(owner, platform_id, identity):
+    """Build a read-only JSON migration snapshot of legacy panel drafts, bindings and ownership state."""
+    managed_panels = legacy_panel_rows(owner, platform_id, identity)
+    settings = owner.store.get(identity.settings_key)
+    bindings = owner.store.command_bindings(identity.settings_key)
     return {
         "schema_version": 1,
         "platform_id": platform_id,
