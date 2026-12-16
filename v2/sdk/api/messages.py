@@ -68,7 +68,7 @@ class NativeMessageMixin:
             manager = state.management
             if manager is None:
                 raise not_ready()
-            manager.check(write=True)
+            manager.check()
         route = self._client.route_for(scene, target) if scene is not None and (allow_message or kind.startswith("recall_") or kind == "patch_guild_message") else None
         if route is not None:
             state.sender.check(route, None)
@@ -115,7 +115,7 @@ class NativeMessageMixin:
             if allow_panel:
                 state.management.check(panel=True)
             elif not allow_message:
-                state.management.check(write=True)
+                state.management.check()
             if route is not None:
                 state.sender.check(route, None)
         await state.extension_state.execute(state.http,

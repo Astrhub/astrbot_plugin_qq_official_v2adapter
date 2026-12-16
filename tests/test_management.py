@@ -20,7 +20,6 @@ async def management(config, tmp_path):
     clock, calls, modes = [NOW], [], []
     store = MessageStore(tmp_path / "state", clock=lambda: clock[0])
     state = ExtensionStore(store)
-    policy = {"management_writes": True}
     async def handle(request):
         if request.path == "/app/getAppAccessToken":
             return web.json_response({"access_token": "management-fixture", "expires_in": 7200})
@@ -62,9 +61,9 @@ async def management(config, tmp_path):
         raise AssertionError(request.path)
     async with upstream(handle) as base:
         http = HTTPTransport(identity, config["secret"], session_factory=lambda: MappedSession(base))
-        service = Management(identity, http, state, store, settings=lambda: policy)
+        service = Management(identity, http, state, store)
         try:
-            yield SimpleNamespace(service=service, policy=policy, calls=calls, modes=modes, clock=clock, store=store, state=state, http=http)
+            yield SimpleNamespace(service=service, calls=calls, modes=modes, clock=clock, store=store, state=state, http=http)
         finally:
             await service.close()
             await state.close()
@@ -98,20 +97,15 @@ async def test_legacy_management_rate_rows_do_not_delay_server_requests(manageme
     assert any(method == "POST" and path.endswith("restrict_chat_setting") for method, path, *_ in m.calls)
 
 
-async def test_ban_update_unban_and_write_gate(management):
+async def test_ban_update_unban(management):
     m = management
     await m.service.group_ban("g", "u", 60, operation_id="ban")
     assert m.calls[-1][3]["members"] == [{"op": "update", "member_openid": "u", "mute_expire_at": "2027-01-15T08:01:00+00:00"}]
     await m.service.group_ban("g", "u", 0, operation_id="unban")
     assert m.calls[-1][3]["members"] == [{"op": "del", "member_openid": "u", "mute_expire_at": ""}]
-    before = len(m.calls)
     for duration in (-1, True, 2592001):
         with pytest.raises(V2Error):
             await m.service.group_ban("g", "u", duration)
-    m.policy["management_writes"] = False
-    with pytest.raises(V2Error):
-        await m.service.group_kick("g", ["u"])
-    assert len(m.calls) == before
 
 
 async def test_kick_blacklist_is_refused_before_any_write(management):

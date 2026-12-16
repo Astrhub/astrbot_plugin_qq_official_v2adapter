@@ -94,16 +94,12 @@ class Management:
         self.store.db.execute("CREATE INDEX IF NOT EXISTS join_flag_protected ON join_flags(state) WHERE state NOT IN ('succeeded','observed_approved')")
         self.store.db.commit()
 
-    def check(self, *, write=False, panel=False):
+    def check(self, *, panel=False):
         if self.closed:
             raise V2Error("service_stopped", "Management service is stopped.", status=503)
         self.http.check()
-        if panel:
-            if not self.settings().get("panel_writes", False):
-                raise V2Error("panel_writes_disabled", "Enable panel writes in the advanced WebUI first.", status=403)
-            return
-        if write and not self.settings().get("management_writes", False):
-            raise V2Error("management_disabled", "Enable named management writes in the advanced WebUI first.", status=403)
+        if panel and not self.settings().get("panel_writes", False):
+            raise V2Error("panel_writes_disabled", "Enable panel writes in the advanced WebUI first.", status=403)
 
     async def _read(self, path, *, params=None, guard=None):
         self.check()
@@ -125,7 +121,7 @@ class Management:
             self.tasks.discard(task)
 
     async def _write(self, method, path, body, *, kind, operation_id=None, validate=empty, params=None, guard=None):
-        self.check(write=True)
+        self.check()
         body, params = copy.deepcopy(body), copy.deepcopy(params)
         task = asyncio.current_task()
         if task not in self.tasks and len(self.tasks) >= 16:
@@ -133,7 +129,7 @@ class Management:
         self.tasks.add(task)
         try:
             def before():
-                self.check(write=True)
+                self.check()
                 if guard is not None:
                     guard()
             return await self.state.execute(self.http, RequestSpec(self.identity.robot.environment, method, path, json_body=body, params=params),
@@ -266,7 +262,7 @@ class Management:
         ident(user)
         if type(duration) is not int or not 0 <= duration <= 30 * 86400:
             raise V2Error("invalid_duration", "Group mute duration must be 0..2592000 seconds.")
-        self.check(write=True)
+        self.check()
         binding = digest(["group_ban", group, user, duration])
         path = f"/v2/groups/{ident(group)}/restrict_chat_setting"
         if operation_id is not None:
@@ -315,7 +311,7 @@ class Management:
             # QQ removed the removal-time blacklist field; refuse the choice explicitly instead of dropping it.
             raise unsupported("QQ no longer accepts a blacklist choice on group removal; use the member blacklist action instead.")
         users = list(users)
-        self.check(write=True)
+        self.check()
         def validate(data):
             if not isinstance(data, dict) or data.get("remove_members_result") != "success":
                 invalid()
@@ -359,7 +355,7 @@ class Management:
         return [{**row, "flag": self.observe_request(group, row, fresh_read=True)} for row in rows]
 
     async def approve(self, flag, *, approve, reason="", blacklist=False, guard=None):
-        self.check(write=True)
+        self.check()
         if type(approve) is not bool or type(blacklist) is not bool or not isinstance(reason, str) or len(reason) > 200 or approve and (reason or blacklist):
             raise V2Error("invalid_approval", "Approval requires explicit booleans; rejection-only fields cannot accompany approval.")
         if not isinstance(flag, str) or not 1 <= len(flag) <= 512:

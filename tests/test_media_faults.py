@@ -190,7 +190,7 @@ async def test_delete_window_starts_at_message_wire_not_media_preparation(media)
     chat = convert_chat(m.identity, RawEnvelope(chat_payload(), NOW))
     m.store.observe(chat)
     sender = SendingCore(m.identity, m.http, m.store, is_online=lambda: True, media=m.service)
-    management = Management(m.identity, m.http, m.state, m.store, settings=lambda: {"management_writes": True})
+    management = Management(m.identity, m.http, m.state, m.store)
     m.modes[:] = ["slow_upload"]
     try:
         result = await sender.send(chat.route, [MediaInput("image", "base64://" + base64.b64encode(PNG).decode())], source=chat.source)

@@ -321,7 +321,6 @@ onBeforeUnmount(() => { window.removeEventListener("pagehide", leave); leave(); 
           <label>{{ t("conn.streamTimeout") }}<input v-model.number="state.extensions.stream_timeout" type="number" min="1" max="180"></label>
         </div>
         <label class="check-row"><input v-model="state.extensions.typing_enabled" type="checkbox"> {{ t("conn.typingEnabled") }}</label>
-        <label class="check-row"><input v-model="state.extensions.management_writes" type="checkbox"> {{ t("conn.managementWrites") }}</label>
         <label class="check-row"><input v-model="state.extensions.panel_writes" type="checkbox"> {{ t("conn.panelWrites") }}</label>
       </fieldset>
 

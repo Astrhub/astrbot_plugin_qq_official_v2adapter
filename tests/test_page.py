@@ -113,7 +113,6 @@ def test_runtime_policy_placement_and_shared_draft_actions():
         "stream_max_chars",
         "stream_timeout",
         "typing_enabled",
-        "management_writes",
         "panel_writes",
     ):
         assert f"state.extensions.{field}" in connection

@@ -14,11 +14,11 @@ EXTENSION_DEFAULTS = {
     "media_max_bytes": 32_000_000,
     "stream_fallback": "aggregate", "stream_max_chars": 4096, "stream_timeout": 120,
     "typing_enabled": False, "keyboard_enabled": False, "keyboard_execute": False,
-    "ticket_ttl": 120, "management_writes": False, "panel_writes": False,
+    "ticket_ttl": 120, "panel_writes": False,
 }
 RUNTIME_EXTENSION_KEYS = frozenset({
     "media_max_bytes", "stream_fallback", "stream_max_chars", "stream_timeout",
-    "typing_enabled", "management_writes", "panel_writes",
+    "typing_enabled", "panel_writes",
 })
 DEFAULTS = {
     "schema_version": 2, "title": "机器人菜单", "extensions": copy.deepcopy(EXTENSION_DEFAULTS),
@@ -64,7 +64,7 @@ def validate_settings(value):
         value = {**value, "extensions": options}
     if not isinstance(options, dict) or options.keys() != EXTENSION_DEFAULTS.keys():
         invalid("Only documented advanced options are accepted.")
-    for key in ("typing_enabled", "keyboard_enabled", "keyboard_execute", "management_writes", "panel_writes"):
+    for key in ("typing_enabled", "keyboard_enabled", "keyboard_execute", "panel_writes"):
         if type(options[key]) is not bool:
             invalid("Advanced capability switches must be booleans.")
     for key, low, high in (("media_max_bytes", 1, 200_000_000), ("stream_max_chars", 1, 4096), ("stream_timeout", 1, 180), ("ticket_ttl", 30, 300)):

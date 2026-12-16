@@ -109,7 +109,6 @@ Pages 的本地设置支持草稿、应用、回滚和版本恢复。常用默�
 | `keyboard_enabled` | `false` |
 | `keyboard_execute` | `false` |
 | `ticket_ttl` | `120` 秒 |
-| `management_writes` | `false` |
 | `panel_writes` | `false` |
 
 `apply` 只应用到本地运行设置。远端菜单和面板还需要开启 `remote_menu_sync`，并在 Pages 中确认具体作用域。
@@ -169,7 +168,7 @@ v2menu kb
 - QQ 权限、配额和频控以当次服务端响应为准。
 - QQ 使用场景专用 OpenID 和官方 ID；不要把 QQ 号、群号或频道 ID 互相替换。
 - 超时、断线、`unknown`、`result_unknown` 或部分成功不会自动重放。先用原 `operation_id` 查询状态。
-- 管理写操作和按钮回调默认关闭，开启后仍需满足当前实例、会话、操作者和 QQ 权限条件。
+- 按钮回调键盘默认关闭，开启后仍需满足当前实例、会话、操作者和 QQ 权限条件。
 - Webhook 收到 HTTP 200 只表示请求验签并进入接收流程，不代表消息已经完成 AstrBot 投递。
 
 常见错误和处理方法见 [开发者排障](docs/development/troubleshooting.md)。

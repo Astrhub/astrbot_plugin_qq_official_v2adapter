@@ -54,14 +54,12 @@ async def native(tmp_path):
             return SimpleNamespace(data=data, status=200, trace_id="fixture-trace")
     http = HTTP()
     sender = SendingCore(identity, http, store, is_online=lambda: True, ws_online=lambda: True)
-    policy = {"management_writes": True, "panel_writes": True}
+    policy = {"panel_writes": True}
     class Management:
-        def check(self, *, write=False, panel=False):
+        def check(self, *, panel=False):
             http.check()
             if panel and not policy["panel_writes"]:
                 raise V2Error("panel_writes_disabled", "fixture", status=403)
-            if write and not policy["management_writes"]:
-                raise V2Error("management_disabled", "fixture", status=403)
     state = ClientState(identity)
     state.http, state.sender, state.extension_state, state.management = http, sender, extension, Management()
     client = V2Client(identity, state=state)
@@ -265,7 +263,6 @@ async def test_native_mutations_are_scoped_reuse_ledger_and_allow_offline_rest(n
     ):
         m = native
         m.calls.clear()
-        m.policy["management_writes"] = True
         op_id = f"action-{name}"
         result = await getattr(m.client.api, name)(*args, operation_id=op_id)
         assert m.calls[-1][:3] == (method, url, body)
@@ -274,13 +271,9 @@ async def test_native_mutations_are_scoped_reuse_ledger_and_allow_offline_rest(n
             assert m.extension.operation(m.client.identity.robot, op_id)["result"] == {"guild_id": "DM-1"}
         else:
             assert result == {}
-        m.policy["management_writes"] = False
-        with pytest.raises(V2Error) as disabled:
-            await getattr(m.client.qq, name)(*args, operation_id=op_id)
-        assert disabled.value.code == "management_disabled" and len(m.calls) == 1
+        assert len(m.calls) == 1
 
     m = native
-    m.policy["management_writes"] = True
     m.client._state.sender.is_online = lambda: False
     m.client._state.sender.ws_online = lambda: False
     for name, args, url, body in (

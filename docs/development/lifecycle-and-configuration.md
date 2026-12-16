@@ -72,7 +72,6 @@ typing_enabled=false
 keyboard_enabled=false
 keyboard_execute=false
 ticket_ttl=120
-management_writes=false
 panel_writes=false
 ```
 
