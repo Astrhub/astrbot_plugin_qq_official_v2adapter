@@ -1,4 +1,4 @@
-<!-- 来源: https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_info.get.html · 抓取 2026-11-24 -->
+<!-- 来源: https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_info.get.html · 抓取 2026-12-17 -->
 
 # 获取群基本信息
 
@@ -12,7 +12,7 @@
 | --- | --- |
 | HTTP URL | /v2/groups/{group_openid}/info |
 | HTTP Method | GET |
-| 接口频率限制 | 30 QPM |
+| 接口频率限制 | 30 QPS |
 
 ## 路径参数
 
@@ -35,14 +35,16 @@ GET /v2/groups/3E5D8A1F7B2C9E4D6A0F1B3C5D7E9F2A/info
 | 名称 | 类型 | 描述 |
 | --- | --- | --- |
 | group_openid | string | 群 OpenID |
-| union_group_openid | string | 跨应用关联群openid，当绑定了3方应用时有效 |
 | group_name | string | 群名称 |
 | group_finger_memo | string | 群简介 |
 | group_class_text | string | 群分类 |
 | group_tags | []string | 群标签列表 |
 | group_member_num | integer | 群成员人数 |
+| union_group_openid | string | 跨应用关联群openid，当绑定了3方应用时有效 |
+| owner_openid | string | 群主 openid |
+| owner_union_openid | string | 群主在应用/开放平台下的统一标识（如有） |
 
-> 本地校注（changelog 20261116）：响应体已写入 `union_group_openid`。官方 autogen 页表示例尚未同步。该字段不作为群 OpenID 或路由主键。
+> 本地校注（changelog 20261116）：官方响应表示例尚未包含 `union_group_openid`。该字段不作为群 OpenID 或路由主键。
 
 ## 响应示例
 
@@ -59,7 +61,9 @@ GET /v2/groups/3E5D8A1F7B2C9E4D6A0F1B3C5D7E9F2A/info
     "文学",
     "成长"
   ],
-  "group_member_num": 256
+  "group_member_num": 256,
+  "owner_openid": "B5D2C8A1E4F6A2C8D0E2F4A6B8C0D2E4",
+  "owner_union_openid": "U_9F3A7C21B4D5E6F7A8B9C0D1E2F3A4B5"
 }
 ```
 

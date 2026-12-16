@@ -202,7 +202,7 @@ astrbot_plugin_qq_official_v2adapter/
 
 ## 开发者文档
 
-- [QQ 官方 API V2 文档镜像（193 页，含 2026-11-16 用户信息增量）](docs/qqbot-wiki-v2/README.md)
+- [QQ 官方 API V2 文档镜像（198 页，含 20261211 变更增量）](docs/qqbot-wiki-v2/README.md)
 - [开发者文档索引](docs/README.md)
 - [SDK 使用指南](docs/development/sdk.md)
 - [Vue 控制页面与 SDK 集成](docs/development/vue-control-page.md)

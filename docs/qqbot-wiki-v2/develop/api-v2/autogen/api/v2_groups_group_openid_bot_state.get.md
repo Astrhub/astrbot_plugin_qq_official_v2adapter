@@ -1,4 +1,4 @@
-<!-- 来源: https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_bot_state.get.html · 抓取 2026-10-25 -->
+<!-- 来源: https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_bot_state.get.html · 抓取 2026-12-17 -->
 
 # 获取机器人群内状态
 
@@ -39,6 +39,14 @@ GET /v2/groups/3E5D8A1F7B2C9E4D6A0F1B3C5D7E9F2A/bot_state
 | allow_proactive_msg | boolean | 是否接收主动推送。true: 接受主动推送 |
 | recv_msg_setting | string | 接受消息的类型：群内接收消息的设置：all、only_mention、mention_and_context |
 | member_role | string | 群成员角色 member-普通成员，owner-群主，admin-管理员 |
+| admin_permissions | [] BotPermissionItem | 机器人管理员权限项及群主授权状态 |
+
+#### BotPermissionItem
+
+| 名称 | 类型 | 描述 |
+| --- | --- | --- |
+| permission | string | 权限项：remove_member / recall_others_message / at_all_members |
+| group_authorized | boolean | 群主是否授权机器人使用该项 |
 
 ## 响应示例
 
@@ -50,7 +58,21 @@ GET /v2/groups/3E5D8A1F7B2C9E4D6A0F1B3C5D7E9F2A/bot_state
   "joined_at": "2025-06-15T14:30:00+08:00",
   "allow_proactive_msg": false,
   "recv_msg_setting": "only_mention",
-  "member_role": "member
+  "member_role": "admin",
+  "admin_permissions": [
+    {
+      "permission": "remove_member",
+      "group_authorized": true
+    },
+    {
+      "permission": "recall_others_message",
+      "group_authorized": true
+    },
+    {
+      "permission": "at_all_members",
+      "group_authorized": false
+    }
+  ]
 }
 ```
 

@@ -1,8 +1,8 @@
 # QQ 机器人官方 API V2 文档镜像
 
-来源：[QQ 机器人官方 API V2](https://bot.q.qq.com/wiki/develop/api-v2/) · 抓取 2026-11-04 · 当时官方站点 v1.47.0 · 192 页。2026-11-16 按 changelog 增补用户信息页；2026-11-24 复核全部 193 个 URL 并改写 13 个有正文变化的页面（当时站点 v1.51.0）；2026-12-02 按 `20261127` 变更记录增量更新变更记录与群消息撤回 2 页（同日抽查站点静态资源为 v1.52.0），本地共 193 页，未整库重抓。
+来源：[QQ 机器人官方 API V2](https://bot.q.qq.com/wiki/develop/api-v2/) · 抓取 2026-11-04 · 当时官方站点 v1.47.0 · 192 页。2026-11-16 按 changelog 增补用户信息页；2026-11-24 复核全部 193 个 URL 并改写 13 个有正文变化的页面（当时站点 v1.51.0）；2026-12-02 按 `20261127` 变更记录增量更新变更记录与群消息撤回 2 页（同日抽查站点静态资源为 v1.52.0）；2026-12-17 按 `20261211` 变更记录增量新增 5 页、改写 4 页（同日站点资源为 v1.55.0），本地共 198 页，未整库重抓。
 
-本目录为文本镜像，便于在 GitHub 中直接查阅或提供给 Agent。每页首行保留官方 URL 和抓取日期；抓取日期不等于官方更新时间，协议以当前官方页面为准。2026-11-04 复核仅改写 5 个有正文变化的页面及其首行日期，其余 187 页沿用 2026-10-25 抓取标记；2026-11-24 复核改写 13 个有正文变化的页面及其首行日期；2026-12-02 增量改写 2 页及其首行日期。
+本目录为文本镜像，便于在 GitHub 中直接查阅或提供给 Agent。每页首行保留官方 URL 和抓取日期；抓取日期不等于官方更新时间，协议以当前官方页面为准。2026-11-04 复核仅改写 5 个有正文变化的页面及其首行日期，其余 187 页沿用 2026-10-25 抓取标记；2026-11-24 复核改写 13 个有正文变化的页面及其首行日期；2026-12-02 增量改写 2 页及其首行日期；2026-12-17 增量新增 5 页并改写 4 页及其首行日期。
 
 ## 快速入口
 
@@ -44,6 +44,7 @@
 - [生成分享链接](develop/api-v2/autogen/api/v2_generate_url_link.post.md)
 - [群聊分片上传完成](develop/api-v2/autogen/api/v2_groups_group_id_upload_part_finish.post.md)
 - [群聊富媒体预上传](develop/api-v2/autogen/api/v2_groups_group_id_upload_prepare.post.md)
+- [查询群公告列表](develop/api-v2/autogen/api/v2_groups_group_openid_announces.get.md)
 - [入群申请审批](develop/api-v2/autogen/api/v2_groups_group_openid_approval_join_request_member_openid.post.md)
 - [群成员批量移除](develop/api-v2/autogen/api/v2_groups_group_openid_batch_remove_members.post.md)
 - [获取机器人群内状态](develop/api-v2/autogen/api/v2_groups_group_openid_bot_state.get.md)
@@ -92,10 +93,14 @@
 - [用户删除好友](develop/api-v2/autogen/event/friend_del.md)
 - [机器人加入群聊](develop/api-v2/autogen/event/group_add_robot.md)
 - [群@机器人消息](develop/api-v2/autogen/event/group_at_message_create.md)
+- [机器人管理员权限变更](develop/api-v2/autogen/event/group_bot_permission_change.md)
+- [机器人主动消息开关变更](develop/api-v2/autogen/event/group_bot_proactive_msg_change.md)
+- [机器人接收消息范围变更](develop/api-v2/autogen/event/group_bot_recv_scope_change.md)
 - [机器人退出群聊](develop/api-v2/autogen/event/group_del_robot.md)
 - [用户申请加群事件](develop/api-v2/autogen/event/group_join_request.md)
 - [群成员加入](develop/api-v2/autogen/event/group_member_add.md)
 - [群成员退出](develop/api-v2/autogen/event/group_member_remove.md)
+- [群成员角色变更](develop/api-v2/autogen/event/group_member_role_change.md)
 - [群消息（全量模式）](develop/api-v2/autogen/event/group_message_create.md)
 - [群聊消息接收开启](develop/api-v2/autogen/event/group_msg_receive.md)
 - [群聊消息接收关闭](develop/api-v2/autogen/event/group_msg_reject.md)

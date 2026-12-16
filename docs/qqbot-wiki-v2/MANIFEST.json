@@ -5,12 +5,12 @@
   "site_version": "v1.51.0",
   "app_js": "https://qq-ai.cdn-go.cn/web/bot-docs/-/v1.51.0/assets/js/app.f79e2409.js",
   "fetched_at": "2026-11-24T08:59:20+08:00",
-  "incremental_fetched_at": "2026-12-02T10:36:00+08:00",
-  "incremental_site_version": "v1.52.0",
-  "incremental_app_js": null,
+  "incremental_fetched_at": "2026-12-17T01:24:37+08:00",
+  "incremental_site_version": "v1.55.0",
+  "incremental_app_js": "https://qq-ai.cdn-go.cn/web/bot-docs/-/v1.55.0/assets/js/app.84e4923e.js",
   "v2_route_count_including_aliases": 210,
-  "canonical_page_count": 193,
-  "successful_page_count": 193,
+  "canonical_page_count": 198,
+  "successful_page_count": 198,
   "failed_page_count": 0,
   "failures": [],
   "pages": [
@@ -197,6 +197,20 @@
       "comparison_with_20260919": "changed"
     },
     {
+      "path": "develop/api-v2/autogen/api/v2_groups_group_openid_announces.get.md",
+      "title": "查询群公告列表",
+      "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_announces.get.html",
+      "final_url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_announces.get.html",
+      "http_status": 200,
+      "last_modified": null,
+      "page_last_updated": "12/14/2026, 2:09:47 PM",
+      "raw_bytes": null,
+      "raw_sha256": null,
+      "markdown_bytes": 2569,
+      "markdown_sha256": "30cd47586ce44601bc3a54fef2870a640acd5a31f4160a4472807935078b299f",
+      "comparison_with_20260919": "added_20261217"
+    },
+    {
       "path": "develop/api-v2/autogen/api/v2_groups_group_openid_approval_join_request_member_openid.post.md",
       "title": "入群申请审批",
       "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_approval_join_request_member_openid.post.html",
@@ -234,8 +248,8 @@
       "page_last_updated": "8/10/2026, 12:16:46 PM",
       "raw_bytes": 20571,
       "raw_sha256": "596ff0b3402825ba65c518abe4db6c799926e01f4e8aca316a17272abc53caf7",
-      "markdown_bytes": 1574,
-      "markdown_sha256": "12985eea5768cd154d7396bf8a6009bc2e6365810d29eac75beb37b74675ff59",
+      "markdown_bytes": 2192,
+      "markdown_sha256": "cc6ab0baf16de54ce909d8257a11669d7e8189fbc41364f23eb5fab2b7d65e2f",
       "comparison_with_20260919": "changed"
     },
     {
@@ -262,8 +276,8 @@
       "page_last_updated": "11/16/2026, 5:01:18 PM",
       "raw_bytes": 21171,
       "raw_sha256": "ce63843d6b7bfb1b7890c3044dc742296a1e7f48372af96ad329ed058c7f646a",
-      "markdown_bytes": 1682,
-      "markdown_sha256": "7ba7d3b0e4b174353e4932d7fe7f5f4991068447a5337a68cf6bd8f4b16fcb87",
+      "markdown_bytes": 1906,
+      "markdown_sha256": "bf7dbf201303411ea01c3dfc0ec51b51261d06e4225e93900ff42da51083e16f",
       "comparison_with_20260919": "changed"
     },
     {
@@ -827,6 +841,48 @@
       "comparison_with_20260919": "changed"
     },
     {
+      "path": "develop/api-v2/autogen/event/group_bot_permission_change.md",
+      "title": "机器人管理员权限变更",
+      "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_bot_permission_change.html",
+      "final_url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_bot_permission_change.html",
+      "http_status": 200,
+      "last_modified": null,
+      "page_last_updated": "12/14/2026, 2:09:47 PM",
+      "raw_bytes": null,
+      "raw_sha256": null,
+      "markdown_bytes": 1363,
+      "markdown_sha256": "9ba9173f831a8250df97b3b1300de5abd34103c66d420e675ac1d12a76bd18d8",
+      "comparison_with_20260919": "added_20261217"
+    },
+    {
+      "path": "develop/api-v2/autogen/event/group_bot_proactive_msg_change.md",
+      "title": "机器人主动消息开关变更",
+      "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_bot_proactive_msg_change.html",
+      "final_url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_bot_proactive_msg_change.html",
+      "http_status": 200,
+      "last_modified": null,
+      "page_last_updated": "12/14/2026, 2:09:47 PM",
+      "raw_bytes": null,
+      "raw_sha256": null,
+      "markdown_bytes": 1103,
+      "markdown_sha256": "b385629004c6ccf544df3e4201ae9f57c8714bf1d94421f9cbe0f7135164bde3",
+      "comparison_with_20260919": "added_20261217"
+    },
+    {
+      "path": "develop/api-v2/autogen/event/group_bot_recv_scope_change.md",
+      "title": "机器人接收消息范围变更",
+      "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_bot_recv_scope_change.html",
+      "final_url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_bot_recv_scope_change.html",
+      "http_status": 200,
+      "last_modified": null,
+      "page_last_updated": "12/14/2026, 2:09:47 PM",
+      "raw_bytes": null,
+      "raw_sha256": null,
+      "markdown_bytes": 1075,
+      "markdown_sha256": "7e8c90c3dda5015e833030042da6097f7809dbad9de30498bd1360e5a109b35b",
+      "comparison_with_20260919": "added_20261217"
+    },
+    {
       "path": "develop/api-v2/autogen/event/group_del_robot.md",
       "title": "机器人退出群聊",
       "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_del_robot.html",
@@ -881,6 +937,20 @@
       "markdown_bytes": 1081,
       "markdown_sha256": "769835eedd1a51e815809f8ba891b571db76e0e1257b1a0f6934f2a3f703085e",
       "comparison_with_20260919": "changed"
+    },
+    {
+      "path": "develop/api-v2/autogen/event/group_member_role_change.md",
+      "title": "群成员角色变更",
+      "url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_member_role_change.html",
+      "final_url": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_member_role_change.html",
+      "http_status": 200,
+      "last_modified": null,
+      "page_last_updated": "12/14/2026, 2:09:47 PM",
+      "raw_bytes": null,
+      "raw_sha256": null,
+      "markdown_bytes": 1771,
+      "markdown_sha256": "69d0eae74fada9bd9adaee6802c37ce545e5aecc3253f9ec5fefebbf70339178",
+      "comparison_with_20260919": "added_20261217"
     },
     {
       "path": "develop/api-v2/autogen/event/group_message_create.md",
@@ -1004,8 +1074,8 @@
       "page_last_updated": "11/16/2026, 8:20:41 PM",
       "raw_bytes": 29284,
       "raw_sha256": "0c0cd92484c9082c463d05f72958f835069014e7919b7f221c23f75d2b2f46fe",
-      "markdown_bytes": 7890,
-      "markdown_sha256": "a52922c87022d53c1379a75e5a7e008589f12396aa42494a4cb6e438241ccd2b",
+      "markdown_bytes": 8307,
+      "markdown_sha256": "654a6da02c0cdfc7fa075f6da353b32257a43c4fec6046047681ace09602bf21",
       "comparison_with_20260919": "changed"
     },
     {
@@ -1018,8 +1088,8 @@
       "page_last_updated": "11/17/2026, 4:00:17 PM",
       "raw_bytes": 21293,
       "raw_sha256": "f510327ca48e8d84de9ec953450e83e5de73bf7f265e2a94f0ae41d88c2ef7a1",
-      "markdown_bytes": 3449,
-      "markdown_sha256": "38b066265e97319a7fb00a03581a40e317f8fee1e25588873b0e9c884c2688ec",
+      "markdown_bytes": 4523,
+      "markdown_sha256": "58ab8a4433d5ef225d57582367301f1486746583600953ef3bb304e9fb5266e8",
       "comparison_with_20260919": "changed"
     },
     {
@@ -3124,6 +3194,41 @@
       "v2_groups_group_openid_messages_message_id.delete: added error codes 40064009 (recalled by another member) and 40064010 (already recalled by this bot)"
     ],
     "raw_html_metadata_note": "raw_bytes, raw_sha256, last_modified, and page_last_updated retain the 2026-11-24 full crawl values because raw HTML bytes were not fetched in this targeted update"
+  },
+  "comparison_20261217": {
+    "checked_at": "2026-12-17T01:24:37+08:00",
+    "source_checked": "targeted incremental check of the official changelog and target page rendered content (no full-site raw HTML crawl)",
+    "site_version_observed": "v1.55.0",
+    "app_js_observed": "https://qq-ai.cdn-go.cn/web/bot-docs/-/v1.55.0/assets/js/app.84e4923e.js",
+    "markdown_added": [
+      "develop/api-v2/autogen/api/v2_groups_group_openid_announces.get.md",
+      "develop/api-v2/autogen/event/group_bot_permission_change.md",
+      "develop/api-v2/autogen/event/group_bot_proactive_msg_change.md",
+      "develop/api-v2/autogen/event/group_bot_recv_scope_change.md",
+      "develop/api-v2/autogen/event/group_member_role_change.md"
+    ],
+    "markdown_updated": [
+      "develop/api-v2/autogen/api/v2_groups_group_openid_bot_state.get.md",
+      "develop/api-v2/autogen/api/v2_groups_group_openid_info.get.md",
+      "develop/api-v2/autogen/index.md",
+      "develop/api-v2/changelog.md"
+    ],
+    "official_page_last_updated": {
+      "develop/api-v2/autogen/api/v2_groups_group_openid_bot_state.get.md": "12/14/2026, 2:09:47 PM",
+      "develop/api-v2/autogen/api/v2_groups_group_openid_info.get.md": "12/14/2026, 2:09:47 PM",
+      "develop/api-v2/autogen/index.md": "12/14/2026, 2:09:47 PM",
+      "develop/api-v2/changelog.md": "12/14/2026, 3:06:01 PM"
+    },
+    "checked_unchanged": [
+      "develop/api-v2/dev-prepare/interface-framework/event-emit.md"
+    ],
+    "official_changes": [
+      "changelog 20261211: added GET /v2/groups/{group_openid}/announces for cursor-paginated group announcements and join instructions, plus events GROUP_BOT_PROACTIVE_MSG_CHANGE, GROUP_BOT_RECV_SCOPE_CHANGE, GROUP_MEMBER_ROLE_CHANGE, and GROUP_BOT_PERMISSION_CHANGE",
+      "v2_groups_group_openid_info.get: rate limit 30 QPM → 30 QPS; response table adds owner_openid and owner_union_openid and includes union_group_openid, while the sample adds the owner fields but still omits union_group_openid",
+      "v2_groups_group_openid_bot_state.get: response adds admin_permissions and BotPermissionItem (remove_member, recall_others_message, at_all_members); sample uses member_role admin and fixes the missing quote; rate limit remains 30 QPM",
+      "autogen/index: adds the group announces API and 4 events; moves user info under the official 用户/用户信息 group and removes the previous local note"
+    ],
+    "raw_html_metadata_note": "the 4 updated pages retain their 2026-11-24 full-crawl raw_bytes, raw_sha256, last_modified, and page_last_updated; the 5 new pages have null raw_bytes, raw_sha256, and last_modified (raw HTML and response headers were not fetched), recording only the observed rendered page_last_updated and local Markdown bytes/SHA-256"
   },
   "validation_20261025": {
     "validated_at": "2026-10-25T16:40:49+08:00",

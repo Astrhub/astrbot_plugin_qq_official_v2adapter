@@ -1,4 +1,4 @@
-<!-- 来源: https://bot.q.qq.com/wiki/develop/api-v2/autogen/index.html · 抓取 2026-11-04 -->
+<!-- 来源: https://bot.q.qq.com/wiki/develop/api-v2/autogen/index.html · 抓取 2026-12-17 -->
 
 # 接口文档索引
 
@@ -55,9 +55,6 @@
 
 - [GET /users/@me](api/users_me.get.md) — 获取机器人详情
 - [GET /users/@me/guilds](api/users_me_guilds.get.md) — 获取机器人频道列表
-- [GET /v2/users/{user_openid}/info](api/v2_users_user_openid_info.get.md) — 获取用户基本信息
-
-> 本地校注（2026-11-16）：官方 autogen 索引页尚未列出该接口；本条按已发布页面与 changelog `20261116` 增补。
 
 ### 用户/网关
 
@@ -67,9 +64,14 @@
 
 - [POST /v2/generate_url_link](api/v2_generate_url_link.post.md) — 生成分享链接
 
+### 用户/用户信息
+
+- [GET /v2/users/{user_openid}/info](api/v2_users_user_openid_info.get.md) — 获取用户基本信息
+
 ### QQ群/群信息
 
 - [GET /v2/groups/{group_openid}/info](api/v2_groups_group_openid_info.get.md) — 获取群基本信息
+- [GET /v2/groups/{group_openid}/announces](api/v2_groups_group_openid_announces.get.md) — 查询群公告列表
 - [GET /v2/groups/{group_openid}/bot_state](api/v2_groups_group_openid_bot_state.get.md) — 获取机器人群内状态
 
 ### QQ群/群成员
@@ -127,6 +129,9 @@
 
 - [GROUP_ADD_ROBOT](event/group_add_robot.md) — 机器人加入群聊
 - [GROUP_DEL_ROBOT](event/group_del_robot.md) — 机器人退出群聊
+- [GROUP_BOT_PROACTIVE_MSG_CHANGE](event/group_bot_proactive_msg_change.md) — 机器人主动消息开关变更
+- [GROUP_BOT_RECV_SCOPE_CHANGE](event/group_bot_recv_scope_change.md) — 机器人接收消息范围变更
+- [GROUP_BOT_PERMISSION_CHANGE](event/group_bot_permission_change.md) — 机器人管理员权限变更
 - [GROUP_JOIN_REQUEST](event/group_join_request.md) — 用户申请加群事件
 
 ### QQ群/消息接收开关
@@ -143,6 +148,7 @@
 
 - [GROUP_MEMBER_ADD](event/group_member_add.md) — 群成员加入
 - [GROUP_MEMBER_REMOVE](event/group_member_remove.md) — 群成员退出
+- [GROUP_MEMBER_ROLE_CHANGE](event/group_member_role_change.md) — 群成员角色变更
 
 ### QQ频道/频道管理
 
