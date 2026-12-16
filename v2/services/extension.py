@@ -1,4 +1,4 @@
-"""JSON command catalog, v2menu pages and signed menu-keyboard sends."""
+"""JSON command catalog, v2menu pages, signed menu-keyboard sends and read-only panel status."""
 
 from typing import Protocol
 
@@ -9,6 +9,7 @@ from astrbot.core.platform.message_type import MessageType
 from ..commands import collect_catalog, routed_configs
 from ..errors import V2Error
 from ..models import SCENES, SessionRoute, text_id
+from ..panels import legacy_panel_rows, unresolved_panel_sync
 from .native import _arguments, _result
 
 
@@ -34,6 +35,13 @@ class QQExtension(Protocol):
 
     async def observed_targets(self, ref: dict, scene: str, targets: list[str]) -> dict:
         """Check whether target OpenIDs have active, unexpired observations for this robot and scene."""
+        ...
+
+    async def panel_status(self, ref: dict, scene: str) -> dict:
+        """Report applied panel write and remote sync switches plus legacy managed-panel blockers.
+
+        Read-only. Returns no panel ID, operation ID, platform ID, token or configuration.
+        """
         ...
 
 
@@ -137,3 +145,31 @@ class ExtensionService:
             else:
                 missing.append(target)
         return _result({"scene": scene, "observed": observed, "missing": missing})
+
+    async def panel_status(self, ref: dict, scene: str) -> dict:
+        """Report applied panel write and remote sync switches plus legacy managed-panel blockers."""
+        client, _options, _origin = self._bound(ref, scene, None, set(), "panel_status accepts no options.")
+        owner = self._runtime.owner
+        managed = legacy_panel_rows(owner, client.identity.platform_id, client.identity, require_messages=True)
+        row = managed[scene]
+        applied = owner.store.get(client.identity.settings_key)["applied"]
+        robot_blockers = {blocker for item in managed.values() for blocker in item["blockers"]}
+        if unresolved_panel_sync(owner, client.identity):
+            robot_blockers.add("unresolved_legacy_op")
+        return _result({
+            "scene": scene,
+            "panel_writes": applied.get("extensions", {}).get("panel_writes") is True,
+            "remote_menu_sync": owner.config.get("remote_menu_sync") is True,
+            "legacy": {
+                "state": row["state"],
+                "enabled": row["enabled"],
+                "foreign_owner": row["platform_id"] not in (None, client.identity.platform_id),
+                "has_panel": row["panel_id"] is not None,
+                "has_pending": row["has_pending"],
+                "has_manual": row["has_manual"],
+                "migratable": row["migratable"],
+                "blockers": list(row["blockers"]),
+            },
+            "robot_legacy_migratable": not robot_blockers,
+            "robot_legacy_blockers": sorted(robot_blockers),
+        })

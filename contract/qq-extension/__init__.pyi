@@ -23,6 +23,14 @@ partial, permission, content, and source errors are raised without another send.
 routed_catalogs returns primary plus deduplicated catalog variants across AstrBot routing
 profiles for the bound instance and scene. observed_targets checks up to 20 target OpenIDs
 against this robot's active, unexpired target observations without returning row metadata.
+
+panel_status reads, for the bound instance and scene, whether panel writes are enabled in the
+applied (not draft) settings, whether remote menu sync is on, and whether this robot's legacy
+managed panels block a new owner. It sends nothing to QQ, changes no state and returns no
+panel ID, operation ID, platform ID, token or configuration. An unfinished panel_sync
+operation in the ledger blocks the robot-wide summary as unresolved_legacy_op without
+exposing its operation ID. When the message store, the panel coordinator or the extension
+ledger is unavailable, closed or unreliable it fails closed.
 """
 
 from typing import Protocol
@@ -52,4 +60,11 @@ class QQExtension(Protocol):
 
     async def observed_targets(self, ref: dict, scene: str, targets: list[str]) -> dict:
         """Check whether target OpenIDs have active, unexpired observations for this robot and scene."""
+        ...
+
+    async def panel_status(self, ref: dict, scene: str) -> dict:
+        """Report the applied panel write switch, remote sync switch and legacy managed-panel blockers.
+
+        Read-only: no panel ID, operation ID, platform ID, token or configuration is returned.
+        """
         ...

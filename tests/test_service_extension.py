@@ -1,6 +1,7 @@
 """Command catalog reads stay on the existing catalog JSON and instance binding."""
 
 import inspect
+import json
 from types import SimpleNamespace
 from typing import Protocol
 
@@ -14,7 +15,9 @@ from v2.client import V2Client
 from v2.commands import collect_catalog
 from v2.errors import V2Error
 from v2.messaging.convert import ReplySource
+from v2.messaging.store import robot_key
 from v2.models import InstanceKey, RobotKey, SessionRoute
+from v2.panels import PanelService, export_panel_snapshot
 from v2.services import PluginServices
 from v2.services.events import EventService, QQEvents
 from v2.services.extension import ExtensionService, QQExtension
@@ -153,7 +156,7 @@ def test_qq_extension_contract_and_stub_signatures_match():
             defaults = [ast.literal_eval(d) for d in item.args.defaults]
             stub_methods[item.name] = (args, defaults)
 
-    expected_names = {"command_catalog", "menu_page", "send_menu_keyboard", "routed_catalogs", "observed_targets"}
+    expected_names = {"command_catalog", "menu_page", "send_menu_keyboard", "routed_catalogs", "observed_targets", "panel_status"}
     assert set(stub_methods) == expected_names
     for name in expected_names:
         decl = vars(QQExtension)[name]
@@ -260,3 +263,201 @@ async def test_observed_targets_checks_robot_scene_retention_and_bounds(tmp_path
         assert stopped.value.code == "service_stopped" and stopped.value.status == 503
     finally:
         store.close()
+
+@pytest.fixture
+async def panel_status_env(tmp_path):
+    """A bound consumer plus real settings, message and ledger stores for one instance."""
+    from v2.extensions.state import ExtensionStore
+    from v2.messaging.store import MessageStore
+    from v2.settings import SettingsStore
+
+    host, client = runtime()
+    settings = SettingsStore(tmp_path / "settings.sqlite3")
+    messages = MessageStore(tmp_path / "messages")
+    ledger = ExtensionStore(messages)
+    owner = host.owner
+    owner.store, owner.messages, owner.extension_state, owner.panels = settings, messages, ledger, None
+    owner.config = {"remote_menu_sync": False}
+    meta, consumer = publish(host)
+    token = await bind(host, meta, consumer)
+    ref = {"platform_id": "p", "generation": client.identity.generation, "owner_token": token}
+    try:
+        yield SimpleNamespace(ref=ref, service=ExtensionService(host), host=host, owner=owner, settings=settings,
+                              messages=messages, ledger=ledger, client=client, key=client.identity.settings_key)
+    finally:
+        await ledger.close()
+        settings.close()
+        messages.close()
+
+
+async def test_panel_status_reports_applied_switches_and_clean_legacy_state(panel_status_env):
+    env = panel_status_env
+    assert await env.service.panel_status(env.ref, "group") == {
+        "scene": "group", "panel_writes": False, "remote_menu_sync": False,
+        "legacy": {"state": "not_managed", "enabled": False, "foreign_owner": False, "has_panel": False,
+                   "has_pending": False, "has_manual": False, "migratable": True, "blockers": []},
+        "robot_legacy_migratable": True, "robot_legacy_blockers": [],
+    }
+    # Saving panel_writes into the draft changes nothing until it is applied.
+    key, current = env.key, env.settings.get(env.key)
+    saved = env.settings.mutate(key, current["revision"], "fixture", operation="save",
+                                patch={"extensions": {"panel_writes": True}})
+    assert saved["draft"]["extensions"]["panel_writes"] is True
+    assert (await env.service.panel_status(env.ref, "group"))["panel_writes"] is False
+    env.settings.mutate(key, saved["revision"], "fixture", operation="apply", bindings={})
+    env.owner.config["remote_menu_sync"] = True
+    live = await env.service.panel_status(env.ref, "dm")
+    assert live["panel_writes"] is True and live["remote_menu_sync"] is True and live["scene"] == "dm"
+
+
+@pytest.mark.parametrize("scene, patch, blocker", [
+    ("group", {"enabled": True}, "legacy_scope_enabled"),
+    ("group", {"state": "writing", "pending": {"op_id": "op-secret-w"}}, "unresolved_state"),
+    ("group", {"state": "unknown"}, "unresolved_state"),
+    ("group", {"pending": {"op_id": "op-secret-p"}}, "pending_write"),
+    ("c2c", {"manual": {"op_id": "op-secret-m"}}, "unconfirmed_manual_override"),
+    ("dm", {"platform_id": "other-instance"}, "foreign_owner"),
+])
+async def test_panel_status_reports_legacy_blockers_without_private_fields(panel_status_env, scene, patch, blocker):
+    env = panel_status_env
+    robot = json.dumps([env.client.identity.robot.appid, "production"], separators=(",", ":"))
+    row = {"state": "paused", "enabled": False, "platform_id": env.client.identity.platform_id,
+           "panel_id": "panel-secret-id", "previous": None, "pending": None, "error": None}
+    # MessageStore alone never creates the panels table; a legacy deployment left it and its rows behind.
+    env.messages.db.executescript("CREATE TABLE IF NOT EXISTS panels (robot TEXT, scene TEXT, body TEXT NOT NULL, PRIMARY KEY(robot,scene));")
+    env.messages.db.execute("INSERT OR REPLACE INTO panels VALUES(?,?,?)", (robot, scene, json.dumps(row | patch)))
+    env.messages.db.commit()
+
+    # owner.panels is None, so the row must still be read from the message store's panels table.
+    result = await env.service.panel_status(env.ref, scene)
+    legacy = result["legacy"]
+    assert blocker in legacy["blockers"] and legacy["migratable"] is False
+    assert legacy["has_panel"] is True and legacy["enabled"] is patch.get("enabled", False)
+    assert legacy["foreign_owner"] is (patch.get("platform_id") == "other-instance")
+    assert legacy["has_pending"] is ("pending" in patch) and legacy["has_manual"] is ("manual" in patch)
+    assert legacy["state"] == patch.get("state", "paused")
+    assert result["robot_legacy_migratable"] is False
+    assert result["robot_legacy_blockers"] == sorted(set(result["robot_legacy_blockers"]))
+    assert blocker in result["robot_legacy_blockers"]
+    assert set(legacy) == {"state", "enabled", "foreign_owner", "has_panel", "has_pending",
+                           "has_manual", "migratable", "blockers"}
+    serialized = json.dumps(result)
+    for private in ("panel-secret-id", "op-secret", "other-instance", env.ref["owner_token"], "previous", "intent"):
+        assert private not in serialized
+    # The untouched scene stays clean while the robot-wide summary still reports the blocker.
+    other = await env.service.panel_status(env.ref, "channel" if scene != "channel" else "group")
+    assert other["legacy"]["migratable"] is True and blocker in other["robot_legacy_blockers"]
+
+
+@pytest.mark.parametrize("foreign, kind, state, blockers", [
+    (False, "panel_sync", "reserved", ["unresolved_legacy_op"]),
+    (False, "panel_sync", "in_flight", ["unresolved_legacy_op"]),
+    (False, "panel_sync", "unknown", ["unresolved_legacy_op"]),
+    (False, "panel_sync", "partial", ["unresolved_legacy_op"]),
+    (False, "panel_sync", "not_sent", []),
+    (True, "panel_sync", "unknown", []),
+    (False, "interaction_ack", "unknown", []),
+])
+async def test_panel_status_reports_an_unresolved_ledger_op_without_its_id(panel_status_env, foreign, kind, state, blockers):
+    env = panel_status_env
+    robot = robot_key(RobotKey("other-app")) if foreign else robot_key(env.client.identity.robot)
+    env.messages.db.execute("INSERT INTO extension_ops VALUES(?,?,?,?,?,?,NULL,NULL,NULL)",
+                            (robot, "op-secret-unresolved", kind, "binding", state, 0))
+    env.messages.db.commit()
+
+    # The blocker is robot-wide: no scene row is touched, and the operation ID never leaves the ledger.
+    result = await env.service.panel_status(env.ref, "group")
+    assert result["legacy"]["migratable"] is True and result["legacy"]["blockers"] == []
+    assert result["robot_legacy_blockers"] == blockers
+    assert result["robot_legacy_migratable"] is (not blockers)
+    assert "op-secret-unresolved" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("missing", ["store", "messages", "extension_state"])
+async def test_panel_status_fails_closed_when_state_is_missing(panel_status_env, missing):
+    env = panel_status_env
+    kept = getattr(env.owner, missing)
+    setattr(env.owner, missing, None)
+    try:
+        with pytest.raises(V2Error) as stopped:
+            await env.service.panel_status(env.ref, "group")
+        assert stopped.value.code == "service_stopped" and stopped.value.status == 503
+    finally:
+        setattr(env.owner, missing, kept)
+
+
+async def test_panel_status_fails_closed_when_ledger_is_closed_or_unreliable(panel_status_env):
+    env = panel_status_env
+    env.ledger.storage_failed = True
+    with pytest.raises(V2Error) as unreliable:
+        await env.service.panel_status(env.ref, "group")
+    assert unreliable.value.code == "extension_storage_unavailable" and unreliable.value.status == 503
+    env.ledger.storage_failed = False
+    await env.ledger.close()
+    with pytest.raises(V2Error) as closed_ledger:
+        await env.service.panel_status(env.ref, "group")
+    assert closed_ledger.value.code == "service_stopped" and closed_ledger.value.status == 503
+
+
+async def test_panel_status_fails_closed_when_settings_are_closed(panel_status_env):
+    env = panel_status_env
+    env.settings.close()
+    with pytest.raises(V2Error) as closed_settings:
+        await env.service.panel_status(env.ref, "group")
+    assert closed_settings.value.code == "service_stopped" and closed_settings.value.status == 503
+
+
+async def test_panel_status_fails_closed_when_the_panel_coordinator_is_closed(panel_status_env):
+    env = panel_status_env
+    panels = PanelService(env.owner)
+    env.owner.panels = panels
+    # An open coordinator is read through; only a closed one fails closed.
+    assert (await env.service.panel_status(env.ref, "group"))["legacy"]["state"] == "not_managed"
+    await panels.close()
+    with pytest.raises(V2Error) as stopped:
+        await env.service.panel_status(env.ref, "group")
+    assert stopped.value.code == "service_stopped" and stopped.value.status == 503
+
+
+async def test_panel_status_fails_closed_when_messages_are_closed(panel_status_env):
+    env = panel_status_env
+    env.messages.close()
+    with pytest.raises(V2Error) as stopped:
+        await env.service.panel_status(env.ref, "group")
+    assert stopped.value.code == "service_stopped" and stopped.value.status == 503
+
+
+@pytest.mark.parametrize("closed", [False, True], ids=["missing", "closed"])
+async def test_export_panel_snapshot_fails_closed_when_settings_are_missing_or_closed(panel_status_env, closed):
+    env = panel_status_env
+    if closed:
+        env.settings.close()
+    else:
+        env.owner.store = None
+    with pytest.raises(V2Error) as stopped:
+        export_panel_snapshot(env.owner, env.client.identity.platform_id, env.client.identity)
+    assert stopped.value.code == "service_stopped" and stopped.value.status == 503
+
+
+async def test_panel_status_rejects_unbound_stale_and_invalid_callers(panel_status_env):
+    env = panel_status_env
+    with pytest.raises(V2Error) as missing:
+        await env.service.panel_status({"platform_id": "p", "generation": env.client.identity.generation}, "group")
+    assert missing.value.code == "stale_owner"
+    with pytest.raises(V2Error) as stale:
+        await env.service.panel_status({**env.ref, "generation": "previous"}, "group")
+    assert stale.value.code == "stale_generation"
+    with pytest.raises(V2Error) as scene:
+        await env.service.panel_status(env.ref, "invalid")
+    assert scene.value.code == "invalid_scene"
+    with pytest.raises(V2Error) as invalid:
+        await env.service.panel_status("not-a-reference", "group")
+    assert invalid.value.code == "invalid_params"
+    # A signed source fixes the scene; the matching read below proves the reference itself is accepted.
+    route = SessionRoute(env.client.identity.robot, "group", "group-one", "user-one")
+    source = ReplySource(route, env.client.identity.generation, "message", "dispatch", None, "index", 100, 101)
+    signed = env.host.reference(env.client.identity, route, source, "user-one", binding=env.host.binding({"owner_token": env.ref["owner_token"]}))
+    with pytest.raises(V2Error) as mismatch:
+        await env.service.panel_status(signed, "c2c")
+    assert mismatch.value.code == "stale_source"
+    assert (await env.service.panel_status(signed, "group"))["scene"] == "group"
