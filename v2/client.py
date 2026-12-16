@@ -21,6 +21,7 @@ from .sdk.api.media import NativeMediaMixin
 from .sdk.api.menus import NativeMenuMixin
 from .sdk.api.messages import NativeMessageMixin
 from .sdk.api.reads import NativeReadMixin, segment
+from .sdk.catalog import EVENT_INTENTS
 from .sdk.http_catalog import HTTP_TARGETS
 
 COMPAT_ACTIONS = {
@@ -286,9 +287,10 @@ class NativeView(NativeMenuMixin, NativeGuildAdminMixin, NativeGroupAdminMixin, 
                 or type(data.get("group_member_num")) is not int or data["group_member_num"] < 0):
             raise V2Error("invalid_management_response", "QQ response does not satisfy the required operation contract.",
                           status=502)
-        if "union_group_openid" in data and data["union_group_openid"] is not None and not isinstance(data["union_group_openid"], str):
-            raise V2Error("invalid_management_response", "QQ response does not satisfy the required operation contract.",
-                          status=502)
+        for field in ("union_group_openid", "owner_openid", "owner_union_openid"):
+            if field in data and data[field] is not None and not isinstance(data[field], str):
+                raise V2Error("invalid_management_response", "QQ response does not satisfy the required operation contract.",
+                              status=502)
         return data
 
     def avatar_url(self, openid, size=100):
@@ -437,7 +439,7 @@ class V2Client:
                 **{name: self._compat_capability(name) for name in sorted(SEND_ACTIONS | MANAGEMENT_ACTIONS)},
             },
             "sdk": {"contract_version": 1, "http_targets": len(HTTP_TARGETS), "legacy_sdk_methods": 64,
-                    "business_events": 56, "native_implemented": sorted(NATIVE_READ_ALIASES | NATIVE_WRITE_ALIASES | {
+                    "business_events": len(EVENT_INTENTS), "native_implemented": sorted(NATIVE_READ_ALIASES | NATIVE_WRITE_ALIASES | {
                         "get_group_info", "get_group_member_info", "get_group_member_list"}),
                     "event_observation": "live_bounded" if self._state.events else "not_attached",
                     "profiles": "durable" if self._state.profiles else "not_attached",

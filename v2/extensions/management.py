@@ -146,8 +146,9 @@ class Management:
         data = await self._read(f"/v2/groups/{ident(group)}/info", guard=guard)
         if not isinstance(data, dict) or data.get("group_openid") != group or not isinstance(data.get("group_name"), str) or type(data.get("group_member_num")) is not int or data["group_member_num"] < 0:
             invalid()
-        if "union_group_openid" in data and data["union_group_openid"] is not None and not isinstance(data["union_group_openid"], str):
-            invalid()
+        for field in ("union_group_openid", "owner_openid", "owner_union_openid"):
+            if field in data and data[field] is not None and not isinstance(data[field], str):
+                invalid()
         return data
 
     async def bot_state(self, group, *, refresh=False, guard=None):
@@ -170,6 +171,11 @@ class Management:
             if not isinstance(data, dict) or data.get("member_role") not in ("member", "admin", "owner"):
                 invalid()
             text_id(data.get("member_openid"))
+            permissions = data.get("admin_permissions")
+            if permissions is not None and (not isinstance(permissions, list) or any(
+                    not isinstance(item, dict) or type(item.get("permission")) is not str or not item["permission"]
+                    or type(item.get("group_authorized")) is not bool for item in permissions)):
+                invalid()
         except V2Error as error:
             # A missing app permission is stable enough to remember briefly; every other failure is retried.
             if error.business_code == 11253 and self._role_epoch.get(key) == epoch:
@@ -184,10 +190,17 @@ class Management:
             self._roles[key] = RoleEntry(now + ROLE_TTL_SECONDS, data=data)
         return copy.deepcopy(data)
 
+    def invalidate_bot_state(self, group):
+        """Drop the cached bot role so the next read observes a group change event."""
+        self._invalidate_role(text_id(group))
+
     def _invalidate_role(self, key):
         self._roles.pop(key, None)
         # Reads already in flight are older than this invalidation and must not repopulate the cache.
-        self._role_epoch[key] = self._role_epoch.get(key, 0) + 1
+        if key in self._role_pending:
+            self._role_epoch[key] = self._role_epoch.get(key, 0) + 1
+        else:
+            self._role_epoch.pop(key, None)
 
     async def _confirm_role(self, group, error, *, guard=None):
         """Refresh the cached role once when QQ denies a permission; the write itself is never replayed."""
@@ -438,8 +451,9 @@ class Management:
             data = await self.group_info(group, guard=guard)
             result = {"group_id": data["group_openid"], "group_name": data["group_name"], "member_count": data["group_member_num"],
                       "partial": True, "permission": "unknown", "_qq": {"source": "official_query"}}
-            if isinstance(data.get("union_group_openid"), str) and data["union_group_openid"]:
-                result["_qq"]["union_group_openid"] = data["union_group_openid"]
+            for field in ("union_group_openid", "owner_openid", "owner_union_openid"):
+                if isinstance(data.get(field), str) and data[field]:
+                    result["_qq"][field] = data[field]
             return result
         if action in {"get_group_member_info", "get_group_member_list"}:
             if action == "get_group_member_info":

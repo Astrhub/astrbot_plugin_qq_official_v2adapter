@@ -137,6 +137,12 @@ class QQNative(Protocol):
         """Read one application page without inventing approval flags."""
         ...
 
+    async def get_group_announces(
+        self, ref: dict, group_openid: str, cursor: str | None = None, limit: int | None = None,
+    ) -> dict:
+        """Read one announcement page including its official next_cursor."""
+        ...
+
     async def get_join_approval_strategies(
         self, ref: dict, cursor: str | None = None, limit: int | None = None,
     ) -> dict:
@@ -720,6 +726,12 @@ class QQNative(Protocol):
         self, ref: dict, group_openid: str, *, cursor: str | None = None, limit: int | None = None,
     ) -> dict:
         """Return one get_group_join_requests page; pass its continuation on the next call."""
+        ...
+
+    async def iter_group_announces(
+        self, ref: dict, group_openid: str, *, cursor: str | None = None, limit: int | None = None,
+    ) -> dict:
+        """Return one get_group_announces page; pass its continuation on the next call."""
         ...
 
     async def iter_join_approval_strategies(

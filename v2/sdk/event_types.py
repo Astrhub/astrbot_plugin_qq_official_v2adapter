@@ -91,6 +91,52 @@ class GroupOperation(TypedDict, total=False):
     union_group_openid: str
 
 
+class BotPermissionItem(TypedDict, total=False):
+    permission: str
+    group_authorized: bool
+
+
+class BotPermissionChangeItem(TypedDict, total=False):
+    permission: str
+    enabled: bool
+
+
+class GroupBotProactiveMsgChange(TypedDict, total=False):
+    timestamp: int
+    group_openid: str
+    bot_openid: str
+    op_member_openid: str
+    allow_proactive_msg: bool
+    previous_allow_proactive_msg: bool
+
+
+class GroupBotRecvScopeChange(TypedDict, total=False):
+    timestamp: int
+    group_openid: str
+    bot_openid: str
+    op_member_openid: str
+    recv_msg_setting: str
+    previous_recv_msg_setting: str
+
+
+class GroupBotPermissionChange(TypedDict, total=False):
+    timestamp: int
+    group_openid: str
+    bot_openid: str
+    op_member_openid: str
+    changes: list[BotPermissionChangeItem]
+
+
+class GroupMemberRoleChange(TypedDict, total=False):
+    timestamp: int
+    group_openid: str
+    member_openid: str
+    op_member_openid: str
+    member_role: str
+    previous_member_role: str
+    admin_permissions: list[BotPermissionItem]
+
+
 class FriendOperation(TypedDict, total=False):
     timestamp: int
     openid: str
@@ -227,6 +273,26 @@ class GroupActionNotice(TypedDict):
     d: GroupOperation
 
 
+class GroupBotProactiveMsgChangeNotice(TypedDict):
+    t: Literal["GROUP_BOT_PROACTIVE_MSG_CHANGE"]
+    d: GroupBotProactiveMsgChange
+
+
+class GroupBotRecvScopeChangeNotice(TypedDict):
+    t: Literal["GROUP_BOT_RECV_SCOPE_CHANGE"]
+    d: GroupBotRecvScopeChange
+
+
+class GroupBotPermissionChangeNotice(TypedDict):
+    t: Literal["GROUP_BOT_PERMISSION_CHANGE"]
+    d: GroupBotPermissionChange
+
+
+class GroupMemberRoleChangeNotice(TypedDict):
+    t: Literal["GROUP_MEMBER_ROLE_CHANGE"]
+    d: GroupMemberRoleChange
+
+
 class FriendNotice(TypedDict):
     t: Literal["FRIEND_ADD", "FRIEND_DEL"]
     d: FriendOperation
@@ -288,8 +354,9 @@ class ResumedNotice(TypedDict):
 
 
 TypedNotice = (GuildNotice | ChannelNotice | MemberNotice | ChatNotice | GroupChatNotice | GroupMemberNotice | GroupActionNotice |
-               FriendNotice | C2CNotice | JoinNotice | InteractionNotice | ReactionNotice | AuditNotice |
-               ForumNotice | AudioNotice | SubscribeNotice | ReadyNotice | ResumedNotice)
+               GroupBotProactiveMsgChangeNotice | GroupBotRecvScopeChangeNotice | GroupBotPermissionChangeNotice |
+               GroupMemberRoleChangeNotice | FriendNotice | C2CNotice | JoinNotice | InteractionNotice | ReactionNotice |
+               AuditNotice | ForumNotice | AudioNotice | SubscribeNotice | ReadyNotice | ResumedNotice)
 
 @dataclass(frozen=True)
 class EventShape:
@@ -343,6 +410,18 @@ add("C2C_MSG_REJECT C2C_MSG_RECEIVE", "c2c_operation", _AUTO + "c2c_msg_receive.
     ("timestamp", "openid"), C2COperation.__annotations__)
 add("GROUP_JOIN_REQUEST", "join_request", _AUTO + "group_join_request.md",
     ("group_openid", "join_request_id", "member_openid", "apply_at"), JoinRequest.__annotations__)
+add("GROUP_BOT_PROACTIVE_MSG_CHANGE", "group_bot_proactive_msg", _AUTO + "group_bot_proactive_msg_change.md",
+    ("timestamp", "group_openid", "bot_openid", "op_member_openid", "allow_proactive_msg", "previous_allow_proactive_msg"),
+    GroupBotProactiveMsgChange.__annotations__)
+add("GROUP_BOT_RECV_SCOPE_CHANGE", "group_bot_recv_scope", _AUTO + "group_bot_recv_scope_change.md",
+    ("timestamp", "group_openid", "bot_openid", "op_member_openid", "recv_msg_setting", "previous_recv_msg_setting"),
+    GroupBotRecvScopeChange.__annotations__)
+add("GROUP_BOT_PERMISSION_CHANGE", "group_bot_permission", _AUTO + "group_bot_permission_change.md",
+    ("timestamp", "group_openid", "bot_openid", "op_member_openid", "changes"),
+    GroupBotPermissionChange.__annotations__)
+add("GROUP_MEMBER_ROLE_CHANGE", "group_member_role", _AUTO + "group_member_role_change.md",
+    ("timestamp", "group_openid", "member_openid", "op_member_openid", "member_role", "previous_member_role"),
+    GroupMemberRoleChange.__annotations__)
 add("INTERACTION_CREATE", "interaction", _AUTO + "interaction_create.md",
     ("id", "type", "scene", "timestamp"), Interaction.__annotations__)
 add("MESSAGE_REACTION_ADD MESSAGE_REACTION_REMOVE", "reaction", _BASE + "server-inter/message/trans/emoji.md",

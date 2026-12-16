@@ -20,6 +20,7 @@ _PAGE_METHODS = {
     "iter_group_members": "get_group_member_list",
     "iter_group_member_blacklist": "get_group_member_blacklist",
     "iter_group_join_requests": "get_group_join_requests",
+    "iter_group_announces": "get_group_announces",
     "iter_join_approval_strategies": "get_join_approval_strategies",
     "iter_panels": "get_panels",
     "iter_guild_role_members": "get_guild_role_members",

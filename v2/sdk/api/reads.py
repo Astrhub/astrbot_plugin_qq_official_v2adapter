@@ -120,6 +120,16 @@ class NativeReadMixin:
             params["limit"] = page_limit(limit, 50)
         return await self._native_read(f"/v2/groups/{segment(group_openid)}/join_request_list", params=params)
 
+    async def get_group_announces(self, group_openid: str, cursor: str | None = None,
+                                  limit: int | None = None) -> dict:
+        """Read one group announcement page, preserving the official next_cursor."""
+        params = {}
+        if cursor is not None:
+            params["cursor"] = page_cursor(cursor)
+        if limit is not None:
+            params["limit"] = page_limit(limit, 50)
+        return await self._native_read(f"/v2/groups/{segment(group_openid)}/announces", params=params)
+
     async def get_join_approval_strategies(self, cursor: str | None = None, limit: int | None = None) -> dict:
         """Read one bot-wide strategy page."""
         params = {}
@@ -279,6 +289,12 @@ class NativeReadMixin:
         """Yield application records from bounded QQ pages."""
         async for item in self._walk(lambda cursor: self.get_group_join_requests(group_openid, cursor),
                                      field="list", next_field="next_cursor", first=""):
+            yield item
+
+    async def iter_group_announces(self, group_openid: str):
+        """Yield announcements from bounded QQ pages."""
+        async for item in self._walk(lambda cursor: self.get_group_announces(group_openid, cursor),
+                                     field="announces", next_field="next_cursor", first=""):
             yield item
 
     async def iter_join_approval_strategies(self):

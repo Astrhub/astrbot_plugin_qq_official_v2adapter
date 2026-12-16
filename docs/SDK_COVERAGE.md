@@ -4,9 +4,9 @@
 
 ## 当前规模
 
-- 目录登记 103 个官方 HTTP target，其中 101 个已实现/可用、2 个明确 excluded；
+- 目录登记 104 个官方 HTTP target，其中 102 个已实现/可用、2 个明确 excluded；
 - `qq-native` 覆盖全部 64 个旧 SDK 具名方法，并提供管理别名、资料与状态查询；签名见 [`qq-native` 类型声明](../contract/qq-native/__init__.pyi)；
-- 56 个业务事件，加上 READY/RESUMED 等连接通知（事件目录共 58 个名称）；
+- 60 个业务事件，加上 READY/RESUMED 等连接通知（事件目录共 62 个名称）；
 - 主要实现位于 `v2/sdk/api/{reads,messages,media,material,group_admin,guild_admin,menus}.py`。
 
 ## 方法分组
