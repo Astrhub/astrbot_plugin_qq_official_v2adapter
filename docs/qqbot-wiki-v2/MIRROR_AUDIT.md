@@ -85,3 +85,14 @@ changelog 字段已写入对应表格：C2C User 增加 `avatar`；群消息/群
 3. 同期核对撤回单聊消息页（`v2_users_user_openid_messages_message_id.delete.md`）、公共错误码页（`openapi/error/error.md`）与消息收发概述页（`server-inter/message/overview.md`），这三页未加入上述群撤回错误码。
 
 同日页面静态资源版本为 `v1.52.0`。本轮只核对渲染后的正文，未下载原始 HTML 字节流，因此 `MANIFEST.json` 保留 2026-11-24 全量抓取的 `site_version`/`app_js`/`fetched_at` 与各页 `raw_bytes`/`raw_sha256`/`last_modified`/`page_last_updated`，只更新 `incremental_fetched_at`、`incremental_site_version`、2 个已改写 Markdown 文件的字节数与 SHA-256，并新增 `comparison_20261202`。
+
+## 2026-12-17 差异补页（20261211）
+
+- 依据官方 changelog `20261211` 和官方 sitemap 中 2026-12-14 更新的 V2 路由，增量新增 5 页、改写 4 页，未整库重抓。
+- 新增：公告接口 `v2_groups_group_openid_announces.get.md` 和 4 个事件页；更新：`changelog.md`、`v2_groups_group_openid_info.get.md`、`v2_groups_group_openid_bot_state.get.md`、`autogen/index.md`。
+- `info` 页限频改为 30 QPS，新增 `owner_openid`/`owner_union_openid`；官方响应表已含 `union_group_openid`，示例仍不含，本地校注改为只说明示例未同步。
+- `bot_state` 页新增 `admin_permissions` 及 `BotPermissionItem`；示例按官方改为 `member_role: admin` 并修正原缺引号问题；限频仍为 30 QPM。
+- `autogen/index.md` 新增公告接口与 4 个事件，并把用户信息接口移到官方“用户/用户信息”分组，删除此前“官方索引尚未列出”的本地校注。
+- 4 个新事件 Intent 均为 `GROUP_AND_C2C_EVENT (1<<25)`；官方 `event-emit.html` 的 Intents 页未更新（仍为 9/11/2026），镜像该页不改。
+- 站点资源版本同轮抽查为 `v1.55.0`（`app.84e4923e.js`）。
+- 说明 MANIFEST 口径：保留 2026-11-24 全量 `site_version`/`app_js`/`fetched_at` 与旧页 `raw_*`/`last_modified`/`page_last_updated`；更新 `incremental_fetched_at`、`incremental_site_version`、`incremental_app_js`；新增 5 页记录渲染正文来源的 `page_last_updated`，其 `raw_bytes`/`raw_sha256`/`last_modified` 为 `null`（本轮未下载原始 HTML 字节流）；更新 4 个已有页的 Markdown 字节数与 SHA-256；新增 `comparison_20261217`。
