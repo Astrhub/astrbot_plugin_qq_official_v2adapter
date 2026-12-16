@@ -506,3 +506,36 @@ async def test_group_state_events_invalidate_role_cache_ack_and_record_member_ro
     assert member["fields"]["last_known_role"]["value"] == "admin"
     assert member["fields"]["last_known_role"]["source"] == "member_role_event"
     assert owner.inbox.retained(key) == []
+
+
+async def test_member_role_event_orders_same_second_queries_and_events(receiver):
+    owner, instance = receiver
+    key = instance.identity.settings_key
+    robot = instance.identity.robot
+    second = int(NOW)
+
+    started_revision = owner.profiles.revision(robot, "group", "group-two")
+    started_at = second + 0.1
+    payload = {"op": 0, "id": "role-concurrent", "t": "GROUP_MEMBER_ROLE_CHANGE", "s": 10,
+               "d": {"timestamp": second, "group_openid": "group-two", "member_openid": "member-two",
+                     "op_member_openid": "op", "member_role": "admin", "previous_member_role": "member"}}
+    owner.inbox.accept(key, RawEnvelope(payload, second + 0.5, "websocket", (0, 1), "session", instance.identity.generation))
+    assert instance.core.step()
+    assert owner.profiles.query_member(robot, "group", "group-two", "member-two",
+        started_revision=started_revision, started_at=started_at,
+        fields={"nickname": "n", "last_known_role": "member"}) is False
+    member = owner.profiles.get_member(robot, "group", "group-two", "member-two")
+    assert member["fields"]["last_known_role"]["value"] == "admin"
+    assert member["fields"]["nickname"]["value"] == "n"
+
+    revision = owner.profiles.revision(robot, "group", "group-three")
+    assert owner.profiles.query_member(robot, "group", "group-three", "member-three",
+        started_revision=revision, started_at=second + 0.1,
+        fields={"nickname": "n", "last_known_role": "member"}) is True
+    payload = {"op": 0, "id": "role-after-query", "t": "GROUP_MEMBER_ROLE_CHANGE", "s": 11,
+               "d": {"timestamp": second, "group_openid": "group-three", "member_openid": "member-three",
+                     "op_member_openid": "op", "member_role": "admin", "previous_member_role": "member"}}
+    owner.inbox.accept(key, RawEnvelope(payload, second + 0.5, "websocket", (0, 2), "session", instance.identity.generation))
+    assert instance.core.step()
+    member = owner.profiles.get_member(robot, "group", "group-three", "member-three")
+    assert member["fields"]["last_known_role"]["value"] == "admin"

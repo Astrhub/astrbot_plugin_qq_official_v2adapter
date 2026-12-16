@@ -151,8 +151,8 @@ class CoreConsumer:
                                 and isinstance(member, str) and member and role in ("member", "admin", "owner")):
                             user = text_id(member)
                             try:
-                                self.adapter.owner.profiles.merge(self.adapter.identity.robot, "group", group, user,
-                                    {"last_known_role": role}, source="member_role_event", as_of=data["timestamp"],
+                                self.adapter.owner.profiles.member_role_event(
+                                    self.adapter.identity.robot, "group", group, user, role, data["timestamp"],
                                     received=item["received_at"])
                             except V2Error as exc:
                                 if exc.code != "cache_capacity":

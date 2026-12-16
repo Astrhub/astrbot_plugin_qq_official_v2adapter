@@ -266,7 +266,7 @@ class ProfileStore:
         self.db.execute("INSERT INTO scopes(robot,scene,scope,revision) VALUES(?,?,?,1) ON CONFLICT(robot,scene,scope) DO UPDATE SET revision=revision+1", key)
         return self.db.execute("SELECT revision FROM scopes WHERE robot=? AND scene=? AND scope=?", key).fetchone()[0]
 
-    def merge(self, robot, scene, scope, user_id, fields, *, source, as_of, received=None, kind=None):
+    def merge(self, robot, scene, scope, user_id, fields, *, source, as_of, received=None, kind=None, bump_revision=False):
         key = (*self._scope(robot, scene, scope), kind or ("member_openid" if scene == "group" else "channel_user_id" if scene in {"guild", "channel", "dm"} else "user_openid"), text_id(user_id))
         if not isinstance(fields, dict) or not isinstance(source, str) or not source:
             raise V2Error("invalid_profile", "Expected structured profile fields and source.")
@@ -297,6 +297,8 @@ class ProfileStore:
                     raise V2Error("cache_capacity", "Profile count limit reached; history was retained.", status=503)
                 self.db.execute("INSERT INTO profiles VALUES(?,?,?,?,?,?,?) ON CONFLICT(robot,scene,scope,kind,subject) DO UPDATE SET fields=excluded.fields,updated=excluded.updated",
                                 (*key, json.dumps(saved, ensure_ascii=False), received))
+                if bump_revision:
+                    self._bump(key[:3])
             return True
         except V2Error as exc:
             if exc.code == "cache_capacity":
@@ -359,6 +361,15 @@ class ProfileStore:
                             (*key, state, state, float(at), received, connection, sequence, revision, None))
             self._invalidate_roster(key[:3])
             return True
+
+    def member_role_event(self, robot, scene, scope, user_id, role, at, *, received=None):
+        """Record a member role transition with same-second arrival ordering."""
+        if role not in ("member", "admin", "owner") or type(at) is not int or at < 0:
+            raise V2Error("invalid_member_event", "Member role update needs a valid role and Unix-second timestamp.")
+        received = self.clock() if received is None else received
+        as_of = received if int(received) == at else float(at)
+        return self.merge(robot, scene, scope, user_id, {"last_known_role": role},
+                          source="member_role_event", as_of=as_of, received=received, bump_revision=True)
 
     def query_member(self, robot, scene, scope, user_id, *, started_revision, started_at, fields):
         kind = "member_openid" if scene == "group" else "channel_user_id"
