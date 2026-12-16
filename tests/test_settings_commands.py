@@ -72,12 +72,12 @@ def test_runtime_policy_applies_without_applying_command_draft(tmp_path):
     try:
         saved = store.mutate("a", 0, "alice", operation="save", patch={"title": "pending command"})
         applied = store.apply_runtime_policy(
-            "a", saved["revision"], "alice", {"media_max_bytes": 12345, "management_writes": True}
+            "a", saved["revision"], "alice", {"media_max_bytes": 12345, "typing_enabled": True}
         )
         assert applied["draft"]["title"] == "pending command"
         assert applied["applied"]["title"] != "pending command"
         assert applied["draft"]["extensions"]["media_max_bytes"] == 12345
-        assert applied["applied"]["extensions"]["management_writes"] is True
+        assert applied["applied"]["extensions"]["typing_enabled"] is True
         assert applied["state"] == "draft"
         with pytest.raises(V2Error) as error:
             store.apply_runtime_policy("a", saved["revision"], "bob", {"typing_enabled": True})
@@ -264,7 +264,6 @@ def test_panel_writes_legacy_normalization_and_standalone_bindings(tmp_path):
         saved = store.mutate("k", 0, "alice", operation="save", patch={"title": "pending"})
         applied = store.apply_runtime_policy("k", saved["revision"], "alice", {"panel_writes": True})
         assert applied["applied"]["extensions"]["panel_writes"] is True
-        assert applied["applied"]["extensions"]["management_writes"] is False
         assert applied["applied"]["title"] == DEFAULTS["title"]
         with pytest.raises(V2Error) as null_err:
             store.validate_runtime_policy("k", applied["revision"], {"panel_writes": None})

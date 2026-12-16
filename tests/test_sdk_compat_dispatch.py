@@ -196,12 +196,6 @@ async def test_event_bot_api_delete_msg_uses_management_and_sent_route(managemen
     assert len(deletes()) == unknown_deletes
     m.modes.clear()
 
-    seed_sent("gated-msg")
-    m.policy["management_writes"] = False
-    with pytest.raises(V2Error) as disabled:
-        await event.bot.api.call_action("delete_msg", message_id="gated-msg")
-    assert disabled.value.code == "management_disabled"
-    m.policy["management_writes"] = True
     assert len(deletes()) == unknown_deletes
 
     seed_sent("stale-msg")

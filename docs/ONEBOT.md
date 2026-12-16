@@ -23,7 +23,7 @@ via_attr = await client.get_group_info(group_id=group_openid)
 
 平台客户端可通过 `client.qq` 直接调用原生方法；它的兼容 dispatcher 还可以按公开方法名转发。这个行为只属于平台客户端。标准 OneBot action 只映射等价原生能力；无等价能力明确返回 `unsupported`。
 
-`delete_msg` 进入当前实例 `management.delete_message`。只撤回账本里有唯一真实发送路由的消息，并受代次、`management_writes`、群/C2C 两分钟时限和 unknown 不重放约束。`await event.bot.api.call_action("delete_msg", message_id=event.message_obj.message_id)` 与 AstrBot aiocqhttp 插件写法相同；若该 ID 不是本机器人已发送消息，返回 `message_route_unavailable`，过期返回 `delete_expired`，不伪造成功。
+`delete_msg` 进入当前实例 `management.delete_message`。只撤回账本里有唯一真实发送路由的消息，并受代次、群/C2C 两分钟时限和 unknown 不重放约束。`await event.bot.api.call_action("delete_msg", message_id=event.message_obj.message_id)` 与 AstrBot aiocqhttp 插件写法相同；若该 ID 不是本机器人已发送消息，返回 `message_route_unavailable`，过期返回 `delete_expired`，不伪造成功。
 
 ## 头像与资料
 

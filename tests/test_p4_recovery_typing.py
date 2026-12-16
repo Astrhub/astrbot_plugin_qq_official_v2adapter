@@ -85,7 +85,7 @@ def test_legacy_settings_normalize_without_losing_selections_or_history(tmp_path
     current = store.get("key")
     assert current["revision"] == 3 and current["draft"]["schema_version"] == 2
     assert current["draft"]["panels"]["group"]["selected"] == ["real-handler"]
-    assert not current["applied"]["extensions"]["management_writes"]
+    assert not current["applied"]["extensions"]["panel_writes"]
     assert store.versions("key") == [3]
     store.close()
 

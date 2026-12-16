@@ -86,10 +86,6 @@ async def test_named_management_alias_and_onebot_projection_share_the_write_gate
     assert "group_id" not in direct and direct["group_openid"] == projected["group_id"]
     assert direct["group_member_num"] == projected["member_count"] == 2
     assert "group_openid" not in projected
-    management.policy["management_writes"] = False
-    with pytest.raises(V2Error) as denied:
-        await native.group_kick(runtime.ref, "g", ["001"], operation_id="remove-member")
-    assert denied.value.code == "management_disabled" and denied.value.status == 403
     assert [call[0] for call in management.calls] == ["GET"] * 3
 
 

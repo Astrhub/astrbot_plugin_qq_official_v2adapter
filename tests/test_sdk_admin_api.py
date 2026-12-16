@@ -112,18 +112,12 @@ async def test_named_m6_requests_exact_origin_body_and_raw_result(admin):
         assert "qun.qq.com" not in str(record)
 
 
-async def test_m6_disabled_management_partial_outcomes_and_blacklist_limits(admin):
+async def test_m6_partial_outcomes_and_blacklist_limits(admin):
     m = admin
-    m.policy["management_writes"] = False
-    with pytest.raises(V2Error, match="fixture"):
-        await m.client.qq.put_pin("c", "m", operation_id="no-write")
-    assert not m.calls
     from v2.protocol import RequestSpec
     with pytest.raises(V2Error) as read_only:
         await m.client.qq.request(RequestSpec("production", "POST", "/v2/menu", json_body={}))
     assert read_only.value.code == "unsupported" and not m.calls
-
-    m.policy["management_writes"] = True
     m.response[0] = {"remove_members_result": "success"}
     assert await m.client.qq.batch_remove_group_members("g", ["u"], operation_id="kick-once") == m.response[0]
     assert len(m.calls) == 1
@@ -226,8 +220,6 @@ async def legacy_wire(receiver):
     async with upstream(handler) as base:
         instance.http._factory = lambda: MappedSession(base)
         manager = instance.client._state.management
-        settings = manager.settings
-        manager.settings = lambda: {**settings(), "management_writes": True}
         try:
             yield SimpleNamespace(owner=owner, instance=instance, manager=manager, calls=calls,
                 hold_token=hold_token, token_entered=token_entered, token_release=token_release,
@@ -400,16 +392,11 @@ async def test_legacy_owner_unloaded_after_wire_or_prequery_and_partial_kick(leg
         p.write_release.set()
 
 
-async def test_panel_writes_decoupled_from_panel_service_and_management_writes(admin):
+async def test_panel_writes_decoupled_from_panel_service(admin):
     m = admin
     m.client._state.panels = None
 
-    # panel_writes=True alone permits panel/menu writes while blocking management writes.
     m.policy["panel_writes"] = True
-    m.policy["management_writes"] = False
-    with pytest.raises(V2Error) as mgmt_denied:
-        await m.client.qq.put_pin("c", "m", operation_id="mgmt-blocked")
-    assert mgmt_denied.value.code == "management_disabled" and not m.calls
 
     m.response[0] = {"panel_id": "panel-standalone"}
     created = await m.client.qq.create_panel("group", PANEL, operation_id="standalone-create")
@@ -436,10 +423,9 @@ async def test_panel_writes_decoupled_from_panel_service_and_management_writes(a
     assert await m.client.qq.set_panel_target("panel-standalone", "add", group_openids=["g1"], operation_id="standalone-target") == {}
     assert await m.client.qq.delete_panel("panel-standalone", operation_id="standalone-delete") == {}
 
-    # management_writes=True alone permits management writes while blocking all panel/menu writes.
+    # Panel/menu writes are blocked while management writes remain available.
     before_calls = len(m.calls)
     m.policy["panel_writes"] = False
-    m.policy["management_writes"] = True
     m.response[0] = {"message_ids": ["m"]}
     assert await m.client.qq.put_pin("c", "m", operation_id="mgmt-allowed") == {"message_ids": ["m"]}
     assert len(m.calls) == before_calls + 1

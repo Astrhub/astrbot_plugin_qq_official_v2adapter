@@ -175,10 +175,6 @@ async def test_group_ban_derived_expiry_is_frozen_before_extension_binding(manag
     with pytest.raises(V2Error) as target:
         await m.service.group_ban("other", "u", 60, operation_id="ban-frozen")
     assert target.value.code == "operation_conflict"
-    m.policy["management_writes"] = False
-    with pytest.raises(V2Error) as disabled:
-        await m.service.group_ban("g", "u", 60, operation_id="ban-frozen")
-    assert disabled.value.code == "management_disabled"
     assert len([method for method, path, *_ in m.calls if method == "POST" and path.endswith("restrict_chat_setting")]) == 1
 
 

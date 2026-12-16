@@ -284,7 +284,7 @@ async def test_onebot_final_wire_guard_includes_consumer(runtime, tmp_path, acti
     ledger = ExtensionStore(store)
     profiles = ProfileStore(tmp_path / "profiles.db")
     service = Profiles(client.identity, profiles, GroupReads(client.identity, http, RequestSpec))
-    manager = Management(client.identity, http, ledger, store, settings=lambda: {"management_writes": True})
+    manager = Management(client.identity, http, ledger, store)
     client._state.management = manager
     if with_profiles:
         client._state.profiles = service
@@ -348,7 +348,7 @@ async def test_unload_after_management_wire_keeps_actual_write_outcome(runtime, 
     http = SimpleNamespace(identity=client.identity, check=lambda: None, request=request)
     store = MessageStore(tmp_path / "messages.db")
     ledger = ExtensionStore(store)
-    manager = Management(client.identity, http, ledger, store, settings=lambda: {"management_writes": True})
+    manager = Management(client.identity, http, ledger, store)
     client._state.management = manager
     try:
         write = client.call_action("set_group_kick", group_id="g", user_id="001", _qq_operation_id="kick")

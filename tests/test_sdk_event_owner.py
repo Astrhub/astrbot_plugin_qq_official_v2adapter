@@ -54,9 +54,6 @@ async def delivery(receiver):
     async with upstream(handler) as base:
         instance.http._factory = lambda: MappedSession(base)
         instance.sender.is_online = lambda: True
-        manager = instance.client._state.management
-        settings = manager.settings
-        manager.settings = lambda: {**settings(), "management_writes": True}
         try:
             yield SimpleNamespace(owner=owner, instance=instance, calls=calls, hold_token=hold_token,
                 token_entered=token_entered, token_release=token_release, wire_entered=wire_entered,

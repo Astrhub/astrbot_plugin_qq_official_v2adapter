@@ -224,10 +224,6 @@ async def test_onebot_mutes_bulk_kick_and_blacklist_page_strategy(management, na
     repeated = await client.call_action("set_group_kick_members", group_id="g", user_ids=["u"],
                                         reject_add_request=False, _qq_operation_id="ob-bulk")
     assert repeated == result
-    m.policy["management_writes"] = False
-    with pytest.raises(V2Error) as disabled:
-        await client.call_action("set_group_kick_members", group_id="g", user_ids=["u"], _qq_operation_id="ob-disabled")
-    assert disabled.value.code == "management_disabled"
 
     n = native
     calls = []
@@ -246,7 +242,7 @@ async def test_onebot_mutes_bulk_kick_and_blacklist_page_strategy(management, na
         return SimpleNamespace(data=data, status=200, trace_id="fixture")
 
     n.http.request = request
-    n.client._state.management.check(write=True)
+    n.client._state.management.check()
     page = await n.client.call_action("_qq_get_group_blacklist", group_id="g", cursor="0", limit=20)
     assert page["users"][0]["member_openid"] == "001"
     strategies = await n.client.call_action("_qq_get_join_approval_strategies", limit=10)

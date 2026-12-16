@@ -162,7 +162,7 @@ class Demo(Star):
 
 `qq-native` 在 `ref` 后保留具名参数，例如 `await native.get_group_member_info(ref, group_openid, member_openid)` 返回 QQ 成员字段。`qq-onebot` 的同名 action 接受 `group_id`、`user_id` 并返回 OneBot 投影。所有服务方法都需要 `await`，包括 `send_status` 和 `profiles_get_roster_status`。服务只交换 JSON；领域异常保留 `code`、`phase`、`operation_id` 以及可用的 `business_code`、`http_status`、`trace_id`、`retry_after` 和 `details`。
 
-原生服务的 `iter_*` 每次返回一页 JSON，不返回异步迭代器。例如 `iter_group_members(ref, group_openid, cursor=...)` 返回 `members` 和 `next_cursor`；下一次传回该游标，空串表示结束。`request(ref, spec)` 只接受当前实例的 QQ GET/HEAD 路径；写操作使用具名方法。群与频道管理写操作受 `management_writes` 控制，面板与官方菜单写操作（`put_menu`、`create_panel`、`update_panel`、`delete_panel`、`set_panel_target`）独立受 `panel_writes` 和 QQ 权限控制。
+原生服务的 `iter_*` 每次返回一页 JSON，不返回异步迭代器。例如 `iter_group_members(ref, group_openid, cursor=...)` 返回 `members` 和 `next_cursor`；下一次传回该游标，空串表示结束。`request(ref, spec)` 只接受当前实例的 QQ GET/HEAD 路径；写操作使用具名方法。群与频道管理写操作直接由 QQ 权限校验；面板与官方菜单写操作（`put_menu`、`create_panel`、`update_panel`、`delete_panel`、`set_panel_target`）受 `panel_writes` 和 QQ 权限控制。
 
 发送结果不确定时，用原 `operation_id` 调用 `await native.send_status(ref, operation_id)`；管理、菜单与面板写入使用 `await native.extension_status(ref, operation_id)`，其中 `create_panel` 会保留 `result.panel_id`，`update_panel` 与 `put_menu` 会保留 `result.version`。`unknown`、`result_unknown` 或 `partial` 都不能换 ID 自动重发。`qq-onebot` 的 `get_msg` / `get_forward_msg` 查本实例的本地历史，不查询这些写入账本。
 
