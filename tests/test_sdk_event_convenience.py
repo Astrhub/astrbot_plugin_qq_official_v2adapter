@@ -79,11 +79,13 @@ async def test_event_get_group_uses_verified_current_data_and_denied_event_fallb
                 guard()
             if self.denied:
                 raise V2Error("qq_forbidden", "fixture", status=403, phase="rejected")
-            return {"group_openid": group, "group_name": "Actual Group", "group_member_num": 19}
+            return {"group_openid": group, "group_name": "Actual Group", "group_member_num": 19,
+                    "owner_openid": "owner-one"}
     manager = Management()
     e.state.management = manager
     actual = await e.event.get_group()
-    assert actual.group_id == "group-one" and actual.group_name == "Actual Group" and actual.member_count == 19
+    assert (actual.group_id == "group-one" and actual.group_name == "Actual Group"
+            and actual.member_count == 19 and actual.group_owner == "owner-one")
     manager.denied = True
     fallback = await e.event.get_group()
     assert fallback.group_id == "group-one" and fallback.group_name is None and fallback.member_count is None

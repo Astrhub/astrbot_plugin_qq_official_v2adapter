@@ -104,6 +104,8 @@ class V2MessageEvent(AstrMessageEvent):
                     group.group_name = info["group_name"]
                 if type(info.get("group_member_num")) is int and info["group_member_num"] >= 0:
                     group.member_count = info["group_member_num"]
+                if isinstance(info.get("owner_openid"), str) and info["owner_openid"]:
+                    group.group_owner = info["owner_openid"]
                 if session_names := getattr(self.bot._state, "session_names", None):
                     session_names.remember("group", target, name=group.group_name, member_count=group.member_count)
             elif self.route.scene == "channel":

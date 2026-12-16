@@ -57,7 +57,8 @@ async def management(config, tmp_path):
         if request.path == "/users/@me":
             return web.json_response({"id": "actual-bot-id", "username": "actual-bot-name", "bot": True})
         if request.path.endswith("/info"):
-            return web.json_response({"group_openid": "g", "group_name": "actual-group", "group_member_num": 2})
+            return web.json_response({"group_openid": "g", "group_name": "actual-group", "group_member_num": 2,
+                                      "owner_openid": "owner-openid", "owner_union_openid": "owner-union"})
         raise AssertionError(request.path)
     async with upstream(handle) as base:
         http = HTTPTransport(identity, config["secret"], session_factory=lambda: MappedSession(base))
@@ -377,3 +378,48 @@ async def test_cached_role_denial_is_rebuilt_for_every_call(management):
     with pytest.raises(V2Error) as clean:
         await m.service.bot_state("g")
     assert clean.value.details is None
+
+
+async def test_group_owner_fields_are_kept_only_in_onebot_qq_metadata(management):
+    m = management
+    from v2.client import V2Client
+
+    client = V2Client(m.http.identity)
+    client._state.management, client._state.http = m.service, m.http
+    projected = await client.call_action("get_group_info", group_id="g")
+    direct = await m.service.onebot("get_group_info", {"group_id": "g"})
+    for result in (projected, direct):
+        assert "owner_id" not in result
+        assert result["_qq"]["owner_openid"] == "owner-openid"
+        assert result["_qq"]["owner_union_openid"] == "owner-union"
+
+    async def bad_info(path, *, params=None, guard=None):
+        return {"group_openid": "g", "group_name": "x", "group_member_num": 1, "owner_union_openid": 2}
+
+    m.service._read = bad_info
+    with pytest.raises(V2Error) as error:
+        await m.service.group_info("g")
+    assert error.value.code == "invalid_management_response"
+
+
+async def test_bot_state_optional_admin_permissions_are_validated(management):
+    m = management
+
+    async def answer(data):
+        async def read(path, *, params=None, guard=None):
+            if guard is not None:
+                guard()
+            return data
+        m.service._read = read
+
+    await answer({"member_openid": "real-bot", "member_role": "admin",
+                  "admin_permissions": [{"permission": "remove_member", "group_authorized": True}]})
+    state = await m.service.bot_state("g")
+    assert state["admin_permissions"] == [{"permission": "remove_member", "group_authorized": True}]
+    for bad in ([{"permission": "remove_member", "group_authorized": "yes"}],
+                [{"permission": 1, "group_authorized": True}], ["remove_member"], {"permission": "remove_member"}):
+        m.service._invalidate_role("g")
+        await answer({"member_openid": "real-bot", "member_role": "admin", "admin_permissions": bad})
+        with pytest.raises(V2Error) as error:
+            await m.service.bot_state("g")
+        assert error.value.code == "invalid_management_response"

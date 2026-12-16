@@ -468,3 +468,41 @@ def test_schema3_raw_inbox_migrates_context_without_erasing_pending(tmp_path):
         assert inbox.completed_nonchat("owner")["payload"]["t"] == "RESUMED"
     finally:
         inbox.close()
+
+
+async def test_group_state_events_invalidate_role_cache_ack_and_record_member_role(receiver):
+    owner, instance = receiver
+    key = instance.identity.settings_key
+    management = instance.management
+    reads = []
+
+    async def read_role(path, *, params=None, guard=None):
+        if guard is not None:
+            guard()
+        reads.append(path)
+        return {"member_openid": "real-bot", "member_role": "admin"}
+
+    management._read = read_role
+    assert (await management.bot_state("group-one"))["member_role"] == "admin"
+    events = (
+        ("GROUP_BOT_PROACTIVE_MSG_CHANGE", {"timestamp": int(NOW), "group_openid": "group-one", "bot_openid": "bot",
+            "op_member_openid": "op", "allow_proactive_msg": True, "previous_allow_proactive_msg": False}),
+        ("GROUP_BOT_RECV_SCOPE_CHANGE", {"timestamp": int(NOW), "group_openid": "group-one", "bot_openid": "bot",
+            "op_member_openid": "op", "recv_msg_setting": "all", "previous_recv_msg_setting": "only_mention"}),
+        ("GROUP_BOT_PERMISSION_CHANGE", {"timestamp": int(NOW), "group_openid": "group-one", "bot_openid": "bot",
+            "op_member_openid": "op", "changes": [{"permission": "remove_member", "enabled": True}]}),
+        ("GROUP_MEMBER_ROLE_CHANGE", {"timestamp": int(NOW), "group_openid": "group-one", "member_openid": "member-one",
+            "op_member_openid": "op", "member_role": "admin", "previous_member_role": "member",
+            "admin_permissions": [{"permission": "remove_member", "group_authorized": True}]}),
+    )
+    for index, (name, data) in enumerate(events, start=1):
+        payload = {"op": 0, "id": f"group-state-{index}", "t": name, "s": 100 + index, "d": data}
+        owner.inbox.accept(key, RawEnvelope(payload, NOW + index, "websocket", (0, 1), "session", instance.identity.generation))
+        assert instance.core.step()
+        assert owner.inbox.count(key) == 0
+        assert (await management.bot_state("group-one"))["member_role"] == "admin"
+    assert len(reads) == 1 + len(events)
+    member = owner.profiles.get_member(instance.identity.robot, "group", "group-one", "member-one")
+    assert member["fields"]["last_known_role"]["value"] == "admin"
+    assert member["fields"]["last_known_role"]["source"] == "member_role_event"
+    assert owner.inbox.retained(key) == []

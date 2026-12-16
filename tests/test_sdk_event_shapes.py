@@ -60,6 +60,19 @@ DOCUMENTED = [
     ("AUDIO_FINISH", {"guild_id": "g", "channel_id": "c"}),
     ("AUDIO_ON_MIC", {"guild_id": "g", "channel_id": "c"}),
     ("AUDIO_OFF_MIC", {"guild_id": "g", "channel_id": "c"}),
+    ("GROUP_BOT_PROACTIVE_MSG_CHANGE", {"timestamp": 1784276800, "group_openid": "g", "bot_openid": "bot",
+                                        "op_member_openid": "op", "allow_proactive_msg": True,
+                                        "previous_allow_proactive_msg": False}),
+    ("GROUP_BOT_RECV_SCOPE_CHANGE", {"timestamp": 1784276800, "group_openid": "g", "bot_openid": "bot",
+                                     "op_member_openid": "op", "recv_msg_setting": "all",
+                                     "previous_recv_msg_setting": "only_mention"}),
+    ("GROUP_BOT_PERMISSION_CHANGE", {"timestamp": 1784276800, "group_openid": "g", "bot_openid": "bot",
+                                     "op_member_openid": "op",
+                                     "changes": [{"permission": "remove_member", "enabled": True}]}),
+    ("GROUP_MEMBER_ROLE_CHANGE", {"timestamp": 1784276800, "group_openid": "g", "member_openid": "u",
+                                  "op_member_openid": "op", "member_role": "admin",
+                                  "previous_member_role": "member",
+                                  "admin_permissions": [{"permission": "remove_member", "group_authorized": True}]}),
     ("READY", {"session_id": "session", "user": {"id": "bot", "bot": True}, "shard": [0, 1], "version": 1}),
     ("RESUMED", ""),
 ]
@@ -101,11 +114,11 @@ def test_documented_and_sdk_compatible_event_shapes_keep_extra_fields_and_valida
         assert notice.shape is SHAPES[name] and notice.shape.required == ()
         assert notice.typed == {"t": name, "d": body}
 
-def test_all_fifty_six_business_events_and_connection_notices_have_an_independent_fixture():
+def test_all_sixty_business_events_and_connection_notices_have_an_independent_fixture():
     actual = {name for name, *_ in DOCUMENTED} | {name for name, *_ in SDK_COMPATIBILITY}
-    assert len(actual) == 58 and len(DOCUMENTED) == 55 and len(SDK_COMPATIBILITY) == 3
+    assert len(actual) == 62 and len(DOCUMENTED) == 59 and len(SDK_COMPATIBILITY) == 3
     assert set(SHAPES) == actual
-    assert len([name for name in actual if name not in {"READY", "RESUMED"}]) == 56
+    assert len([name for name in actual if name not in {"READY", "RESUMED"}]) == 60
 
 
 def test_invalid_schema_never_becomes_a_typed_event_and_diagnostics_keep_raw():

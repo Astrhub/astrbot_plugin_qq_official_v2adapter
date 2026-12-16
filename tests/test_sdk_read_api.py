@@ -42,6 +42,8 @@ READ_CASES = [
     ("get_group_member_blacklist", ("g", "", 0), {}, None, None),
     ("get_group_member_blacklist", ("g", "", 20), {}, "https://api.bot.qq.com/v2/groups/g/member_blacklist?cursor=&limit=20", None),
     ("get_group_join_requests", ("g", "c&+", 4), {}, "https://api.bot.qq.com/v2/groups/g/join_request_list?cursor=c%26%2B&limit=4", None),
+    ("get_group_announces", ("g", "c&+", 4), {}, "https://api.bot.qq.com/v2/groups/g/announces?cursor=c%26%2B&limit=4", None),
+    ("get_group_announces", ("g", "", 0), {}, None, None),
     ("get_join_approval_strategies", (), {}, "https://api.bot.qq.com/v2/groups/join_approval_strategy",
      {"strategies": [{"strategy_id": "strategy-1", "is_enable": "on", "group_openids": ["other-group"]}],
       "next_cursor": "", "official_extra": {"zero": 0}}),
@@ -212,6 +214,25 @@ async def test_official_strategy_page_and_two_page_iterator_preserve_cursor_and_
     base = "https://api.bot.qq.com/v2/groups/join_approval_strategy"
     assert calls == [("GET", base, None), ("GET", base + "?cursor=", None),
                      ("GET", base + "?cursor=next%261", None)]
+
+
+async def test_group_announces_page_and_iterator_keep_official_cursor(client):
+    first = {"announces": [{"content": "a", "type": "announcement"}], "next_cursor": "next&1", "official_extra": {"zero": 0}}
+    second = {"announces": [{"content": "b", "type": "instruction"}], "next_cursor": ""}
+    calls = []
+
+    class HTTP:
+        async def request(self, spec, *, before_send=None):
+            if before_send is not None:
+                before_send()
+            calls.append((spec.method, spec.url))
+            return SimpleNamespace(data=second if spec.url.endswith("cursor=next%261") else first)
+
+    client._state.http = HTTP()
+    assert await client.qq.get_group_announces("g/1") is first
+    assert [row["content"] async for row in client.qq.iter_group_announces("g/1")] == ["a", "b"]
+    base = "https://api.bot.qq.com/v2/groups/g%2F1/announces"
+    assert calls == [("GET", base), ("GET", base + "?cursor="), ("GET", base + "?cursor=next%261")]
 
 
 async def test_strategy_page_missing_official_fields_and_cursor_repetition_fail_explicitly(client):

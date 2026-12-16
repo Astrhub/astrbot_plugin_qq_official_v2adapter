@@ -77,8 +77,9 @@ def project_group_info(data):
     result = {"group_id": data["group_openid"], "group_name": data["group_name"],
               "member_count": data["group_member_num"], "partial": True, "permission": "unknown",
               "_qq": {"source": "official_query"}}
-    if isinstance(data.get("union_group_openid"), str) and data["union_group_openid"]:
-        result["_qq"]["union_group_openid"] = data["union_group_openid"]
+    for field in ("union_group_openid", "owner_openid", "owner_union_openid"):
+        if isinstance(data.get(field), str) and data[field]:
+            result["_qq"][field] = data[field]
     return result
 
 

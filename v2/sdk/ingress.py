@@ -138,6 +138,31 @@ class CoreConsumer:
                         error = ("cache_capacity" if getattr(exc, "sqlite_errorcode", None) in
                                  {sqlite3.SQLITE_FULL, sqlite3.SQLITE_TOOBIG} else "profile_storage_unavailable")
                         self._profile_gap("group", group, reason=error)
+                elif name in {"GROUP_BOT_PROACTIVE_MSG_CHANGE", "GROUP_BOT_RECV_SCOPE_CHANGE",
+                              "GROUP_BOT_PERMISSION_CHANGE", "GROUP_MEMBER_ROLE_CHANGE"}:
+                    group = text_id(data.get("group_openid"))
+                    management = getattr(self.adapter, "management", None)
+                    if management is not None:
+                        management.invalidate_bot_state(group)
+                    if name == "GROUP_MEMBER_ROLE_CHANGE":
+                        member = data.get("member_openid")
+                        role = data.get("member_role")
+                        if (type(data.get("timestamp")) is int and data["timestamp"] >= 0
+                                and isinstance(member, str) and member and role in ("member", "admin", "owner")):
+                            user = text_id(member)
+                            try:
+                                self.adapter.owner.profiles.merge(self.adapter.identity.robot, "group", group, user,
+                                    {"last_known_role": role}, source="member_role_event", as_of=data["timestamp"],
+                                    received=item["received_at"])
+                            except V2Error as exc:
+                                if exc.code != "cache_capacity":
+                                    raise
+                                error = "cache_capacity"
+                                self._profile_gap("group", group, reason=error)
+                            except sqlite3.Error as exc:
+                                error = ("cache_capacity" if getattr(exc, "sqlite_errorcode", None) in
+                                         {sqlite3.SQLITE_FULL, sqlite3.SQLITE_TOOBIG} else "profile_storage_unavailable")
+                                self._profile_gap("group", group, reason=error)
                 elif name in {"GUILD_MEMBER_ADD", "GUILD_MEMBER_UPDATE", "GUILD_MEMBER_REMOVE"}:
                     if not isinstance(data, dict) or not isinstance(data.get("user"), dict):
                         raise V2Error("invalid_member_event", "Guild member update lacks structured user data.")

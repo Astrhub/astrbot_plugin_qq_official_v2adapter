@@ -38,8 +38,8 @@ import v2.sdk, v2.sdk.api.groups, v2.profiles
 
 
 def test_catalog_excludes_only_documented_deprecated_announces():
-    assert len(HTTP_TARGETS) == 103
-    assert sum(entry.support != "excluded" for entry in HTTP_TARGETS.values()) == 101
+    assert len(HTTP_TARGETS) == 104
+    assert sum(entry.support != "excluded" for entry in HTTP_TARGETS.values()) == 102
     assert HTTP_TARGETS["A026"].path == "/v2/groups/{group_openid}/members/{member_openid}"
     assert HTTP_TARGETS["A027"].pagination == "cursor"
     assert HTTP_TARGETS["A058"].effect == "write"
@@ -47,12 +47,16 @@ def test_catalog_excludes_only_documented_deprecated_announces():
     assert HTTP_TARGETS["A047"].support == HTTP_TARGETS["A048"].support == "native"
     assert HTTP_TARGETS["A103"].path == "/v2/users/{user_openid}/info"
     assert HTTP_TARGETS["A103"].method == "GET" and HTTP_TARGETS["A103"].effect == "read"
+    assert HTTP_TARGETS["A104"].path == "/v2/groups/{group_openid}/announces"
+    assert HTTP_TARGETS["A104"].method == "GET" and HTTP_TARGETS["A104"].effect == "read"
+    assert HTTP_TARGETS["A104"].pagination == "cursor" and HTTP_TARGETS["A104"].support == "native"
+    assert HTTP_TARGETS["A104"].permission == "invitation_only_unverified"
     assert {item.identifier for item in HTTP_TARGETS.values() if item.support == "excluded"} == {"A079", "A080"}
     assert all(item.support == "native" for item in HTTP_TARGETS.values() if item.identifier not in {"A079", "A080"})
 
 
 def test_event_names_and_payload_are_defensive():
-    assert len(EVENT_INTENTS) == 56 and CONNECTION_EVENTS == {"READY", "RESUMED"}
+    assert len(EVENT_INTENTS) == 60 and CONNECTION_EVENTS == {"READY", "RESUMED"}
     notice = event()
     with pytest.raises(TypeError):
         notice.payload["d"]["nested"] = []
