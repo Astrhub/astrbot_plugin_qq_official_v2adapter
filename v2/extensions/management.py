@@ -173,7 +173,7 @@ class Management:
             text_id(data.get("member_openid"))
             permissions = data.get("admin_permissions")
             if permissions is not None and (not isinstance(permissions, list) or any(
-                    not isinstance(item, dict) or type(item.get("permission")) is not str
+                    not isinstance(item, dict) or type(item.get("permission")) is not str or not item["permission"]
                     or type(item.get("group_authorized")) is not bool for item in permissions)):
                 invalid()
         except V2Error as error:
@@ -197,7 +197,10 @@ class Management:
     def _invalidate_role(self, key):
         self._roles.pop(key, None)
         # Reads already in flight are older than this invalidation and must not repopulate the cache.
-        self._role_epoch[key] = self._role_epoch.get(key, 0) + 1
+        if key in self._role_pending:
+            self._role_epoch[key] = self._role_epoch.get(key, 0) + 1
+        else:
+            self._role_epoch.pop(key, None)
 
     async def _confirm_role(self, group, error, *, guard=None):
         """Refresh the cached role once when QQ denies a permission; the write itself is never replayed."""

@@ -417,9 +417,12 @@ async def test_bot_state_optional_admin_permissions_are_validated(management):
     state = await m.service.bot_state("g")
     assert state["admin_permissions"] == [{"permission": "remove_member", "group_authorized": True}]
     for bad in ([{"permission": "remove_member", "group_authorized": "yes"}],
-                [{"permission": 1, "group_authorized": True}], ["remove_member"], {"permission": "remove_member"}):
+                [{"permission": 1, "group_authorized": True}], [{"permission": "", "group_authorized": True}],
+                ["remove_member"], {"permission": "remove_member"}):
         m.service._invalidate_role("g")
         await answer({"member_openid": "real-bot", "member_role": "admin", "admin_permissions": bad})
         with pytest.raises(V2Error) as error:
             await m.service.bot_state("g")
         assert error.value.code == "invalid_management_response"
+    m.service.invalidate_bot_state("never-cached")
+    assert "never-cached" not in m.service._role_epoch
