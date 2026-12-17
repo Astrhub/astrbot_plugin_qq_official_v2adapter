@@ -1,6 +1,7 @@
 import asyncio
 import builtins
 import importlib
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -238,6 +239,49 @@ async def test_plugin_loaded_after_host_start_restores_without_start_hook(plugin
         manager.load_platform = load_platform
         await owner.catalog_loaded(owner.fixture_metadata)
         assert not owner.catalog_ready and attempts == [config["id"]]
+    finally:
+        await owner.terminate()
+
+
+async def test_constructor_ignores_unknown_settings_fields(plugin_module, config):
+    config["id"] = "unknown-settings-fields"
+    owner = plugin_module.QQOfficialV2(context(), {})
+    await owner.initialize()
+    try:
+        models = importlib.import_module(plugin_module.__package__ + ".v2.models")
+        key = models.InstanceKey.from_config(config).settings_key
+        owner.store.mutate(key, 0, "fixture", operation="save", patch={"title": "test"})
+        stored = owner.store.get(key)
+        for name in ("draft", "applied"):
+            stored[name]["extensions"].update(
+                typing_enabled=True, management_writes=True, future_option={"ignored": True}
+            )
+            stored[name]["future_top_level"] = True
+            stored[name]["layout"]["home"]["future_layout_field"] = True
+            stored[name]["scene_overrides"]["future_scene"] = {}
+            stored[name]["panels"]["future_scene"] = {}
+            stored[name]["panels"]["group"]["future_panel_field"] = True
+        with owner.store.db:
+            owner.store.db.execute(
+                "UPDATE settings SET draft=?, applied=? WHERE key=?",
+                (json.dumps(stored["draft"]), json.dumps(stored["applied"]), key),
+            )
+
+        instance = owner.adapter_class(config, {}, asyncio.Queue())
+
+        assert instance.local_settings["extensions"]["typing_enabled"] is True
+        assert "management_writes" not in instance.local_settings["extensions"]
+        assert "future_option" not in instance.local_settings["extensions"]
+        assert "future_top_level" not in instance.local_settings
+        assert "future_layout_field" not in instance.local_settings["layout"]["home"]
+        assert "future_scene" not in instance.local_settings["scene_overrides"]
+        assert "future_scene" not in instance.local_settings["panels"]
+        assert "future_panel_field" not in instance.local_settings["panels"]["group"]
+        assert instance in owner.instances
+        raw = owner.store.db.execute("SELECT draft, applied FROM settings WHERE key=?", (key,)).fetchone()
+        assert all(json.loads(body)["extensions"]["management_writes"] for body in raw)
+        assert all(json.loads(body)["extensions"]["future_option"] == {"ignored": True} for body in raw)
+        assert all(json.loads(body)["future_top_level"] for body in raw)
     finally:
         await owner.terminate()
 

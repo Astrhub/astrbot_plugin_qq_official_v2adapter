@@ -57,8 +57,9 @@ LEGACY_PROFILE_KEYS = {
 
 
 def validate_profile_policy(policy, *, complete=False):
-    if not isinstance(policy, dict) or policy.keys() - DEFAULT_PROFILE_POLICY.keys():
-        raise V2Error("invalid_profile_config", "Unknown profile policy fields.")
+    if not isinstance(policy, dict):
+        raise V2Error("invalid_profile_config", "Profile policy must be an object.")
+    policy = {key: value for key, value in policy.items() if key in DEFAULT_PROFILE_POLICY}
     if complete and DEFAULT_PROFILE_POLICY.keys() - policy.keys():
         raise V2Error("invalid_profile_config", "Profile policy is incomplete.")
     result = {}

@@ -32,9 +32,16 @@ def invalid(message):
     raise V2Error("invalid_settings", message)
 
 
+def known_fields(value, fields):
+    if not isinstance(value, dict):
+        return value
+    return {key: item for key, item in value.items() if key in fields}
+
+
 def layout_check(value, *, partial=False):
-    if not isinstance(value, dict) or value.keys() - LAYOUT.keys() or (not partial and value.keys() != LAYOUT.keys()):
-        invalid("Unknown or missing layout fields.")
+    value = known_fields(value, LAYOUT)
+    if not isinstance(value, dict) or (not partial and value.keys() != LAYOUT.keys()):
+        invalid("Required layout fields are missing.")
     for key, val in value.items():
         if key == "page_size" and (type(val) is not int or not 1 <= val <= 21):
             invalid("page_size must be 1..21 (four navigation slots reserved).")
@@ -44,26 +51,24 @@ def layout_check(value, *, partial=False):
             invalid("Unknown card style.")
         if key == "show_description" and type(val) is not bool:
             invalid("show_description must be boolean.")
+    return value
 
 
 def validate_settings(value):
+    value = known_fields(value, DEFAULTS)
     if isinstance(value, dict) and type(value.get("schema_version")) is int and value["schema_version"] == 1 and value.keys() == DEFAULTS.keys() - {"extensions"}:
         value = {**copy.deepcopy(value), "schema_version": 2, "extensions": copy.deepcopy(EXTENSION_DEFAULTS)}
     if not isinstance(value, dict) or value.keys() != DEFAULTS.keys():
-        invalid("Only documented non-secret settings may be saved.")
+        invalid("Required non-secret settings are missing.")
     if type(value["schema_version"]) is not int or value["schema_version"] != 2:
         invalid("Unsupported schema version.")
-    if len(json.dumps(value).encode()) > 256 * 1024:
-        invalid("Settings exceed 256 KiB.")
-    options = value["extensions"]
-    if isinstance(options, dict) and "media_roots" in options:
-        options = {key: val for key, val in options.items() if key != "media_roots"}
-        value = {**value, "extensions": options}
+
+    options = known_fields(value["extensions"], EXTENSION_DEFAULTS)
     if isinstance(options, dict) and "panel_writes" not in options and options.keys() == EXTENSION_DEFAULTS.keys() - {"panel_writes"}:
         options = {**options, "panel_writes": False}
-        value = {**value, "extensions": options}
     if not isinstance(options, dict) or options.keys() != EXTENSION_DEFAULTS.keys():
-        invalid("Only documented advanced options are accepted.")
+        invalid("Required advanced options are missing.")
+    value = {**value, "extensions": options}
     for key in ("typing_enabled", "keyboard_enabled", "keyboard_execute", "panel_writes"):
         if type(options[key]) is not bool:
             invalid("Advanced capability switches must be booleans.")
@@ -74,30 +79,39 @@ def validate_settings(value):
         invalid("Choose explicit aggregate or reject fallback.")
     if not isinstance(value["title"], str) or not 1 <= len(value["title"]) <= 80:
         invalid("title must contain 1..80 characters.")
-    layers = value["layout"]
+
+    layers = known_fields(value["layout"], LAYERS)
     if not isinstance(layers, dict) or layers.keys() != set(LAYERS):
         invalid("All four layout layers are required.")
-    for layout in layers.values():
-        layout_check(layout)
-    scenes = value["scene_overrides"]
-    if not isinstance(scenes, dict) or scenes.keys() - set(SCENES):
+    value = {**value, "layout": {layer: layout_check(layout) for layer, layout in layers.items()}}
+
+    scenes = known_fields(value["scene_overrides"], SCENES)
+    if not isinstance(scenes, dict):
         invalid("Invalid scene override.")
-    for overrides in scenes.values():
-        if not isinstance(overrides, dict) or overrides.keys() - set(LAYERS):
+    normalized_scenes = {}
+    for scene, overrides in scenes.items():
+        overrides = known_fields(overrides, LAYERS)
+        if not isinstance(overrides, dict):
             invalid("Invalid scene layer.")
-        for layout in overrides.values():
-            layout_check(layout, partial=True)
+        normalized_scenes[scene] = {layer: layout_check(layout, partial=True) for layer, layout in overrides.items()}
+    value = {**value, "scene_overrides": normalized_scenes}
+
     nodes = value["node_overrides"]
     if not isinstance(nodes, dict) or len(nodes) > 500:
         invalid("At most 500 node overrides are allowed.")
+    normalized_nodes = {}
     for node, layout in nodes.items():
         if not isinstance(node, str) or not 1 <= len(node) <= 512:
             invalid("Invalid node identity.")
-        layout_check(layout, partial=True)
-    panels = value["panels"]
+        normalized_nodes[node] = layout_check(layout, partial=True)
+    value = {**value, "node_overrides": normalized_nodes}
+
+    panels = known_fields(value["panels"], SCENES)
     if not isinstance(panels, dict) or panels.keys() != set(SCENES):
         invalid("All four panel selections are required.")
-    for selection in panels.values():
+    normalized_panels = {}
+    for scene, selection in panels.items():
+        selection = known_fields(selection, {"mode", "selected"})
         if not isinstance(selection, dict) or selection.keys() != {"mode", "selected"}:
             invalid("Invalid panel selection.")
         if selection["mode"] not in ("default", "custom"):
@@ -107,6 +121,10 @@ def validate_settings(value):
             invalid("Invalid selected command identities.")
         if len(ids) != len(set(ids)):
             invalid("Duplicate selected commands.")
+        normalized_panels[scene] = selection
+    value = {**value, "panels": normalized_panels}
+    if len(json.dumps(value).encode()) > 256 * 1024:
+        invalid("Settings exceed 256 KiB.")
     return copy.deepcopy(value)
 
 
@@ -230,8 +248,9 @@ class SettingsStore:
     def validate_runtime_policy(self, key, revision, policy):
         if type(revision) is not int or revision < 0:
             invalid("revision must be a nonnegative integer.")
-        if not isinstance(policy, dict) or policy.keys() - RUNTIME_EXTENSION_KEYS:
-            invalid("Only documented runtime policy fields are accepted.")
+        if not isinstance(policy, dict):
+            invalid("Runtime policy must be an object.")
+        policy = known_fields(policy, RUNTIME_EXTENSION_KEYS)
         if any(value is None for value in policy.values()):
             invalid("Runtime policy fields cannot be null.")
         current = self.get(key)

@@ -366,8 +366,9 @@ def canonical_event(chat, forward_ids):
 
 
 def validate_policy(policy):
-    if not isinstance(policy, dict) or policy.keys() - DEFAULT_POLICY.keys():
-        failure("invalid_history_policy", "Unknown history policy fields.")
+    if not isinstance(policy, dict):
+        failure("invalid_history_policy", "History policy must be an object.")
+    policy = {key: value for key, value in policy.items() if key in DEFAULT_POLICY}
     enabled = policy.get("enabled", True)
     mode = policy.get("mode", "unlimited")
     if type(enabled) is not bool or mode not in POLICY_MODES:
