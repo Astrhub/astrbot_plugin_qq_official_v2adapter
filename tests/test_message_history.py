@@ -108,7 +108,10 @@ def test_policy_switch_evicts_only_history(config, tmp_path):
     store, _ = history_store(tmp_path)
     first = recorded(config, store, message_id="old", timestamp=NOW)
     recorded(config, store, message_id="new", timestamp=NOW + 10)
-    store.save_policy(owner_key(first), {"enabled": True, "mode": "max_count", "max_count": 1})
+    saved = store.save_policy(owner_key(first), {
+        "enabled": True, "mode": "max_count", "max_count": 1, "future_history_option": {"ignored": True},
+    })
+    assert "future_history_option" not in saved["policy"]
     with pytest.raises(V2Error) as expired:
         store.get_msg(owner_key(first), "old")
     assert expired.value.code == "message_expired"

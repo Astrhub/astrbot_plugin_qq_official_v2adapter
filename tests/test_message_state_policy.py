@@ -35,8 +35,9 @@ def test_message_policy_save_trims_and_survives_reopen(tmp_path):
                              (robot_key(RobotKey("app")), "member_openid", "group:g", f"u{index}",
                               "{}", store.now(), store.now() - index, ""))
     saved = store.save_policy({"retention_seconds": 3600, "identity_capacity": 256,
-                               "source_capacity": 1024, "operation_capacity": 1024})
+                               "source_capacity": 1024, "operation_capacity": 1024, "future_state_option": {"ignored": True}})
     assert saved["policy"]["retention_seconds"] == 3600
+    assert "future_state_option" not in saved["policy"]
     assert store.retention_seconds == 3600
     assert store.db.execute("SELECT count(*) FROM identities").fetchone()[0] == 256
     store.close()

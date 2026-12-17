@@ -415,8 +415,13 @@ class ControlAPI:
             if body.get("revision") != self.fingerprint(self.flags()):
                 raise V2Error("config_conflict", "Basic switches changed; reload first.", status=409)
             patch = body.get("patch")
-            if not isinstance(patch, dict) or patch.keys() - FLAGS.keys() or any(type(v) is not bool for v in patch.values()):
-                raise V2Error("invalid_settings", "Only basic boolean switches are allowed.")
+            if not isinstance(patch, dict):
+                raise V2Error("invalid_settings", "Basic switch patch must be an object.")
+            patch = {key: value for key, value in patch.items() if key in FLAGS}
+            if any(type(v) is not bool for v in patch.values()):
+                raise V2Error("invalid_settings", "Basic switches must be boolean.")
+            if not patch:
+                return {"flags": self.flags(), "revision": self.fingerprint(self.flags())}
             old = dict(self.owner.config)
             try:
                 self.owner.config.update(patch)

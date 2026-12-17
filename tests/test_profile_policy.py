@@ -74,8 +74,10 @@ def test_profile_policy_applies_immediately(config, tmp_path):
         "max_bytes": 2097152,
         "stale_seconds": 10,
         "cooldown_seconds": 7,
+        "future_profile_option": {"ignored": True},
     })
     assert saved["policy"]["stale_seconds"] == 10
+    assert "future_profile_option" not in saved["policy"]
     assert store.stale_seconds == 10
     assert store.max_profiles == 1
     assert views.cooldown == 7

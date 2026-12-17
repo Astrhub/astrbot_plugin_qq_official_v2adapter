@@ -198,9 +198,21 @@ async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbo
             assert malformed.status_code == 400 and malformed.json()["code"] == "invalid_preview"
             expired = owner.control.csrf(username, int(time.time()) - 1)
             assert (await client.post(prefix + "/preview", json={**payload, "csrf": expired}, headers=headers)).status_code == 403
-            denied_flags = await client.post(prefix + "/flags", json={"csrf": boot["csrf"], "revision": boot["flags_revision"],
-                                        "patch": {"not_a_flag": True}, "confirm": True}, headers=headers)
-            assert denied_flags.status_code == 400
+            flag_saves = []
+            original_save_config = owner.config.save_config
+
+            def tracked_save_config():
+                flag_saves.append(True)
+                original_save_config()
+
+            with monkeypatch.context() as flag_patch:
+                flag_patch.setattr(owner.config, "save_config", tracked_save_config)
+                ignored_flags = await client.post(prefix + "/flags", json={"csrf": boot["csrf"], "revision": boot["flags_revision"],
+                                                 "patch": {"not_a_flag": True}, "confirm": True}, headers=headers)
+            assert ignored_flags.status_code == 200
+            assert flag_saves == []
+            assert "not_a_flag" not in owner.config
+            assert ignored_flags.json()["revision"] == boot["flags_revision"]
             response = await client.post(prefix + "/flags", json={"csrf": boot["csrf"], "revision": boot["flags_revision"],
                                         "patch": {"remote_menu_sync": True}, "confirm": True}, headers=headers)
             assert response.status_code == 200 and owner.config["remote_menu_sync"]

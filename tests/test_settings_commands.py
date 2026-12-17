@@ -71,13 +71,21 @@ def test_runtime_policy_applies_without_applying_command_draft(tmp_path):
     store = SettingsStore(tmp_path / "config.db")
     try:
         saved = store.mutate("a", 0, "alice", operation="save", patch={"title": "pending command"})
+        before = store.get("a")
         applied = store.apply_runtime_policy(
-            "a", saved["revision"], "alice", {"media_max_bytes": 12345, "typing_enabled": True}
+            "a", saved["revision"], "alice",
+            {"media_max_bytes": 12345, "typing_enabled": True, "future_runtime_option": None,
+             "keyboard_enabled": True, "ticket_ttl": None},
         )
         assert applied["draft"]["title"] == "pending command"
         assert applied["applied"]["title"] != "pending command"
         assert applied["draft"]["extensions"]["media_max_bytes"] == 12345
         assert applied["applied"]["extensions"]["typing_enabled"] is True
+        assert "future_runtime_option" not in applied["draft"]["extensions"]
+        assert "future_runtime_option" not in applied["applied"]["extensions"]
+        for key in ("keyboard_enabled", "ticket_ttl"):
+            assert applied["draft"]["extensions"][key] == before["draft"]["extensions"][key]
+            assert applied["applied"]["extensions"][key] == before["applied"]["extensions"][key]
         assert applied["state"] == "draft"
         with pytest.raises(V2Error) as error:
             store.apply_runtime_policy("a", saved["revision"], "bob", {"typing_enabled": True})
@@ -85,10 +93,10 @@ def test_runtime_policy_applies_without_applying_command_draft(tmp_path):
     finally:
         store.close()
 
-@pytest.mark.parametrize("patch", [{"secret": "not-storable"}, {"schema_version": 3}, {"layout": {"home": {"page_size": 0}}},
+@pytest.mark.parametrize("patch", [{"schema_version": 3}, {"layout": {"home": {"page_size": 0}}},
                                      {"layout": {"home": {"columns": 6}}}, {"layout": {"home": {"style": "<script>"}}},
-                                     {"scene_overrides": {"evil": {}}}, {"title": ""}, {"layout": {"home": {"show_description": 1}}}])
-def test_settings_reject_unknown_and_invalid(patch):
+                                     {"title": ""}, {"layout": {"home": {"show_description": 1}}}])
+def test_settings_reject_missing_and_invalid(patch):
     with pytest.raises(V2Error):
         validate_settings(merge_patch(DEFAULTS, patch))
 

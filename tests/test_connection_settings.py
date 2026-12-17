@@ -96,6 +96,17 @@ def test_switch_changes_only_its_own_bit_and_round_trips(family):
     assert saved_connection(disabled) == disabled
 
 
+async def test_connection_save_ignores_unknown_fields(owner, config):
+    connections = owner.connections
+    view = connections.view(config["id"])
+    saved = await connections.save(
+        config["id"], view["fingerprint"],
+        {"future_connection_field": {"ignored": True}, "use_markdown": False}, confirm=True,
+    )
+    assert saved["fields"]["use_markdown"] is False
+    assert "future_connection_field" not in owner.context.get_config()["platform"][0]
+
+
 async def test_web_intents_save_warns_once_and_syncs_switches(owner, config, caplog):
     connections = owner.connections
     cfg = owner.context.get_config()

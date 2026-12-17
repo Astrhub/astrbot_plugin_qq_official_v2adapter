@@ -159,7 +159,7 @@ async def test_local_media_path_policy_capacity_revocation_and_scope_ownership(m
     media.service.identity = orig_identity
 
 
-def test_legacy_roots_normalization_and_settings_store_compatibility(tmp_path):
+def test_unknown_fields_normalize_and_settings_store_compatibility(tmp_path):
     for legacy in ([], ["/missing"], [r"Z:\old\media"], ["/", "../old", "\u0000"], None, "obsolete", {"invalid": True}):
         value = copy.deepcopy(DEFAULTS)
         value["extensions"]["media_roots"] = legacy
@@ -169,11 +169,37 @@ def test_legacy_roots_normalization_and_settings_store_compatibility(tmp_path):
         assert normalized["extensions"]["media_max_bytes"] == 32_000_000
         assert value == before
 
+    value = merge_patch(DEFAULTS, {
+        "future_top_level": {"ignored": True},
+        "extensions": {"media_roots": [], "unknown": True, "management_writes": True},
+        "layout": {"home": {"future_layout_field": True}},
+        "scene_overrides": {
+            "group": {"home": {"page_size": 12, "future_layout_field": True}, "future_layer": {"columns": 3}},
+            "future_scene": {"home": {"columns": 4}},
+        },
+        "node_overrides": {"real-handler": {"page_size": 10, "future_layout_field": True}},
+        "panels": {
+            "group": {"future_panel_field": True},
+            "future_scene": {"mode": "default", "selected": [], "future_panel_field": True},
+        },
+    })
+    before = copy.deepcopy(value)
+    normalized = validate_settings(value)
+    assert normalized == {
+        **DEFAULTS,
+        "scene_overrides": {"group": {"home": {"page_size": 12}}},
+        "node_overrides": {"real-handler": {"page_size": 10}},
+    }
+    assert value == before
+
+    oversized_ids = [f"{index:03d}" + "x" * 509 for index in range(500)]
     for patch in (
-        {"extensions": {"media_roots": [], "unknown": True}},
+        {"title": None},
+        {"extensions": {"ticket_ttl": None}},
         {"extensions": {"media_roots": [], "media_max_bytes": 0}},
         {"extensions": {"media_roots": [], "media_max_bytes": 200_000_001}},
-        {"extensions": {"media_roots": "x" * (256 * 1024)}},
+        {"node_overrides": {key: {} for key in oversized_ids},
+         "panels": {"group": {"mode": "custom", "selected": oversized_ids}}},
     ):
         with pytest.raises(V2Error) as error:
             validate_settings(merge_patch(DEFAULTS, patch))
@@ -181,9 +207,12 @@ def test_legacy_roots_normalization_and_settings_store_compatibility(tmp_path):
 
     path = tmp_path / "settings.db"
     store = SettingsStore(path)
-    old = copy.deepcopy(DEFAULTS)
+    old = copy.deepcopy(value)
     old["title"] = "retained"
-    old["extensions"].update(media_roots=[r"Z:\missing", "/", "../obsolete"], media_max_bytes=12345, typing_enabled=True)
+    old["extensions"].update(
+        media_roots=[r"Z:\missing", "/", "../obsolete"], media_max_bytes=12345, typing_enabled=True,
+        future_option={"ignored": True}, management_writes=True,
+    )
     encoded = json.dumps(old)
     try:
         store.db.execute("INSERT INTO settings VALUES(?,?,?,?,?,?)", ("key", 4, encoded, 3, encoded, "old-editor"))
@@ -191,11 +220,16 @@ def test_legacy_roots_normalization_and_settings_store_compatibility(tmp_path):
         store.db.commit()
         current = store.get("key")
         assert "media_roots" not in current["draft"]["extensions"] and "media_roots" not in current["applied"]["extensions"]
+        assert current["draft"]["extensions"].keys() == DEFAULTS["extensions"].keys()
+        assert current["applied"]["extensions"].keys() == DEFAULTS["extensions"].keys()
+        assert current["draft"].keys() == DEFAULTS.keys()
+        assert current["applied"].keys() == DEFAULTS.keys()
         saved = store.mutate("key", 4, "new", operation="save", patch={"extensions": {"media_roots": {"obsolete": True}, "media_max_bytes": 23456}})
         assert saved["draft"]["extensions"]["media_max_bytes"] == 23456
         applied = store.mutate("key", 5, "new", operation="apply")
         assert applied["applied"] == saved["draft"]
         restored = store.mutate("key", 5, "new", operation="restore", restore_revision=2)
+        assert restored["draft"]["extensions"].keys() == DEFAULTS["extensions"].keys()
         assert restored["draft"]["extensions"]["media_max_bytes"] == 12345
     finally:
         store.close()

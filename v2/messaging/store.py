@@ -68,8 +68,11 @@ MESSAGE_POLICY_BOUNDS = {
 
 def validate_message_policy(policy, *, complete=False, bounded=False):
     """Bounds apply to page saves; stored rows only need a positive value so restarts keep test and legacy sizes."""
-    if not isinstance(policy, dict) or (complete and set(policy) != set(MESSAGE_POLICY_DEFAULTS)):
-        failure("invalid_message_policy", "Unknown message-state policy fields.")
+    if not isinstance(policy, dict):
+        failure("invalid_message_policy", "Message-state policy must be an object.")
+    policy = {key: value for key, value in policy.items() if key in MESSAGE_POLICY_DEFAULTS}
+    if complete and set(policy) != set(MESSAGE_POLICY_DEFAULTS):
+        failure("invalid_message_policy", "Incomplete message-state policy fields.")
     values = {**MESSAGE_POLICY_DEFAULTS, **{key: policy[key] for key in MESSAGE_POLICY_DEFAULTS if key in policy}}
     for key, (low, high) in MESSAGE_POLICY_BOUNDS.items():
         value = values[key]

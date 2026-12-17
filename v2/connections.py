@@ -23,7 +23,6 @@ from .models import InstanceKey, RobotKey, text_id
 
 EDITABLE = {"appid", "use_markdown", "reply_markdown", "markdown_image_material", "type", "intents", "shard_mode", "shard", "enable"}
 LEGACY_FIELDS = {"transport"}
-IGNORED_FIELDS = {"is_sandbox", "environment", "onebot"}
 DEFAULT_CONNECTION = {"type": PLATFORM_TYPE, "enable": False, "appid": "", "secret": "",
                       "use_markdown": True, "intents": DEFAULT_INTENTS, "shard_mode": "auto"}
 
@@ -145,9 +144,9 @@ class Connections:
                 raise V2Error("instance_capacity", "At most 256 V2 configurations can be managed.", status=409)
             if confirm is not True:
                 raise V2Error("confirmation_required", "Confirm saving connection settings; this does not reload.")
-            if not isinstance(patch, dict) or patch.keys() - EDITABLE - LEGACY_FIELDS - IGNORED_FIELDS:
-                raise V2Error("invalid_config", "Only documented connection fields may be edited.")
-            patch = {key: value for key, value in patch.items() if key not in IGNORED_FIELDS}
+            if not isinstance(patch, dict):
+                raise V2Error("invalid_config", "Connection patch must be an object.")
+            patch = {key: value for key, value in patch.items() if key in EDITABLE | LEGACY_FIELDS}
             candidate = normalize_connection(old if old is not None else DEFAULT_CONNECTION)
             if "type" in patch and "transport" not in patch:
                 candidate.pop("transport", None)
