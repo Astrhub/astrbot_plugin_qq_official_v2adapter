@@ -257,9 +257,10 @@ class SettingsStore:
         if current["revision"] != revision:
             raise V2Error("config_conflict", "Runtime policy changed; reload before saving.", status=409)
         validate_settings(merge_patch(current["draft"], {"extensions": policy}))
+        return policy
 
     def apply_runtime_policy(self, key, revision, editor, policy):
-        self.validate_runtime_policy(key, revision, policy)
+        policy = self.validate_runtime_policy(key, revision, policy)
         self.db.execute("BEGIN IMMEDIATE")
         try:
             current = self.get(key)

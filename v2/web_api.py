@@ -420,6 +420,8 @@ class ControlAPI:
             patch = {key: value for key, value in patch.items() if key in FLAGS}
             if any(type(v) is not bool for v in patch.values()):
                 raise V2Error("invalid_settings", "Basic switches must be boolean.")
+            if not patch:
+                return {"flags": self.flags(), "revision": self.fingerprint(self.flags())}
             old = dict(self.owner.config)
             try:
                 self.owner.config.update(patch)
