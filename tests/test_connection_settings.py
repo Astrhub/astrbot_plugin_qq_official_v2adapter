@@ -386,6 +386,55 @@ async def test_native_scan_cannot_write_after_stop_expiry_or_edit(plugin_module,
 
 
 
+@pytest.mark.parametrize("failure", ["identify_capacity", "transport_failure"])
+async def test_native_scan_setup_failure_closes_resources_and_preserves_binding(
+        plugin_module, qq_portal_server, monkeypatch, failure):
+    import importlib
+
+    adapter = importlib.import_module(plugin_module.__package__ + ".v2.adapter")
+    ctx = context()
+    owner = plugin_module.QQOfficialV2(ctx, {})
+    await owner.initialize()
+    try:
+        clock = StepClock()
+        owner.onboarding.clock = lambda: clock.now
+        owner.onboarding.sleep = clock.sleep
+        owner.onboarding.factory = lambda: MappedSession(qq_portal_server[0])
+        monkeypatch.setattr(adapter.HTTPTransport, "_make_session", lambda self: MappedSession(qq_portal_server[0]))
+        if failure == "identify_capacity":
+            owner.identify_budgets.update({str(i): object() for i in range(256)})
+        else:
+            def fail_dispatcher(instance, ack_http):
+                raise RuntimeError("Dispatcher setup failed")
+
+            monkeypatch.setattr(adapter, "ExtensionDispatcher", fail_dispatcher)
+
+        config = dict(plugin_module.DEFAULT_PLATFORM_CONFIG, enable=True, qq_v2_scan_login=True)
+        ctx.get_config()["platform"].append(config)
+        ctx.get_config().save_config()
+        await ctx.platform_manager.load_platform(config)
+        instance = next(iter(owner.pending_logins))
+        await clock.tick()
+        await asyncio.wait_for(ctx.platform_manager._platform_tasks[instance.client_self_id].wrapper, 3)
+
+        stats = instance.get_stats()["qq_v2"]
+        assert stats["qr_error"] == failure and not stats["qrcode_img_content"]
+        assert "凭据已保存" in stats["qr_status"] and "绑定成功" not in stats["qr_status"]
+        assert instance.started.is_set() and not instance.ready.is_set()
+        assert instance.get_client() is None and not owner.instances
+        assert not owner.onboarding.bindings
+        assert ctx.get_config()["platform"][0]["appid"] == "new-fixture-app"
+        if failure == "transport_failure":
+            assert instance.http.closed and instance.ack_http.closed
+            assert instance.consumer.closed and instance.ingress.stopped and instance.gateway.stopped
+            assert not owner.identify_budgets
+        await ctx.platform_manager.terminate_platform(config["id"])
+        await instance.terminate()
+        assert not owner.pending_logins
+    finally:
+        await owner.terminate()
+
+
 async def test_legacy_host_form_merge_and_initialization_batch_atomicity(plugin_module, config, tmp_path):
     import importlib
     for environment, transport, shard in (
