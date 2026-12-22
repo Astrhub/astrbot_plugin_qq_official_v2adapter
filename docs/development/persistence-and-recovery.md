@@ -28,7 +28,7 @@ reserved -> in_flight -> sent
 
 ## 保留时间与条目上限
 
-`messaging.sqlite3` 的观察数据（identity、target、delivery、ref、reply source）与发送账本默认保留 7 天；条目上限默认为 identity 4096、source 16384、operation 32768。控制页「消息与存储」的运行时状态库卡片可改保留秒数与三个上限，保存后立即按新上限修剪过期条目。策略存在 `message_policy` 单行表中，重启后继续生效；构造参数只在首次建库时作为初始值。
+`messaging.sqlite3` 的观察数据（identity、target、delivery、ref、reply source）与发送账本默认保留 7 天；条目上限默认为 identity 4096、source 16384、operation 32768。控制页「数据与维护 → 全局数据库」的运行时状态库卡片可改保留秒数与三个上限，保存后立即按新上限修剪过期条目。策略存在 `message_policy` 单行表中，重启后继续生效；构造参数只在首次建库时作为初始值。
 
 ## 升级与回退
 
