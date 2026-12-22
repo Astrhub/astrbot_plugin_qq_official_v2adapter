@@ -240,6 +240,9 @@ const draftState = {
   extensions: { media_max_bytes: 200, keyboard_enabled: true },
 };
 assert.deepEqual(draftPatch(draftState), { extensions: { keyboard_enabled: true } });
+assert.equal(draftState.draft.extensions.keyboard_enabled, false);
+draftState.extensions.keyboard_enabled = false;
+assert.deepEqual(draftPatch(draftState), {});
 
 // Preview and save both cross the iframe bridge via postMessage.
 const menu = reactive({

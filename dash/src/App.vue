@@ -6,7 +6,7 @@ import CommandPanel from "./CommandPanel.vue";
 import RemotePanel from "./RemotePanel.vue";
 import SdkPanel from "./SdkPanel.vue";
 import MessageStoragePanel from "./MessageStoragePanel.vue";
-import { changed, clone, connectionFields, createApi, defaultProfilePolicy, defaultStatePolicy, defaultStoragePolicy, runtimePolicyFields } from "./api.js";
+import { changed, clone, connectionFields, createApi, draftPatch, defaultProfilePolicy, defaultStatePolicy, defaultStoragePolicy, runtimePolicyFields } from "./api.js";
 import { applyHostContext, t, tError, tState } from "./i18n.js";
 import "./styles.css";
 
@@ -67,7 +67,6 @@ const state = reactive({
   current: null,
   catalog: null,
   draft: null,
-  draftSnapshot: "",
   scene: "group",
   loadedScene: "",
   platformId: "qq_v2",
@@ -139,17 +138,13 @@ const connectionDirty = computed(() => {
       enable: Boolean(state.view.fields?.enable),
     };
     return Object.keys(changed(base, connectionFields(state.form))).length > 0
+      || (state.current && JSON.stringify(runtimePolicyFields(state.extensions)) !== JSON.stringify(runtimePolicyFields(state.current.draft.extensions)))
       || Boolean(state.secret) || state.secretAction !== "keep";
   } catch {
     return true;
   }
 });
-const draftDirty = computed(() => {
-  if (!state.current || !state.draftSnapshot) return false;
-  const commandDirty = JSON.stringify(state.draft) !== state.draftSnapshot;
-  const runtimeDirty = JSON.stringify(runtimePolicyFields(state.extensions)) !== JSON.stringify(runtimePolicyFields(state.current.draft.extensions));
-  return commandDirty || runtimeDirty;
-});
+const draftDirty = computed(() => Boolean(state.current && Object.keys(draftPatch(state)).length));
 const storageDirty = computed(() => {
   if (!state.storagePolicySnapshot) return false;
   return JSON.stringify(state.storagePolicy) !== state.storagePolicySnapshot;
@@ -191,6 +186,12 @@ function fillConnection(value) {
   state.confirmSecret = false;
   state.confirmIdentity = false;
   state.scan = null;
+  state.profileStatus = null;
+  state.stateStatus = null;
+  state.profilePolicy = defaultProfilePolicy();
+  state.statePolicy = defaultStatePolicy();
+  state.profilePolicySnapshot = JSON.stringify(state.profilePolicy);
+  state.statePolicySnapshot = JSON.stringify(state.statePolicy);
   state.storageStatus = null;
   state.storagePolicy = defaultStoragePolicy();
   state.storagePolicySnapshot = JSON.stringify(state.storagePolicy);
@@ -201,7 +202,6 @@ function fillConfig(value, catalog) {
   state.catalog = catalog;
   state.loadedScene = state.scene;
   state.draft = clone(value.draft);
-  state.draftSnapshot = JSON.stringify(state.draft);
   state.extensions = { ...state.draft.extensions };
   state.restoreRevision = value.versions.at(-1) || 0;
   state.previewPage = 0;
@@ -218,9 +218,9 @@ async function fetchTarget(id) {
 }
 
 async function read(force = false) {
-  const id = (targetInput.value || state.platformId || "").trim();
+  const id = (force && state.view ? state.platformId : targetInput.value || state.platformId || "").trim();
   if (!id) throw new Error(t("msg.enterTargetId"));
-  if (!force && dirty.value && !(await askConfirm(t("msg.confirmDiscardTarget")))) {
+  if (!force && dirty.value && !(await askConfirm(t(id === state.platformId ? "msg.confirmRefresh" : "msg.confirmDiscardTarget")))) {
     targetInput.value = state.platformId;
     return;
   }
@@ -231,7 +231,6 @@ async function read(force = false) {
     state.current = null;
     state.catalog = null;
     state.draft = null;
-    state.draftSnapshot = "";
   }
   status.value = result.view.exists ? t("msg.loadedExisting") : t("msg.loadedNewTarget");
   scheduleRuntimePoll();
@@ -239,16 +238,17 @@ async function read(force = false) {
 
 async function changeScene(nextScene) {
   if (!state.current) return;
-  if (dirty.value && !(await askConfirm(t("msg.confirmDiscardScene")))) {
+  if (draftDirty.value && !(await askConfirm(t("msg.confirmDiscardScene")))) {
     state.scene = state.loadedScene || "group";
     return;
   }
   state.scene = nextScene;
-  const [current, catalog] = await Promise.all([
-    bridge.apiGet("config", { platform_id: state.platformId }),
-    bridge.apiGet("commands", { platform_id: state.platformId, scene: state.scene }),
-  ]);
-  fillConfig(current, catalog);
+  try {
+    await reloadMenu();
+  } catch (error) {
+    state.scene = state.loadedScene;
+    throw error;
+  }
   status.value = t("msg.loadedScene", { scene: t(`scene.${state.scene}`) });
 }
 
@@ -260,7 +260,16 @@ async function run(action) {
   finally { busy.value = false; }
 }
 
-async function reload() { await read(true); }
+async function reloadMenu() {
+  const id = state.platformId;
+  const [current, catalog] = await Promise.all([
+    bridge.apiGet("config", { platform_id: id }),
+    bridge.apiGet("commands", { platform_id: id, scene: state.scene }),
+  ]);
+  const policy = changed(runtimePolicyFields(state.current.draft.extensions), runtimePolicyFields(state.extensions));
+  fillConfig(current, catalog);
+  Object.assign(state.extensions, policy);
+}
 
 onMounted(() => run(async () => {
   if (!bridge) throw new Error(t("page.openFromHost"));
@@ -373,15 +382,15 @@ onBeforeUnmount(() => {
               @change="val => run(() => changeScene(val))"
             />
           </div>
-          <button type="button" class="secondary" :disabled="busy" @click="run(reload)">{{ t("page.reloadBtn") }}</button>
+          <button type="button" class="secondary" :disabled="busy" @click="run(() => read(false))">{{ t("page.reloadBtn") }}</button>
         </div>
         <div v-if="busy" class="progress-line" aria-hidden="true"></div>
       </header>
 
       <main class="workspace-main">
-        <ConnectionPanel v-if="tab === 'connection'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" @reload="reload" />
-        <MessageStoragePanel v-else-if="tab === 'storage'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" @reload="reload" />
-        <CommandPanel v-else-if="tab === 'commands'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" @reload="reload" />
+        <ConnectionPanel v-if="tab === 'connection'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" :reload="() => read(true)" :other-dirty="draftDirty || storageDirty || profileDirty || stateDirty" />
+        <MessageStoragePanel v-else-if="tab === 'storage'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
+        <CommandPanel v-else-if="tab === 'commands'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" :reload="reloadMenu" />
         <RemotePanel v-else-if="tab === 'remote'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
         <SdkPanel v-else :state="state" @status="status = $event" />
       </main>

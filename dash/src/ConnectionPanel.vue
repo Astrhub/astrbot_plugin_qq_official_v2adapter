@@ -9,9 +9,11 @@ const props = defineProps({
   api: { type: Object, required: true },
   state: { type: Object, required: true },
   busy: Boolean,
+  otherDirty: Boolean,
   confirm: { type: Function, required: true },
+  reload: { type: Function, required: true },
 });
-const emit = defineEmits(["status", "run", "reload"]);
+const emit = defineEmits(["status", "run"]);
 const canvas = ref(null);
 let timer = 0;
 
@@ -95,7 +97,11 @@ function later() {
 }
 async function start() { await props.api.startScan(); await show(props.state.scan); later(); }
 async function cancel() { window.clearTimeout(timer); await props.api.cancelScan(); await show(props.state.scan); }
-async function saveScan() { await props.api.commitScan(); emit("reload"); }
+async function saveScan() {
+  if (props.otherDirty && !(await props.confirm(t("msg.confirmRefresh")))) return;
+  await props.api.commitScan();
+  await props.reload();
+}
 
 function save() {
   emit("run", async () => {
@@ -119,6 +125,7 @@ function save() {
     const runtimeChanged = JSON.stringify(runtimePolicy) !== JSON.stringify(savedRuntimePolicy);
     if (runtimeChanged && next.appid !== base.appid) throw new Error(t("conn.runtimeIdentityRequired"));
     const localDraft = props.state.draft ? clone(props.state.draft) : null;
+    if (props.otherDirty && !runtimeChanged && !(await props.confirm(t("msg.confirmRefresh")))) return;
     const response = await props.api.saveConnection({
       patch: changed(base, next),
       ...(runtimeChanged ? { settings_revision: props.state.current.revision, runtime_policy: runtimePolicy } : {}),
@@ -136,14 +143,13 @@ function save() {
         ...props.state.draft.extensions,
         ...runtimePolicyFields(response.settings.draft.extensions),
       };
-      props.state.draftSnapshot = JSON.stringify(response.settings.draft);
       props.state.extensions = {
         ...props.state.extensions,
         ...runtimePolicyFields(response.settings.draft.extensions),
       };
       props.state.restoreRevision = response.settings.versions?.at(-1) || response.settings.revision;
     } else {
-      emit("reload");
+      await props.reload();
     }
     props.state.secret = "";
     emit("status", t("conn.savedStatus"));
@@ -151,10 +157,11 @@ function save() {
 }
 
 async function reloadConnection() {
+  if (props.otherDirty && !(await props.confirm(t("msg.confirmRefresh")))) return;
   if (!(await props.confirm(t("conn.confirmReload")))) return;
   await props.api.reloadConnection();
   emit("status", t("conn.reloadedStatus"));
-  emit("reload");
+  await props.reload();
 }
 
 watch(

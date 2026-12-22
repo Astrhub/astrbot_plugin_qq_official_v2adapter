@@ -9,8 +9,9 @@ const props = defineProps({
   state: { type: Object, required: true },
   busy: Boolean,
   confirm: { type: Function, required: true },
+  reload: { type: Function, required: true },
 });
-const emit = defineEmits(["run", "reload"]);
+const emit = defineEmits(["run"]);
 
 const versionOptions = computed(() => (props.state.current?.versions || []).map(version => ({
   value: version,
@@ -22,7 +23,7 @@ async function mutate(operation) {
   if (operation === "apply" && Object.keys(patch).length) throw new Error(t("cmd.errSaveBeforeApply"));
   if (operation !== "save" && !(await props.confirm(t("cmd.confirmMutate")))) return;
   await props.api.mutate(operation, patch, Number(props.state.restoreRevision));
-  emit("reload");
+  await props.reload();
 }
 
 function run(operation) {

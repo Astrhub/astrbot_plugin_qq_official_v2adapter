@@ -10,8 +10,9 @@ const props = defineProps({
   state: { type: Object, required: true },
   busy: Boolean,
   confirm: { type: Function, required: true },
+  reload: { type: Function, required: true },
 });
-const emit = defineEmits(["status", "run", "reload"]);
+const emit = defineEmits(["status", "run"]);
 const query = ref("");
 const help = ref(null);
 const commandText = ref("");
@@ -266,7 +267,7 @@ onMounted(() => {
         <label class="check-row"><input v-model="state.extensions.keyboard_execute" type="checkbox"> {{ t("cmd.keyboardExecute") }}</label>
       </details>
 
-      <DraftActions :api="api" :state="state" :busy="busy" :confirm="confirm" @run="emit('run', $event)" @reload="emit('reload')" />
+      <DraftActions :api="api" :state="state" :busy="busy" :confirm="confirm" @run="emit('run', $event)" :reload="reload" />
     </article>
 
     <article class="card preview-card">
