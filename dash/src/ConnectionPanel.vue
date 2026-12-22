@@ -9,11 +9,12 @@ const props = defineProps({
   api: { type: Object, required: true },
   state: { type: Object, required: true },
   busy: Boolean,
+  overview: Boolean,
   otherDirty: Boolean,
   confirm: { type: Function, required: true },
   reload: { type: Function, required: true },
 });
-const emit = defineEmits(["status", "run"]);
+const emit = defineEmits(["status", "run", "navigate"]);
 const canvas = ref(null);
 let timer = 0;
 
@@ -179,16 +180,27 @@ function leave() {
     platform_id: props.state.scan.platform_id,
     ticket: props.state.scan.ticket,
   }).catch(() => {});
+  props.state.scan = null;
 }
 onMounted(() => window.addEventListener("pagehide", leave));
 onBeforeUnmount(() => { window.removeEventListener("pagehide", leave); leave(); });
 </script>
 
 <template>
-  <section class="panel-grid connection-grid">
-    <article class="card">
+  <section class="panel-grid">
+    <article v-if="overview" class="card overview-card">
+      <div class="card-head">
+        <div>
+          <p class="muted">{{ t("page.app") }}</p>
+          <h1>{{ state.platformId }}</h1>
+          <span class="muted">AppID {{ state.view?.fields?.appid || t("page.unconfigured") }}</span>
+        </div>
+        <button type="button" class="secondary" :disabled="busy" @click="emit('navigate', 'connection')">{{ t("nav.connection") }}</button>
+      </div>
+      <p v-if="state.view && !state.view.credentials_configured" class="state-banner">{{ t("conn.next") }}</p>
+      <p v-else-if="state.view && !runtime.message_ready" class="state-banner">{{ t("conn.offlineHint") }}</p>
       <h2>{{ t("conn.statusTitle") }}</h2>
-      <dl class="facts">
+      <dl class="facts facts-4">
         <div>
           <dt>{{ t("conn.factType") }}</dt>
           <dd>{{ state.form.type === 'qq_official_v2_webhook' ? 'Webhook' : 'WebSocket' }}</dd>
@@ -234,13 +246,13 @@ onBeforeUnmount(() => { window.removeEventListener("pagehide", leave); leave(); 
         <p v-else class="muted">{{ t("conn.webhookPending") }}</p>
       </div>
 
-      <div class="subcard">
-        <div class="subcard-head">
-          <h3>{{ t("conn.gatewayTitle") }}</h3>
+      <details v-if="state.view?.fields?.type !== 'qq_official_v2_webhook'">
+        <summary>
+          {{ t("conn.gatewayTitle") }}
           <span v-if="gatewayGroup" class="badge" :class="gatewayGroup.state === 'online' ? 'badge-ok' : 'badge-warn'">
-            {{ tState(gatewayGroup.state) }}
+            {{ gatewayGroup.connected || 0 }}/{{ gatewayGroup.planned || "?" }} · {{ tState(gatewayGroup.state) }}
           </span>
-        </div>
+        </summary>
         <div v-if="gatewayGroup" class="gateway-visual">
           <div class="gateway-metrics">
             <span>{{ t("conn.gwRec") }} <strong>{{ gatewayGroup.recommended || gatewayGroup.planned || "?" }}</strong></span>
@@ -256,10 +268,9 @@ onBeforeUnmount(() => { window.removeEventListener("pagehide", leave); leave(); 
           </div>
         </div>
         <p v-else class="muted">{{ t("conn.noGatewayGroup") }}</p>
-      </div>
-
-      <div class="scan-box">
-        <h3>{{ t("conn.scanTitle") }}</h3>
+      </details>
+      <details :open="!state.view?.credentials_configured || active">
+        <summary>{{ state.view?.credentials_configured ? t("conn.rebind") : t("conn.scanTitle") }}</summary>
         <p class="muted">{{ t("conn.scanDesc") }}</p>
         <canvas ref="canvas" v-show="state.scan?.qr_matrix" class="qr"></canvas>
         <p v-if="!state.scan?.qr_matrix" class="muted">{{ t("conn.scanEmpty") }}</p>
@@ -268,11 +279,19 @@ onBeforeUnmount(() => { window.removeEventListener("pagehide", leave); leave(); 
           <button v-if="active" type="button" class="secondary" :disabled="busy" @click="emit('run', cancel)">{{ t("conn.scanCancel") }}</button>
           <button v-if="ready" type="button" class="success" :disabled="busy" @click="emit('run', saveScan)">{{ t("conn.scanCommit") }}</button>
         </div>
+      </details>
+      <div v-if="state.current" class="quick-actions">
+        <h3>{{ t("page.actions") }}</h3>
+        <div class="actions">
+          <button v-for="name in ['commands', 'messages', 'storage']" :key="name" class="secondary" :disabled="busy" @click="emit('navigate', name)">
+            {{ t('nav.' + name) }} →
+          </button>
+        </div>
       </div>
     </article>
 
-    <form class="card" @submit.prevent="save">
-      <h2>{{ t("conn.formTitle") }}</h2>
+    <form v-else class="card" @submit.prevent="save">
+      <h2>{{ t("conn.basic") }}</h2>
       <div class="form-grid">
         <label>
           {{ t("conn.appid") }}
@@ -281,18 +300,6 @@ onBeforeUnmount(() => { window.removeEventListener("pagehide", leave); leave(); 
         <label>
           {{ t("conn.type") }}
           <AbSelect v-model="state.form.type" :options="typeOptions" />
-        </label>
-        <label class="wide check-row">
-          <input v-model="state.form.use_markdown" type="checkbox">
-          {{ t("conn.useMarkdown") }}
-        </label>
-        <label class="wide check-row">
-          <input v-model="state.form.reply_markdown" type="checkbox">
-          {{ t("conn.replyMarkdown") }}
-        </label>
-        <label class="wide check-row">
-          <input v-model="state.form.markdown_image_material" type="checkbox">
-          {{ t("conn.markdownImageMaterial") }}
         </label>
         <label class="wide check-row">
           <input v-model="state.form.enable" type="checkbox">
@@ -307,43 +314,64 @@ onBeforeUnmount(() => { window.removeEventListener("pagehide", leave); leave(); 
         </div>
       </div>
 
-      <fieldset v-if="state.form.type === 'qq_official_v2'">
-        <legend>{{ t("conn.shardLegend") }}</legend>
-        <label>
-          {{ t("conn.shardMode") }}
-          <AbSelect v-model="state.form.shard_mode" :options="shardModeOptions" />
-        </label>
-        <div v-if="state.form.shard_mode === 'manual'" class="form-grid">
-          <label>{{ t("conn.shardIndex") }}<input v-model.number="state.form.shardIndex" type="number" min="0" max="1023"></label>
-          <label>{{ t("conn.shardCount") }}<input v-model.number="state.form.shardCount" type="number" min="1" max="1024"></label>
-        </div>
-      </fieldset>
-      <fieldset v-if="state.current">
-        <legend>{{ t("conn.runtimePolicyTitle") }}</legend>
-        <p class="muted">{{ t("conn.runtimePolicyDesc") }}</p>
+      <details :open="!state.view?.credentials_configured">
+        <summary>{{ t("conn.credentials") }}</summary>
         <div class="form-grid">
-          <label>{{ t("conn.mediaMaxBytes") }}<input v-model.number="state.extensions.media_max_bytes" type="number" min="1" max="200000000"></label>
-          <label>{{ t("conn.streamFallback") }}<AbSelect v-model="state.extensions.stream_fallback" :options="streamFallbackOptions" /></label>
-          <label>{{ t("conn.streamMaxChars") }}<input v-model.number="state.extensions.stream_max_chars" type="number" min="1" max="4096"></label>
-          <label>{{ t("conn.streamTimeout") }}<input v-model.number="state.extensions.stream_timeout" type="number" min="1" max="180"></label>
+          <label>
+            {{ t("conn.secretAction") }}
+            <AbSelect v-model="state.secretAction" :options="secretActionOptions" />
+          </label>
+          <label>
+            {{ t("conn.newSecret") }}
+            <input v-model="state.secret" type="password" maxlength="512" autocomplete="new-password" :placeholder="t('conn.newSecretPlaceholder')">
+          </label>
         </div>
-        <label class="check-row"><input v-model="state.extensions.typing_enabled" type="checkbox"> {{ t("conn.typingEnabled") }}</label>
-        <label class="check-row"><input v-model="state.extensions.panel_writes" type="checkbox"> {{ t("conn.panelWrites") }}</label>
-      </fieldset>
-
-      <div class="form-grid">
-        <label>
-          {{ t("conn.secretAction") }}
-          <AbSelect v-model="state.secretAction" :options="secretActionOptions" />
-        </label>
-        <label>
-          {{ t("conn.newSecret") }}
-          <input v-model="state.secret" type="password" maxlength="512" autocomplete="new-password" :placeholder="t('conn.newSecretPlaceholder')">
-        </label>
-      </div>
-      <label class="check-row"><input v-model="state.confirmSecret" type="checkbox"> {{ t("conn.confirmSecret") }}</label>
-      <label class="check-row"><input v-model="state.confirmIdentity" type="checkbox"> {{ t("conn.confirmIdentity") }}</label>
-
+        <label class="check-row"><input v-model="state.confirmSecret" type="checkbox"> {{ t("conn.confirmSecret") }}</label>
+        <label class="check-row"><input v-model="state.confirmIdentity" type="checkbox"> {{ t("conn.confirmIdentity") }}</label>
+      </details>
+      <details>
+        <summary>{{ t("conn.sending") }}</summary>
+        <div class="form-grid">
+          <label class="wide check-row">
+            <input v-model="state.form.use_markdown" type="checkbox">
+            {{ t("conn.useMarkdown") }}
+          </label>
+          <label class="wide check-row">
+            <input v-model="state.form.reply_markdown" type="checkbox">
+            {{ t("conn.replyMarkdown") }}
+          </label>
+          <label class="wide check-row">
+            <input v-model="state.form.markdown_image_material" type="checkbox">
+            {{ t("conn.markdownImageMaterial") }}
+          </label>
+        </div>
+        <fieldset v-if="state.current">
+          <legend>{{ t("conn.runtimePolicyTitle") }}</legend>
+          <p class="muted">{{ t("conn.runtimePolicyDesc") }}</p>
+          <div class="form-grid">
+            <label>{{ t("conn.mediaMaxBytes") }}<input v-model.number="state.extensions.media_max_bytes" type="number" min="1" max="200000000"></label>
+            <label>{{ t("conn.streamFallback") }}<AbSelect v-model="state.extensions.stream_fallback" :options="streamFallbackOptions" /></label>
+            <label>{{ t("conn.streamMaxChars") }}<input v-model.number="state.extensions.stream_max_chars" type="number" min="1" max="4096"></label>
+            <label>{{ t("conn.streamTimeout") }}<input v-model.number="state.extensions.stream_timeout" type="number" min="1" max="180"></label>
+          </div>
+          <label class="check-row"><input v-model="state.extensions.typing_enabled" type="checkbox"> {{ t("conn.typingEnabled") }}</label>
+          <label class="check-row"><input v-model="state.extensions.panel_writes" type="checkbox"> {{ t("conn.panelWrites") }}</label>
+        </fieldset>
+      </details>
+      <details v-if="state.form.type === 'qq_official_v2'">
+        <summary>{{ t("conn.advanced") }}</summary>
+        <fieldset>
+          <legend>{{ t("conn.shardLegend") }}</legend>
+          <label>
+            {{ t("conn.shardMode") }}
+            <AbSelect v-model="state.form.shard_mode" :options="shardModeOptions" />
+          </label>
+          <div v-if="state.form.shard_mode === 'manual'" class="form-grid">
+            <label>{{ t("conn.shardIndex") }}<input v-model.number="state.form.shardIndex" type="number" min="0" max="1023"></label>
+            <label>{{ t("conn.shardCount") }}<input v-model.number="state.form.shardCount" type="number" min="1" max="1024"></label>
+          </div>
+        </fieldset>
+      </details>
       <div class="actions" style="margin-top: 16px;">
         <button type="submit" :disabled="busy || !state.view">{{ t("conn.saveBtn") }}</button>
         <button type="button" class="secondary" :disabled="busy || !state.view" @click="emit('run', reloadConnection)">{{ t("conn.reloadInstanceBtn") }}</button>

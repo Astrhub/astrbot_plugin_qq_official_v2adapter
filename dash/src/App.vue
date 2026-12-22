@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import AbSelect from "./AbSelect.vue";
 import ConnectionPanel from "./ConnectionPanel.vue";
 import CommandPanel from "./CommandPanel.vue";
@@ -13,7 +13,9 @@ import "./styles.css";
 const bridge = window.AstrBotPluginView || window.AstrBotPluginPage;
 const status = ref(t("page.waitingBridge"));
 const busy = ref(false);
-const tab = ref("connection");
+const tab = ref("overview");
+const workspace = ref(null);
+const section = computed(() => tab.value === "remote" ? "commands" : tab.value === "recovery" ? "storage" : tab.value);
 const targetInput = ref("qq_v2");
 let offContext = null;
 let runtimePollTimer = 0;
@@ -112,6 +114,15 @@ const sceneOptions = computed(() => [
   { value: "c2c", label: t("scene.c2c") },
   { value: "channel", label: t("scene.channel") },
   { value: "dm", label: t("scene.dm") },
+]);
+
+const navigation = computed(() => [
+  { id: "overview", label: t("nav.overview"), path: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z" },
+  { id: "connection", label: t("nav.connection"), path: "M4 7h5m4 0h7M4 17h10m4 0h2M9 4v6h4V4zM14 14v6h4v-6z", badge: connectionDirty.value },
+  { id: "commands", label: t("nav.commands"), path: "M3 6h2m3 0h13M3 12h2m3 0h13M3 18h2m3 0h13", disabled: !state.current, badge: draftDirty.value || remoteAttention.value },
+  { id: "messages", label: t("nav.messages"), path: "M3 4h18v13H9l-6 4z M7 9h10M7 13h6", disabled: !state.current },
+  { id: "storage", label: t("nav.storage"), path: "M3 6a9 3 0 1 0 18 0a9 3 0 1 0-18 0v12a9 3 0 0 0 18 0V6M3 12a9 3 0 0 0 18 0", badge: storageDirty.value || profileDirty.value || stateDirty.value },
+  { id: "sdk", label: t("nav.sdk"), path: "M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16" },
 ]);
 
 const configuredAppId = computed(() => (state.view?.fields?.appid || state.form.appid || "").trim());
@@ -228,16 +239,22 @@ async function read(force = false) {
     targetInput.value = state.platformId;
     return;
   }
-  const result = await fetchTarget(id);
+  let result;
+  try {
+    result = await fetchTarget(id);
+  } catch (error) {
+    targetInput.value = state.platformId;
+    throw error;
+  }
   fillConnection(result.view);
   if (result.current) fillConfig(result.current, result.catalog);
   else {
-    if (["commands", "remote"].includes(tab.value)) tab.value = "connection";
+    if (["commands", "remote", "recovery", "messages"].includes(tab.value)) tab.value = "overview";
     state.current = null;
     state.catalog = null;
     state.draft = null;
   }
-  status.value = result.view.exists ? t("msg.loadedExisting") : t("msg.loadedNewTarget");
+  status.value = result.view.exists ? "" : t("msg.loadedNewTarget");
   scheduleRuntimePoll();
 }
 
@@ -247,6 +264,8 @@ async function navigate(next) {
   }
   status.value = "";
   tab.value = next;
+  await nextTick();
+  workspace.value?.scrollTo(0, 0);
 }
 
 async function changeScene(nextScene) {
@@ -312,72 +331,30 @@ onBeforeUnmount(() => {
       </div>
 
       <nav class="tabs" :aria-label="t('nav.aria')">
-        <button :class="{ active: tab === 'connection' }" @click="run(() => navigate('connection'))">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+        <button v-for="item in navigation" :key="item.id" :class="{ active: section === item.id }"
+          :aria-current="section === item.id ? 'page' : undefined" :aria-label="item.label" :disabled="item.disabled || !state.view"
+          @click="run(() => navigate(item.id))">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+            <path :d="item.path" />
           </svg>
-          <span>{{ t("nav.connection") }}</span>
-          <span v-if="connectionDirty" class="nav-badge" aria-hidden="true"></span>
-        </button>
-
-        <button :class="{ active: tab === 'storage' }" @click="run(() => navigate('storage'))">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <ellipse cx="12" cy="6" rx="8" ry="3" />
-            <path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6" />
-            <path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" />
-          </svg>
-          <span>{{ t("nav.storage") }}</span>
-          <span v-if="storageDirty || profileDirty || stateDirty" class="nav-badge" aria-hidden="true"></span>
-        </button>
-
-        <button :class="{ active: tab === 'commands' }" :disabled="!state.current" @click="run(() => navigate('commands'))">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M4 6h16M4 12h16M4 18h10" />
-          </svg>
-          <span>{{ t("nav.commands") }}</span>
-          <span v-if="draftDirty" class="nav-badge" aria-hidden="true"></span>
-        </button>
-
-        <button :class="{ active: tab === 'remote' }" :disabled="!state.current" @click="run(() => navigate('remote'))">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="16" rx="2" />
-            <path d="M7 8h10M7 12h6M7 16h8" />
-          </svg>
-          <span>{{ t("nav.remote") }}</span>
-          <span v-if="remoteAttention" class="nav-badge" aria-hidden="true"></span>
-        </button>
-
-        <button :class="{ active: tab === 'sdk' }" :disabled="!state.view" @click="run(() => navigate('sdk'))">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <polyline points="16 18 22 12 16 6" />
-            <polyline points="8 6 2 12 8 18" />
-          </svg>
-          <span>{{ t("nav.sdk") }}</span>
+          <span class="full-label">{{ item.label }}</span>
+          <span class="short-label">{{ t('short.' + item.id) }}</span>
+          <span v-if="item.badge" class="nav-badge" aria-hidden="true"></span>
         </button>
       </nav>
     </aside>
 
     <div class="ab-main-wrap">
       <header class="page-header">
-        <div class="header-status-area">
-          <div v-if="state.view" class="runtime-strip">
-            <span class="runtime-pill">
-              <span class="runtime-dot" :class="runtimeDotClass"></span>
-              {{ state.view.platform_id }} · AppID {{ configuredAppId || t("page.unconfigured") }}
-            </span>
-            <span class="runtime-pill">{{ t("page.statusLabel") }}：{{ tState(state.view.runtime?.state || state.view.runtime_state) }}</span>
-            <span class="runtime-pill">{{ t("page.messageLabel") }}：{{ state.view.runtime?.message_ready ? t("page.messageReady") : t("page.messageNotReady") }}</span>
-            <span v-if="state.view.runtime?.gateway_group" class="runtime-pill">
-              {{ t("page.gatewayLabel") }}：{{ state.view.runtime.gateway_group.connected }}/{{ state.view.runtime.gateway_group.planned || state.view.runtime.gateway_group.recommended || "?" }}
-            </span>
-          </div>
-          <p class="status" role="status" aria-live="polite">{{ status }}</p>
+        <div class="runtime-strip">
+          <span class="runtime-dot" :class="runtimeDotClass"></span>
+          <span v-if="dirty" class="dirty-label" :title="t('page.unsavedNotice')">{{ t("page.unsavedNotice") }}</span>
+          <strong>{{ tState(state.view?.runtime?.state || state.view?.runtime_state) }}</strong>
+          <span class="muted header-appid">AppID {{ configuredAppId || t("page.unconfigured") }}</span>
         </div>
-
         <div class="toolbar target-toolbar">
-          <div class="toolbar-field">
-            <span class="toolbar-label">{{ t("page.targetId") }}</span>
+          <label class="instance-picker">
+            <span>{{ t("page.targetId") }}</span>
             <AbSelect
               v-model="targetInput"
               :options="instanceOptions"
@@ -386,33 +363,34 @@ onBeforeUnmount(() => {
               @change="run(() => read(false))"
               @enter="run(() => read(false))"
             />
-          </div>
-          <div class="toolbar-field">
-            <span class="toolbar-label">{{ t("page.scene") }}</span>
-            <AbSelect
-              :model-value="state.scene"
-              :options="sceneOptions"
-              :disabled="busy"
-              @change="val => run(() => changeScene(val))"
-            />
-          </div>
+          </label>
           <button type="button" class="secondary" :disabled="busy" @click="run(() => read(false))">{{ t("page.reloadBtn") }}</button>
         </div>
+        <p v-if="status" class="status" role="status" aria-live="polite">{{ status }}</p>
         <div v-if="busy" class="progress-line" aria-hidden="true"></div>
       </header>
 
-      <main class="workspace-main">
-        <ConnectionPanel v-if="tab === 'connection'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" :reload="() => read(true)" :other-dirty="draftDirty || storageDirty || profileDirty || stateDirty" />
-        <MessageStoragePanel v-else-if="tab === 'storage'" :key="state.platformId" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
+      <main ref="workspace" class="workspace-main">
+        <div v-if="section === 'commands'" class="context-bar">
+          <div class="subnav">
+            <button v-for="name in ['commands', 'remote']" :key="name" :aria-pressed="tab === name" @click="run(() => navigate(name))">
+              {{ name === "commands" ? t("page.localMenu") : t("nav.remote") }}
+            </button>
+          </div>
+          <label class="scene-picker">{{ t("page.scene") }}
+            <AbSelect :model-value="state.scene" :options="sceneOptions" :disabled="busy" @change="val => run(() => changeScene(val))" />
+          </label>
+        </div>
+        <div v-if="section === 'storage'" class="subnav">
+          <button :aria-pressed="tab === 'storage'" @click="run(() => navigate('storage'))">{{ t("storage.history") }}</button>
+          <button :aria-pressed="tab === 'recovery'" :disabled="!state.current" @click="run(() => navigate('recovery'))">{{ t("nav.recovery") }}</button>
+        </div>
+        <ConnectionPanel v-if="tab === 'overview' || tab === 'connection'" :key="tab + state.platformId" :overview="tab === 'overview'" @navigate="next => run(() => navigate(next))" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" :reload="() => read(true)" :other-dirty="draftDirty || storageDirty || profileDirty || stateDirty" />
+        <MessageStoragePanel v-else-if="tab === 'storage' || tab === 'messages'" :messages="tab === 'messages'" :key="state.platformId" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
         <CommandPanel v-else-if="tab === 'commands'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" :reload="reloadMenu" />
-        <RemotePanel v-else-if="tab === 'remote'" :key="state.platformId" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
+        <RemotePanel v-else-if="tab === 'remote' || tab === 'recovery'" :recovery="tab === 'recovery'" :key="state.platformId" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
         <SdkPanel v-else :state="state" @status="status = $event" />
       </main>
-    </div>
-
-    <div v-if="dirty" class="unsaved-floating-pill" role="status">
-      <span class="nav-badge" aria-hidden="true"></span>
-      <span>{{ t("page.unsavedNotice") }}</span>
     </div>
 
     <div v-if="dialog.open" class="ab-modal-backdrop" role="dialog" aria-modal="true" @click.self="closeDialog(false)">

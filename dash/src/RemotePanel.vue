@@ -7,6 +7,7 @@ const props = defineProps({
   api: { type: Object, required: true },
   state: { type: Object, required: true },
   busy: Boolean,
+  recovery: Boolean,
   confirm: { type: Function, required: true },
 });
 const emit = defineEmits(["status", "run"]);
@@ -101,8 +102,8 @@ async function discard() {
 </script>
 
 <template>
-  <section class="panel-grid remote-grid">
-    <article class="card">
+  <section class="panel-grid">
+    <article v-if="!recovery" class="card">
       <div class="card-head">
         <h2>{{ t("remote.panelTitle") }}</h2>
         <button type="button" class="secondary" :disabled="busy" @click="emit('run', toggleGate)">
@@ -110,6 +111,8 @@ async function discard() {
         </button>
       </div>
 
+      <p class="muted">{{ t("page.version", { draft: state.current.revision, active: state.current.applied_revision ?? 0 }) }}</p>
+      <p class="muted">{{ t("page.published") }}</p>
       <div class="form-grid">
         <label>{{ t("remote.targetType") }}<AbSelect v-model="state.panelTargetType" :disabled="busy" :options="targetTypeOptions" /></label>
         <label>{{ t("remote.targetOpenids") }}<input v-model="state.panelTargets" :disabled="busy" maxlength="10400" :placeholder="t('remote.targetPlaceholder')"></label>
@@ -177,7 +180,7 @@ async function discard() {
       </div>
     </article>
 
-    <article class="card">
+    <article v-else class="card">
       <div class="card-head">
         <h2>{{ t("remote.retainedTitle") }}</h2>
         <button type="button" class="secondary" :disabled="busy" @click="emit('run', loadRetained)">{{ t("remote.loadRetainedBtn") }}</button>

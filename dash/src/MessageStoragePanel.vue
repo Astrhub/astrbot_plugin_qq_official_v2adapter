@@ -8,6 +8,7 @@ const props = defineProps({
   api: { type: Object, required: true },
   state: { type: Object, required: true },
   busy: Boolean,
+  messages: Boolean,
   confirm: { type: Function, required: true },
 });
 const emit = defineEmits(["status", "run", "reload"]);
@@ -279,7 +280,7 @@ function formatTime(value) {
 
 <template>
   <section class="panel-grid">
-    <article class="card">
+    <article v-if="!messages" class="card">
       <h2>{{ t("storage.profileTitle") }}</h2>
       <p class="muted">{{ t("storage.profileDesc") }}</p>
       <dl class="facts">
@@ -316,7 +317,7 @@ function formatTime(value) {
         </button>
       </div>
     </article>
-    <article class="card">
+    <article v-if="!messages" class="card">
       <h2>{{ t("storage.stateTitle") }}</h2>
       <p class="muted">{{ t("storage.stateDesc") }}</p>
       <dl class="facts">
@@ -353,7 +354,7 @@ function formatTime(value) {
         </button>
       </div>
     </article>
-    <article class="card">
+    <article v-if="!messages" class="card">
       <h2>{{ t("storage.policyTitle") }}</h2>
       <p class="muted">{{ t("storage.policyDesc") }}</p>
       <div class="form-grid">
@@ -385,7 +386,7 @@ function formatTime(value) {
       </div>
     </article>
 
-    <article class="card">
+    <article v-if="!messages" class="card">
       <h2>{{ t("storage.statusTitle") }}</h2>
       <dl class="facts">
         <div>
@@ -435,7 +436,7 @@ function formatTime(value) {
       </dl>
     </article>
 
-    <article class="card">
+    <article v-if="messages" class="card">
       <h2>{{ t("storage.queryTitle") }}</h2>
       <div class="form-grid">
         <label class="wide">
@@ -480,7 +481,7 @@ function formatTime(value) {
       <pre v-if="detailText" class="storage-json">{{ detailText }}</pre>
     </article>
 
-    <article class="card">
+    <article v-if="!messages" class="card">
       <h2>{{ t("storage.maintainTitle") }}</h2>
       <p class="muted">{{ t("storage.maintainDesc") }}</p>
       <div class="actions">

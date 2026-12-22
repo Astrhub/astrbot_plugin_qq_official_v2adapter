@@ -24,7 +24,7 @@ def test_control_view_singlefile_artifact_and_i18n_metadata():
     assert 'src="' not in html and 'href="' not in html
     assert "localStorage" not in html and "media_roots" not in html and "onebot_network_enabled" not in html
     assert "配置事件订阅" in html and "Configure Event Subscriptions" in html
-    assert "消息与存储" in html and "Messages & Storage" in html
+    assert "数据与维护" in html and "Data & maintenance" in html
     assert "保存并应用存储策略" in html and "Save and apply storage policy" in html
     assert "全文检索" in html and "Full-text search" in html
     assert "LIKE 降级" in html and "LIKE fallback" in html
@@ -196,10 +196,10 @@ assert.equal(locale.value, "en-US");
 assert.equal(isDark.value, true);
 assert.equal(attrs.get("data-theme"), "dark");
 assert.equal(document.title, "QQ Official V2 Console");
-assert.equal(t("nav.connection"), "Connection");
-assert.equal(t("nav.storage"), "Messages & Storage");
+assert.equal(t("nav.connection"), "Bot settings");
+assert.equal(t("nav.storage"), "Data & maintenance");
 assert.equal(t("storage.deleteNeedsFilter"), "Range delete needs a scene, target, or time filter. Use the confirmation phrase to purge everything.");
-assert.equal(t("nav.sdk"), "SDK Capabilities");
+assert.equal(t("nav.sdk"), "Developer tools");
 assert.equal(tState("waiting_identify"), "Waiting Identify");
 assert.equal(tState("online"), "Online");
 assert.equal(tError({ code: "csrf_expired" }), "Management confirmation expired and was refreshed. Click again to continue.");
@@ -209,8 +209,8 @@ applyHostContext({ locale: "zh-CN", isDark: false }, bridge);
 assert.equal(locale.value, "zh-CN");
 assert.equal(isDark.value, false);
 assert.equal(attrs.get("data-theme"), "light");
-assert.equal(t("nav.connection"), "连接与接入");
-assert.equal(t("nav.storage"), "消息与存储");
+assert.equal(t("nav.connection"), "机器人配置");
+assert.equal(t("nav.storage"), "数据与维护");
 assert.equal(t("storage.deleteNeedsFilter"), "删除当前筛选需要先指定场景、目标或时间范围。全量清空请使用确认词。");
 const unlimited = defaultStoragePolicy();
 assert.equal(unlimited.mode, "unlimited");
@@ -220,7 +220,7 @@ assert.equal(unlimited.max_bytes, null);
 assert.deepEqual(normalizeStoragePolicy({ mode: "unlimited", max_age_seconds: 86400, max_count: 1 }), unlimited);
 assert.equal(normalizeStoragePolicy({ mode: "max_count", max_count: 1 }).max_count, 1);
 assert.equal(normalizeStoragePolicy({ mode: "max_count", max_count: 1 }).max_age_seconds, null);
-assert.equal(t("nav.sdk"), "SDK 能力清单");
+assert.equal(t("nav.sdk"), "开发者工具");
 assert.equal(tState("waiting_identify"), "等待鉴权握手");
 assert.equal(tState("online"), "在线");
 assert.equal(tError(new Error("Confirm creating a QQ binding task.")), "请确认创建 QQ 扫码绑定任务。");
