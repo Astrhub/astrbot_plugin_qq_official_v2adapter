@@ -68,7 +68,6 @@ const state = reactive({
   catalog: null,
   draft: null,
   scene: "group",
-  loadedScene: "",
   platformId: "qq_v2",
   scan: null,
   layer: "home",
@@ -186,6 +185,9 @@ function fillConnection(value) {
   state.confirmSecret = false;
   state.confirmIdentity = false;
   state.scan = null;
+  state.panelTargets = "";
+  state.panelTargetType = "all";
+  state.menuOnly = false;
   state.profileStatus = null;
   state.stateStatus = null;
   state.profilePolicy = defaultProfilePolicy();
@@ -200,7 +202,7 @@ function fillConnection(value) {
 function fillConfig(value, catalog) {
   state.current = value;
   state.catalog = catalog;
-  state.loadedScene = state.scene;
+  state.layer = "home";
   state.draft = clone(value.draft);
   state.extensions = { ...state.draft.extensions };
   state.restoreRevision = value.versions.at(-1) || 0;
@@ -212,8 +214,10 @@ function fillConfig(value, catalog) {
 async function fetchTarget(id) {
   const view = await bridge.apiGet("connection", { platform_id: id });
   if (!view.exists) return { view, current: null, catalog: null };
-  const current = await bridge.apiGet("config", { platform_id: id });
-  const catalog = await bridge.apiGet("commands", { platform_id: id, scene: state.scene });
+  const [current, catalog] = await Promise.all([
+    bridge.apiGet("config", { platform_id: id }),
+    tab.value === "commands" ? bridge.apiGet("commands", { platform_id: id, scene: state.scene }) : null,
+  ]);
   return { view, current, catalog };
 }
 
@@ -228,6 +232,7 @@ async function read(force = false) {
   fillConnection(result.view);
   if (result.current) fillConfig(result.current, result.catalog);
   else {
+    if (["commands", "remote"].includes(tab.value)) tab.value = "connection";
     state.current = null;
     state.catalog = null;
     state.draft = null;
@@ -236,19 +241,28 @@ async function read(force = false) {
   scheduleRuntimePoll();
 }
 
+async function navigate(next) {
+  if (next === "commands" && !state.catalog) {
+    state.catalog = await bridge.apiGet("commands", { platform_id: state.platformId, scene: state.scene });
+  }
+  status.value = "";
+  tab.value = next;
+}
+
 async function changeScene(nextScene) {
   if (!state.current) return;
-  if (draftDirty.value && !(await askConfirm(t("msg.confirmDiscardScene")))) {
-    state.scene = state.loadedScene || "group";
-    return;
-  }
+  const catalog = tab.value === "commands"
+    ? await bridge.apiGet("commands", { platform_id: state.platformId, scene: nextScene })
+    : null;
   state.scene = nextScene;
-  try {
-    await reloadMenu();
-  } catch (error) {
-    state.scene = state.loadedScene;
-    throw error;
-  }
+  state.catalog = catalog;
+  state.layer = "home";
+  state.previewPage = 0;
+  state.previewNode = "";
+  state.confirmBindings = false;
+  state.panelTargets = "";
+  state.panelTargetType = "all";
+  state.menuOnly = false;
   status.value = t("msg.loadedScene", { scene: t(`scene.${state.scene}`) });
 }
 
@@ -298,7 +312,7 @@ onBeforeUnmount(() => {
       </div>
 
       <nav class="tabs" :aria-label="t('nav.aria')">
-        <button :class="{ active: tab === 'connection' }" @click="tab = 'connection'">
+        <button :class="{ active: tab === 'connection' }" @click="run(() => navigate('connection'))">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
             <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
@@ -307,7 +321,7 @@ onBeforeUnmount(() => {
           <span v-if="connectionDirty" class="nav-badge" aria-hidden="true"></span>
         </button>
 
-        <button :class="{ active: tab === 'storage' }" @click="tab = 'storage'">
+        <button :class="{ active: tab === 'storage' }" @click="run(() => navigate('storage'))">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <ellipse cx="12" cy="6" rx="8" ry="3" />
             <path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6" />
@@ -317,7 +331,7 @@ onBeforeUnmount(() => {
           <span v-if="storageDirty || profileDirty || stateDirty" class="nav-badge" aria-hidden="true"></span>
         </button>
 
-        <button :class="{ active: tab === 'commands' }" :disabled="!state.current" @click="tab = 'commands'">
+        <button :class="{ active: tab === 'commands' }" :disabled="!state.current" @click="run(() => navigate('commands'))">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M4 6h16M4 12h16M4 18h10" />
           </svg>
@@ -325,7 +339,7 @@ onBeforeUnmount(() => {
           <span v-if="draftDirty" class="nav-badge" aria-hidden="true"></span>
         </button>
 
-        <button :class="{ active: tab === 'remote' }" :disabled="!state.current" @click="tab = 'remote'">
+        <button :class="{ active: tab === 'remote' }" :disabled="!state.current" @click="run(() => navigate('remote'))">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <rect x="3" y="4" width="18" height="16" rx="2" />
             <path d="M7 8h10M7 12h6M7 16h8" />
@@ -334,7 +348,7 @@ onBeforeUnmount(() => {
           <span v-if="remoteAttention" class="nav-badge" aria-hidden="true"></span>
         </button>
 
-        <button :class="{ active: tab === 'sdk' }" :disabled="!state.view" @click="tab = 'sdk'">
+        <button :class="{ active: tab === 'sdk' }" :disabled="!state.view" @click="run(() => navigate('sdk'))">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <polyline points="16 18 22 12 16 6" />
             <polyline points="8 6 2 12 8 18" />
@@ -391,7 +405,7 @@ onBeforeUnmount(() => {
         <ConnectionPanel v-if="tab === 'connection'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" :reload="() => read(true)" :other-dirty="draftDirty || storageDirty || profileDirty || stateDirty" />
         <MessageStoragePanel v-else-if="tab === 'storage'" :key="state.platformId" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
         <CommandPanel v-else-if="tab === 'commands'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" :reload="reloadMenu" />
-        <RemotePanel v-else-if="tab === 'remote'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
+        <RemotePanel v-else-if="tab === 'remote'" :key="state.platformId" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
         <SdkPanel v-else :state="state" @status="status = $event" />
       </main>
     </div>

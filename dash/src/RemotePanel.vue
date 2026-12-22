@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import AbSelect from "./AbSelect.vue";
 import { t, tState } from "./i18n.js";
 
@@ -42,6 +42,10 @@ function options() {
     menu_only: props.state.menuOnly,
   };
 }
+watch([() => props.state.current, () => props.state.scene, options], () => {
+  output.value = null;
+  plan.value = null;
+});
 async function toggleGate() {
   const enabled = !props.state.boot.flags?.remote_menu_sync;
   if (!(await props.confirm(enabled ? t("remote.confirmGateOpen") : t("remote.confirmGateClose")))) return;
@@ -65,11 +69,13 @@ async function enable() {
 async function sync() {
   if (!(await props.confirm(t("remote.confirmSync")))) return;
   output.value = await props.api.syncPanels();
+  plan.value = null;
   emit("status", t("remote.syncedStatus"));
 }
 async function disable() {
   if (!(await props.confirm(t("remote.confirmDisable")))) return;
   output.value = await props.api.disablePanels();
+  plan.value = null;
   emit("status", t("remote.disabledStatus"));
 }
 async function loadRetained() {
@@ -105,10 +111,10 @@ async function discard() {
       </div>
 
       <div class="form-grid">
-        <label>{{ t("remote.targetType") }}<AbSelect v-model="state.panelTargetType" :options="targetTypeOptions" /></label>
-        <label>{{ t("remote.targetOpenids") }}<input v-model="state.panelTargets" maxlength="10400" :placeholder="t('remote.targetPlaceholder')"></label>
+        <label>{{ t("remote.targetType") }}<AbSelect v-model="state.panelTargetType" :disabled="busy" :options="targetTypeOptions" /></label>
+        <label>{{ t("remote.targetOpenids") }}<input v-model="state.panelTargets" :disabled="busy" maxlength="10400" :placeholder="t('remote.targetPlaceholder')"></label>
       </div>
-      <label class="check-row"><input v-model="state.menuOnly" type="checkbox"> {{ t("remote.menuOnly") }}</label>
+      <label class="check-row"><input v-model="state.menuOnly" :disabled="busy" type="checkbox"> {{ t("remote.menuOnly") }}</label>
 
       <div class="actions" style="margin-top: 12px;">
         <button type="button" :disabled="busy" @click="emit('run', makePlan)">{{ t("remote.planBtn") }}</button>

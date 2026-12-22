@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import AbSelect from "./AbSelect.vue";
 import DraftActions from "./DraftActions.vue";
 import { draftPatch } from "./api.js";
@@ -161,9 +161,14 @@ async function selectText() {
   commandRef.value?.select();
   emit("status", t("cmd.selectedTextStatus"));
 }
-onMounted(() => {
-  if (props.state.current) emit("run", showPreview);
-});
+let previewCatalog;
+watch([() => props.state.catalog, () => props.busy], ([catalog, busy]) => {
+  if (!catalog || busy || catalog === previewCatalog) return;
+  previewCatalog = catalog;
+  help.value = null;
+  preview.value = null;
+  emit("run", showPreview);
+}, { immediate: true });
 </script>
 
 <template>
