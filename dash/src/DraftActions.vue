@@ -8,10 +8,11 @@ const props = defineProps({
   api: { type: Object, required: true },
   state: { type: Object, required: true },
   busy: Boolean,
+  history: Boolean,
   confirm: { type: Function, required: true },
   reload: { type: Function, required: true },
 });
-const emit = defineEmits(["run"]);
+const emit = defineEmits(["run", "status"]);
 
 const versionOptions = computed(() => (props.state.current?.versions || []).map(version => ({
   value: version,
@@ -24,6 +25,7 @@ async function mutate(operation) {
   if (operation !== "save" && !(await props.confirm(t("cmd.confirmMutate")))) return;
   await props.api.mutate(operation, patch, Number(props.state.restoreRevision));
   await props.reload();
+  emit("status", t(operation === "save" ? "cmd.saved" : operation === "apply" ? "cmd.applied" : "cmd.recovered"));
 }
 
 function run(operation) {
@@ -32,10 +34,13 @@ function run(operation) {
 </script>
 
 <template>
-  <div class="draft-actions">
-    <div class="actions" style="margin-top: 14px;">
-      <button type="button" :disabled="busy" @click="run('save')">{{ t("cmd.saveDraft") }}</button>
-      <button type="button" class="secondary" :disabled="busy" @click="run('apply')">{{ t("cmd.applyLocal") }}</button>
+  <div v-if="!history" class="actions draft-actions">
+    <slot />
+    <button type="button" :disabled="busy" @click="run('save')">{{ t("cmd.saveDraft") }}</button>
+    <button type="button" class="secondary" :disabled="busy" @click="run('apply')">{{ t("cmd.applyLocal") }}</button>
+  </div>
+  <div v-else>
+    <div class="actions">
       <button type="button" class="secondary" :disabled="busy" @click="run('discard')">{{ t("cmd.discardDraft") }}</button>
       <button type="button" class="secondary" :disabled="busy" @click="run('defaults')">{{ t("cmd.restoreDefaults") }}</button>
     </div>

@@ -657,19 +657,80 @@ details > summary {
   min-width: 0;
 }
 
-.connection-grid {
-  grid-template-columns: minmax(280px, 0.9fr) minmax(360px, 1.1fr);
+.workspace-main:has(.command-workspace), .command-workspace {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.workspace-main:has(.command-workspace) {
+  padding-bottom: 0;
+}
+
+.editor-toolbar, .draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid var(--ab-divider);
 }
 
 .command-grid {
-  grid-template-columns: minmax(250px, 0.72fr) minmax(420px, 1.28fr);
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: 12px;
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
 
-.preview-card {
-  grid-column: 1 / -1;
+.command-grid.managing {
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1fr) minmax(0, 1.24fr);
 }
-.remote-grid {
-  grid-template-columns: minmax(360px, 1.25fr) minmax(280px, 0.75fr);
+
+.command-grid .card {
+  padding: 14px;
+}
+
+.command-grid .preview-stage {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  border: 0;
+}
+
+.command-grid .qq-preview-pane {
+  min-height: 0;
+  min-width: 0;
+  padding: 10px;
+}
+
+.menu-fields {
+  display: grid;
+  gap: 10px;
+}
+
+.menu-fields label, .preview-controls label, .layout-grid fieldset {
+  min-width: 0;
+}
+
+.selected-list {
+  padding-left: 0;
+}
+
+.selected-list li > span:last-child {
+  flex-shrink: 0;
+}
+
+.draft-actions {
+  justify-content: flex-end;
+}
+
+.preview-toggle {
+  display: none;
 }
 
 .sdk-grid {
@@ -898,7 +959,6 @@ details > summary {
 
 .selected-list {
   margin: 10px 0;
-  padding-left: 18px;
 }
 
 .selected-list li {
@@ -1040,7 +1100,7 @@ details > summary {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.qq-kb-btn:hover {
+.qq-kb-btn:hover:not(:disabled) {
   border-color: var(--ab-primary);
   background: var(--ab-lightprimary);
 }
@@ -1356,10 +1416,39 @@ details > summary {
   margin-top: 10px;
 }
 
+@media (min-width: 1081px) {
+  .command-grid > article {
+    max-height: 100%;
+    overflow: auto;
+  }
+  .command-grid {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .command-grid .catalog-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+}
+
 @media (max-width: 1080px) {
-  .command-grid,
-  .connection-grid,
-  .remote-grid,
+  .command-grid, .command-grid.managing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .command-grid.managing {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .command-workspace.show-preview .command-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .command-workspace:not(.show-preview) .preview-card,
+  .command-workspace.show-preview article:not(.preview-card) {
+    display: none;
+  }
+  .preview-toggle {
+    display: inline-flex;
+    margin-right: auto;
+  }
+
   .sdk-grid {
     grid-template-columns: 1fr;
   }
@@ -1497,6 +1586,35 @@ details > summary {
 }
 
 @media (max-width: 600px) {
+  .command-grid.managing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .command-grid .catalog-scroll {
+    max-height: 25dvh;
+  }
+  .draft-actions button, .subnav button {
+    padding-inline: 9px;
+    font-size: 0.8rem;
+  }
+  .preview-card .actions button {
+    padding-inline: 7px;
+  }
+  .editor-toolbar .muted {
+    font-size: 0.72rem;
+  }
+  .context-bar {
+    margin-bottom: 6px;
+  }
+  .scene-picker .ab-select {
+    width: 112px;
+  }
+  .command-workspace .preview-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .command-grid .card {
+    padding: 12px;
+  }
+
   .form-grid,
   .layout-grid,
   .facts,
