@@ -372,6 +372,11 @@ async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbo
             assert pending.unified_webhook() and pending in new_owner.instances
             assert not pending.get_stats()["qq_v2"]["qrcode_img_content"]
             assert "new-fixture-secret" not in json.dumps(pending.get_stats())
+            # A later transport failure must not be reported as a failed QR setup.
+            pending.failure = "transport_failure"
+            failed = pending.get_stats()["qq_v2"]
+            assert failed["qr_error"] == "transport_failure" and "连接异常" in failed["qr_status"]
+            assert "启动失败" not in failed["qr_status"]
             await bot_service.delete_bot(scan["id"])
             assert pending.http.closed and not new_owner.pending_logins
 

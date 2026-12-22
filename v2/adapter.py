@@ -374,7 +374,9 @@ class V2Adapter(Platform):
             url = self._binding.qr_url if self._binding and not self._terminated else None
             if self.state == "awaiting_scan" and not self._terminated:
                 stats["status"] = PlatformStatus.PENDING.value
-            if self.failure and self._scan_saved:
+            if self.failure and self.identity is not None:
+                hint = "机器人连接异常，请查看实例错误。"
+            elif self.failure and self._scan_saved:
                 hint = "凭据已保存，但连接启动失败。请刷新页面并检查实例错误。"
             elif self.failure:
                 hint = "扫码未完成，请停用后重新启用机器人以获取新二维码。"
