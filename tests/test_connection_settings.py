@@ -17,6 +17,8 @@ from test_lifecycle import context
 from test_lifecycle import plugin_module as plugin_module
 from test_onboarding import HostConfig
 from test_onboarding import owner as owner
+from test_transport_http import MappedSession
+from test_transport_receive import StepClock
 
 from v2 import PLATFORM_TYPE, PLATFORM_TYPES, WEBHOOK_TYPE
 from v2.connection_config import DEFAULT_INTENTS, INTENT_BOOL_FIELDS, normalize_connection, saved_connection
@@ -194,8 +196,10 @@ async def test_both_registered_forms_leave_shared_host_management_metadata_uncha
             meta = next(m for m in platform_registry if m.name == kind)
             template = form["config_template"][kind]
             visible = {k for k in template if not form["items"].get(k, {}).get("invisible")}
-            assert visible - {"logo_url"} == {"id", "enable", "appid", "secret", "use_markdown", "reply_markdown",
+            assert visible - {"logo_url"} == {"id", "enable", "qq_v2_scan_login", "appid", "secret", "use_markdown", "reply_markdown",
                                               "markdown_image_material", *INTENT_BOOL_FIELDS}
+            assert form["items"]["qq_v2_scan_login"]["type"] == "bool" and template["qq_v2_scan_login"] is False
+            assert form["items"]["qq_v2_scan_login"]["condition"] == {"appid": "", "secret": ""}
             for name in ("reply_markdown", "markdown_image_material"):
                 assert form["items"][name]["type"] == "bool" and template[name] is True
             assert_intent_projection(template, DEFAULT_INTENTS)
@@ -214,6 +218,7 @@ async def test_both_registered_forms_leave_shared_host_management_metadata_uncha
         for lang in ("zh-CN", "en-US"):
             for kind in PLATFORM_TYPES:
                 fields = translations[lang]["platform_group"]["platform"][kind]
+                assert fields["qq_v2_scan_login"]["description"] and fields["qq_v2_scan_login"]["hint"]
                 for name in INTENT_BOOL_FIELDS:
                     assert fields[name]["description"] and fields[name]["hint"]
         for kind in PLATFORM_TYPES:
@@ -339,6 +344,43 @@ async def test_new_webhook_first_load_persists_uuid_without_legacy_switch(plugin
         service = object.__new__(PlatformService)
         service.platform_manager = SimpleNamespace(platform_insts=[instance])
         assert service.find_platform_by_uuid(candidate["webhook_uuid"]) is instance
+    finally:
+        await owner.terminate()
+
+
+@pytest.mark.parametrize("outcome", ["disable", "expired", "edited"])
+async def test_native_scan_cannot_write_after_stop_expiry_or_edit(plugin_module, qq_portal_server, outcome):
+    ctx = context()
+    owner = plugin_module.QQOfficialV2(ctx, {})
+    await owner.initialize()
+    try:
+        clock = StepClock()
+        owner.onboarding.clock = lambda: clock.now
+        owner.onboarding.sleep = clock.sleep
+        owner.onboarding.factory = lambda: MappedSession(qq_portal_server[0])
+        config = dict(plugin_module.DEFAULT_PLATFORM_CONFIG, enable=True, qq_v2_scan_login=True)
+        ctx.get_config()["platform"].append(config)
+        ctx.get_config().save_config()
+        await ctx.platform_manager.load_platform(config)
+        instance = next(iter(owner.pending_logins))
+        _, resume = await asyncio.wait_for(clock.waits.get(), 2)
+        assert instance.get_stats()["qq_v2"]["qrcode_img_content"]
+        if outcome == "disable":
+            await ctx.platform_manager.terminate_platform(config["id"])
+            assert resume.cancelled()
+        else:
+            if outcome == "expired":
+                clock.now = 181
+            else:
+                config["intents"] = 0
+                ctx.get_config().save_config()
+            resume.set_result(None)
+            await asyncio.wait_for(ctx.platform_manager._platform_tasks[instance.client_self_id].wrapper, 2)
+            assert instance.failure == ("binding_expired" if outcome == "expired" else "config_conflict")
+        assert not instance.get_stats()["qq_v2"]["qrcode_img_content"]
+        assert not owner.instances and not owner.onboarding.bindings
+        saved = json.loads(Path(ctx.get_config().config_path).read_text())["platform"][0]
+        assert saved == config and not saved["secret"] and not saved["appid"]
     finally:
         await owner.terminate()
 

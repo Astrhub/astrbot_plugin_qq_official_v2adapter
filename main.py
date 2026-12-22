@@ -38,6 +38,7 @@ _HOST_READY_MARKER = "_qq_official_v2_host_ready"
 
 INTENT_I18N_RESOURCES = {
     "zh-CN": {
+        "qq_v2_scan_login": {"description": "扫码接入", "hint": "同时打开「启用」，留空 AppID 和 AppSecret。保存后点右上角「查看二维码」（手机端在机器人名称下方）。扫码确认后刷新页面。"},
         "appid": {"description": "QQ AppID"},
         "secret": {"description": "QQ AppSecret"},
         "use_markdown": {"description": "主动消息使用 Markdown",
@@ -66,6 +67,7 @@ INTENT_I18N_RESOURCES = {
                                   "hint": "接收频道私信消息。"},
     },
     "en-US": {
+        "qq_v2_scan_login": {"description": "Bind by QR code", "hint": "Enable the bot and leave both credentials blank. Save, then open the QR code at the top right or below the bot name on mobile. Refresh after confirming on your phone."},
         "appid": {"description": "QQ AppID"},
         "secret": {"description": "QQ AppSecret"},
         "use_markdown": {"description": "Markdown proactive messages by default",
@@ -111,6 +113,7 @@ class QQOfficialV2(Star):
         self.config = config
         self.stopping = True
         self.instances = set()
+        self.pending_logins = set()
         self.plugin_services = PluginServices(self)
         self.store = None
         self.control = None
@@ -154,6 +157,8 @@ class QQOfficialV2(Star):
                     logo_path="assets/qq.png", support_streaming_message=True,
                     i18n_resources=INTENT_I18N_RESOURCES,
                     config_metadata={
+                        "qq_v2_scan_login": {**INTENT_I18N_RESOURCES["zh-CN"]["qq_v2_scan_login"], "type": "bool",
+                                             "condition": {"appid": "", "secret": ""}},
                         "secret": {"description": "QQ AppSecret", "type": "string", "secret": True},
                         "appid": {"description": "QQ AppID", "type": "string"},
                         "use_markdown": {"description": "主动消息使用 Markdown", "type": "bool",
@@ -278,12 +283,12 @@ class QQOfficialV2(Star):
                         await service.close()
                 except Exception as exc:
                     errors.append(exc)
-        for instance in list(self.instances):
+        for instance in self.instances | self.pending_logins:
             try:
                 async with asyncio.timeout(5):
                     manager = self.context.platform_manager
                     if any(i is instance for i in manager.get_insts()):
-                        await manager.terminate_platform(instance.identity.platform_id)
+                        await manager.terminate_platform(instance.meta().id)
                     # Also close instances created before manager ownership was established.
                     await instance.terminate()
             except Exception as exc:
