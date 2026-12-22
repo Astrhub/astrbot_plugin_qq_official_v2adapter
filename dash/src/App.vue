@@ -15,7 +15,7 @@ const status = ref(t("page.waitingBridge"));
 const busy = ref(false);
 const tab = ref("overview");
 const workspace = ref(null);
-const section = computed(() => tab.value === "remote" ? "commands" : tab.value === "recovery" ? "storage" : tab.value);
+const section = computed(() => tab.value === "remote" ? "commands" : ["recovery", "database", "cleanup"].includes(tab.value) ? "storage" : tab.value);
 const targetInput = ref("qq_v2");
 let offContext = null;
 let runtimePollTimer = 0;
@@ -249,7 +249,7 @@ async function read(force = false) {
   fillConnection(result.view);
   if (result.current) fillConfig(result.current, result.catalog);
   else {
-    if (["commands", "remote", "recovery", "messages"].includes(tab.value)) tab.value = "overview";
+    if (["commands", "remote", "recovery", "messages", "cleanup"].includes(tab.value)) tab.value = "overview";
     state.current = null;
     state.catalog = null;
     state.draft = null;
@@ -383,10 +383,12 @@ onBeforeUnmount(() => {
         </div>
         <div v-if="section === 'storage'" class="subnav">
           <button :aria-pressed="tab === 'storage'" @click="run(() => navigate('storage'))">{{ t("storage.history") }}</button>
+          <button :aria-pressed="tab === 'database'" @click="run(() => navigate('database'))">{{ t("storage.database") }}</button>
+          <button :aria-pressed="tab === 'cleanup'" :disabled="!state.current" @click="run(() => navigate('cleanup'))">{{ t("storage.cleanup") }}</button>
           <button :aria-pressed="tab === 'recovery'" :disabled="!state.current" @click="run(() => navigate('recovery'))">{{ t("nav.recovery") }}</button>
         </div>
         <ConnectionPanel v-if="tab === 'overview' || tab === 'connection'" :key="tab + state.platformId" :overview="tab === 'overview'" @navigate="next => run(() => navigate(next))" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" :reload="() => read(true)" :other-dirty="draftDirty || storageDirty || profileDirty || stateDirty" />
-        <MessageStoragePanel v-else-if="tab === 'storage' || tab === 'messages'" :messages="tab === 'messages'" :key="state.platformId" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
+        <MessageStoragePanel v-else-if="tab === 'messages' || ['storage', 'database', 'cleanup'].includes(tab)" :tab="tab" :key="tab + state.platformId" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
         <CommandPanel v-else-if="tab === 'commands'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" :reload="reloadMenu" />
         <RemotePanel v-else-if="tab === 'remote' || tab === 'recovery'" :recovery="tab === 'recovery'" :key="state.platformId" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
         <SdkPanel v-else :state="state" @status="status = $event" />
