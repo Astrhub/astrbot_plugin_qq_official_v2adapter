@@ -389,7 +389,7 @@ onBeforeUnmount(() => {
 
       <main class="workspace-main">
         <ConnectionPanel v-if="tab === 'connection'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" :reload="() => read(true)" :other-dirty="draftDirty || storageDirty || profileDirty || stateDirty" />
-        <MessageStoragePanel v-else-if="tab === 'storage'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
+        <MessageStoragePanel v-else-if="tab === 'storage'" :key="state.platformId" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
         <CommandPanel v-else-if="tab === 'commands'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" :reload="reloadMenu" />
         <RemotePanel v-else-if="tab === 'remote'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
         <SdkPanel v-else :state="state" @status="status = $event" />

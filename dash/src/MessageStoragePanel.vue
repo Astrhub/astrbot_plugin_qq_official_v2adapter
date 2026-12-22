@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import AbSelect from "./AbSelect.vue";
 import { clone, normalizeProfilePolicy, normalizeStatePolicy, normalizeStoragePolicy } from "./api.js";
 import { t } from "./i18n.js";
@@ -64,9 +64,9 @@ const searchIndexLabel = computed(() => {
   return t("storage.searchReady", { indexed });
 });
 
-function fillStatus(value) {
+function fillStatus(value, updatePolicy = false) {
   props.state.storageStatus = value;
-  if (value?.policy) {
+  if (value?.policy && updatePolicy) {
     props.state.storagePolicy = normalizeStoragePolicy(value.policy);
     props.state.storagePolicySnapshot = JSON.stringify(props.state.storagePolicy);
   }
@@ -77,7 +77,7 @@ async function loadStatus() {
     props.state.storageStatus = null;
     return;
   }
-  fillStatus(await props.api.historyStatus());
+  fillStatus(await props.api.historyStatus(), true);
 }
 
 
@@ -92,10 +92,6 @@ function fillProfile(value) {
 async function loadProfile() {
   fillProfile(await props.api.profileStatus());
 }
-
-onMounted(() => emit("run", async () => {
-  await Promise.all([loadProfile(), loadState()]);
-}));
 
 const profileBounds = computed(() => props.state.profileStatus?.bounds || {});
 
@@ -156,13 +152,25 @@ async function saveState() {
   fillState(result);
   emit("status", t("storage.savedState"));
 }
-watch(() => props.state.view?.platform_id, () => {
+let loadedView;
+watch([() => props.state.view, () => props.busy], ([view, busy]) => {
+  if (busy || !view || view === loadedView) return;
+  loadedView = view;
   entries.value = [];
   lastSearchMode.value = "";
   selected.value = null;
   exportText.value = "";
   integrity.value = null;
-  emit("run", loadStatus);
+  purgeText.value = "";
+  emit("run", async () => {
+    const results = await Promise.allSettled([
+      props.state.storageStatus ? null : loadStatus(),
+      props.state.profileStatus ? null : loadProfile(),
+      props.state.stateStatus ? null : loadState(),
+    ]);
+    const failed = results.find(result => result.status === "rejected");
+    if (failed) throw failed.reason;
+  });
 }, { immediate: true });
 
 function policyPayload() {
@@ -177,7 +185,7 @@ function policyPayload() {
 async function savePolicy() {
   if (!(await props.confirm(t("storage.confirmPolicy")))) return;
   const result = await props.api.saveHistoryPolicy(policyPayload());
-  fillStatus(result);
+  fillStatus(result, true);
   emit("status", t("storage.savedPolicy"));
 }
 
@@ -303,7 +311,7 @@ function formatTime(value) {
         </label>
       </div>
       <div class="actions">
-        <button type="button" :disabled="busy" @click="emit('run', saveProfile)">
+        <button type="button" :disabled="busy || !state.profileStatus" @click="emit('run', saveProfile)">
           {{ t("storage.saveProfile") }}
         </button>
       </div>
@@ -340,7 +348,7 @@ function formatTime(value) {
         </label>
       </div>
       <div class="actions">
-        <button type="button" :disabled="busy" @click="emit('run', saveState)">
+        <button type="button" :disabled="busy || !state.stateStatus" @click="emit('run', saveState)">
           {{ t("storage.saveState") }}
         </button>
       </div>
@@ -371,7 +379,7 @@ function formatTime(value) {
         </label>
       </div>
       <div class="actions">
-        <button type="button" :disabled="busy || !state.view?.exists" @click="emit('run', savePolicy)">
+        <button type="button" :disabled="busy || !state.view?.exists || !state.storageStatus" @click="emit('run', savePolicy)">
           {{ t("storage.savePolicy") }}
         </button>
       </div>
