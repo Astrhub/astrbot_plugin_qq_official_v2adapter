@@ -146,7 +146,8 @@ export function changed(base, next) {
 export function draftPatch(state) {
   const commandExtensions = Object.fromEntries(COMMAND_EXTENSION_KEYS.map(key => [key, state.extensions[key]]));
   state.draft.extensions = { ...state.draft.extensions, ...commandExtensions };
-  return changed(state.current.draft, state.draft);
+  // New objects and arrays can still be Vue proxies, which postMessage rejects.
+  return clone(changed(state.current.draft, state.draft));
 }
 export function connectionFields(form) {
   const mode = form.type === "qq_official_v2_webhook" ? "manual" : form.shard_mode;

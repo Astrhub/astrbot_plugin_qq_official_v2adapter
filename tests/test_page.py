@@ -156,6 +156,7 @@ def test_control_view_api_state_machine_and_i18n_theme_sync():
     script = r"""
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { reactive } from "vue";
 import { applyHostContext, isDark, locale, t, tError, tScanHint, tState } from "/plugin/dash/src/i18n.js";
 import { changed, connectionFields, createIntentsEditor, createApi, defaultStoragePolicy, draftPatch, KNOWN_INTENT_BITS, normalizeStoragePolicy, toUint32, unknownIntentBits, withIntentBit } from "/plugin/dash/src/api.js";
 
@@ -239,6 +240,19 @@ const draftState = {
   extensions: { media_max_bytes: 200, keyboard_enabled: true },
 };
 assert.deepEqual(draftPatch(draftState), { extensions: { keyboard_enabled: true } });
+
+// Preview and save both cross the iframe bridge via postMessage.
+const menu = reactive({
+  current: { draft: defaults },
+  draft: structuredClone(defaults),
+  extensions: { ...defaults.extensions },
+});
+menu.draft.panels.group = { mode: "custom", selected: ["cmd2", "cmd1"] };
+menu.draft.scene_overrides.group = { home: { columns: 2 } };
+assert.deepEqual(structuredClone(draftPatch(menu)), {
+  panels: { group: { mode: "custom", selected: ["cmd2", "cmd1"] } },
+  scene_overrides: { group: { home: { columns: 2 } } },
+});
 
 assert.throws(() => connectionFields({ type: "qq_official_v2", shard_mode: "manual", shardIndex: 2, shardCount: 2 }), /分片/);
 assert.deepEqual(connectionFields({ type: "qq_official_v2_webhook", shard_mode: "manual", shardIndex: 1, shardCount: 2 }).shard, [0, 1]);
