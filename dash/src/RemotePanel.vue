@@ -19,7 +19,7 @@ const picked = ref([]);
 const remoteState = computed(() => props.state.current?.remote_state?.[props.state.scene] || { state: "not_managed" });
 const targetTypeOptions = computed(() => [
   { value: "all", label: t("remote.targetAll") },
-  { value: "specific", label: t("remote.targetSpecific") },
+  ...(["group", "c2c"].includes(props.state.scene) ? [{ value: "specific", label: t("remote.targetSpecific") }] : []),
 ]);
 
 const activeInfo = computed(() => {
@@ -39,7 +39,9 @@ const activeInfo = computed(() => {
 function options() {
   return {
     target_type: props.state.panelTargetType,
-    targets: props.state.panelTargets.split(",").map(item => item.trim()).filter(Boolean),
+    targets: props.state.panelTargetType === "specific"
+      ? props.state.panelTargets.split(",").map(item => item.trim()).filter(Boolean)
+      : [],
     menu_only: props.state.menuOnly,
   };
 }
@@ -54,6 +56,8 @@ async function toggleGate() {
   emit("status", enabled ? t("remote.gateOpened") : t("remote.gateClosed"));
 }
 async function makePlan() {
+  plan.value = null;
+  output.value = null;
   plan.value = await props.api.planPanels(options());
   output.value = plan.value;
   emit("status", t("remote.plannedStatus"));
@@ -62,9 +66,13 @@ async function enable() {
   if (!props.state.boot.flags?.remote_menu_sync) throw new Error(t("remote.errOpenGateFirst"));
   if (!plan.value) throw new Error(t("remote.errPlanFirst"));
   if (plan.value.issues?.length) throw new Error(t("remote.errPlanIssues"));
-  if (!(await props.confirm(t("remote.confirmEnable", { scene: t(`scene.${props.state.scene}`) })))) return;
-  output.value = await props.api.enablePanels({ ...options(), plan_fingerprint: plan.value.fingerprint });
+  const scope = options();
+  const targets = scope.target_type === "all" ? t("remote.targetAll") : scope.targets.join(", ");
+  const message = t("remote.confirmEnable", { scene: t(`scene.${props.state.scene}`) });
+  if (!(await props.confirm([message, props.state.platformId, targets].join("\n")))) return;
+  const fingerprint = plan.value.fingerprint;
   plan.value = null;
+  output.value = await props.api.enablePanels({ ...scope, plan_fingerprint: fingerprint });
   emit("status", t("remote.enabledStatus"));
 }
 async function sync() {
@@ -113,15 +121,16 @@ async function discard() {
 
       <p class="muted">{{ t("page.version", { draft: state.current.revision, active: state.current.applied_revision ?? 0 }) }}</p>
       <p class="muted">{{ t("page.published") }}</p>
+      <p v-if="!state.boot?.flags?.remote_menu_sync" class="state-banner">{{ t("remote.gateHint") }}</p>
       <div class="form-grid">
         <label>{{ t("remote.targetType") }}<AbSelect v-model="state.panelTargetType" :disabled="busy" :options="targetTypeOptions" /></label>
-        <label>{{ t("remote.targetOpenids") }}<input v-model="state.panelTargets" :disabled="busy" maxlength="10400" :placeholder="t('remote.targetPlaceholder')"></label>
+        <label v-if="state.panelTargetType === 'specific'">{{ t("remote.targetOpenids") }}<input v-model="state.panelTargets" :disabled="busy" maxlength="10400" :placeholder="t('remote.targetPlaceholder')"></label>
       </div>
       <label class="check-row"><input v-model="state.menuOnly" :disabled="busy" type="checkbox"> {{ t("remote.menuOnly") }}</label>
 
       <div class="actions" style="margin-top: 12px;">
         <button type="button" :disabled="busy" @click="emit('run', makePlan)">{{ t("remote.planBtn") }}</button>
-        <button type="button" :disabled="busy" @click="emit('run', enable)">{{ t("remote.enableBtn") }}</button>
+        <button type="button" :disabled="busy || !state.boot?.flags?.remote_menu_sync || !plan?.fingerprint || !!plan.issues?.length" @click="emit('run', enable)">{{ t("remote.enableBtn") }}</button>
         <button type="button" class="secondary" :disabled="busy" @click="emit('run', sync)">{{ t("remote.syncBtn") }}</button>
         <button type="button" class="secondary" :disabled="busy" @click="emit('run', disable)">{{ t("remote.disableBtn") }}</button>
       </div>
@@ -151,7 +160,8 @@ async function discard() {
               <div v-if="activeInfo.issues.length" class="chip-row">
                 <code v-for="iss in activeInfo.issues" :key="iss" class="code-tag danger-tag">{{ iss }}</code>
               </div>
-              <span v-else class="badge badge-ok">{{ t("remote.issuesOk") }}</span>
+              <span v-else-if="plan" class="badge badge-ok">{{ t("remote.issuesOk") }}</span>
+              <span v-else class="muted">{{ t("remote.unchecked") }}</span>
             </dd>
           </div>
         </dl>
