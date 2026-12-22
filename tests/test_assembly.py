@@ -353,6 +353,33 @@ async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbo
             assert not any(i.identity.platform_id == "template-hook" for i in new_owner.instances)
             new_owner.onboarding.clock = lambda: clock.now
             new_owner.onboarding.sleep = clock.sleep
+            # Native login must work without a plugin page session or browser lease renewal.
+            scan = dict(platform_form["config_template"]["qq_official_v2_webhook"])
+            scan.update(id="native-scan", enable=True, qq_v2_scan_login=True)
+            await bot_service.create_bot(scan)
+            pending = lifecycle.star_context.get_platform_inst(scan["id"])
+            _, resume = await asyncio.wait_for(clock.waits.get(), 2)
+            stats = next(s for s in bot_service.get_bot_stats()["platforms"] if s["id"] == scan["id"])
+            assert stats["qq_v2"]["qrcode_img_content"].startswith("https://q.qq.com/qqbot/openclaw/connect.html?")
+            assert pending.get_client() is None and pending not in new_owner.instances
+            assert not {"ticket", "key", "secret", "commit_handle"} & stats["qq_v2"].keys()
+            clock.now += 35
+            resume.set_result(None)
+            await asyncio.wait_for(pending.ready.wait(), 3)
+            saved_scan = bot_service.get_bot(scan["id"])["bot"]
+            assert saved_scan["enable"] and saved_scan["appid"] == "new-fixture-app"
+            assert saved_scan["secret"] == "new-fixture-secret" and saved_scan["qq_v2_scan_login"] is True
+            assert pending.unified_webhook() and pending in new_owner.instances
+            assert not pending.get_stats()["qq_v2"]["qrcode_img_content"]
+            assert "new-fixture-secret" not in json.dumps(pending.get_stats())
+            # A later transport failure must not be reported as a failed QR setup.
+            pending.failure = "transport_failure"
+            failed = pending.get_stats()["qq_v2"]
+            assert failed["qr_error"] == "transport_failure" and "连接异常" in failed["qr_status"]
+            assert "启动失败" not in failed["qr_status"]
+            await bot_service.delete_bot(scan["id"])
+            assert pending.http.closed and not new_owner.pending_logins
+
             boot2 = (await client.get(prefix + "/bootstrap", headers=headers)).json()
             target = "webhook-fixture"
             connection = (await client.get(prefix + "/connection", params={"platform_id": target}, headers=headers)).json()

@@ -27,7 +27,7 @@ ACTIVE = {"creating", "pending", "ready_to_commit"}
 @dataclass
 class Binding:
     ticket: str
-    user: str
+    user: str | None
     platform_id: str
     fingerprint: str
     deadline: float
@@ -47,6 +47,13 @@ class Binding:
         self.key = b""
         self.credential = self.remote_id = ""
         self.qr = None
+
+    @property
+    def qr_url(self):
+        """Return the QQ scan target only while this binding accepts scans."""
+        if self.state != "pending" or not self.remote_id:
+            return None
+        return "https://q.qq.com/qqbot/openclaw/connect.html?task_id=" + quote(self.remote_id, safe="") + "&_wv=2"
 
 
 class Onboarding:
@@ -74,7 +81,7 @@ class Onboarding:
 
     def _owned(self, user, platform_id, ticket):
         binding = self.bindings.get(ticket) if isinstance(ticket, str) else None
-        if binding is None or binding.user != user or binding.platform_id != platform_id:
+        if binding is None or binding.user is None or binding.user != user or binding.platform_id != platform_id:
             raise V2Error("binding_not_owned", "Binding does not belong to this administrator and instance.", status=404)
         if binding.state in ACTIVE and self.clock() >= min(binding.deadline, binding.lease):
             binding.state = "expired"
@@ -109,12 +116,23 @@ class Onboarding:
 
     async def start(self, user, platform_id, fingerprint, *, confirm=False):
         logger.info("qq-v2 scan start user=%s platform_id=%s confirm=%s", user, platform_id, confirm is True)
+        if not user or confirm is not True:
+            raise V2Error("confirmation_required", "Confirm creating a QQ binding task.")
+        return self.view(await self._begin(user, platform_id, fingerprint))
+
+    async def start_native(self, platform_id, fingerprint):
+        """Start a binding owned by the enabled host instance, independent of the iframe."""
+        return await self._begin(None, platform_id, fingerprint)
+
+    async def _begin(self, user, platform_id, fingerprint):
         async with self.lock:
             if self.stopped or self.owner.stopping:
                 raise V2Error("service_stopped", "Onboarding is stopped.", status=503)
-            if confirm is not True:
-                raise V2Error("confirmation_required", "Confirm creating a QQ binding task.")
             current = self.owner.connections.checked(platform_id, fingerprint)
+            if user is None and (not current or current.get("enable") is not True
+                    or current.get("qq_v2_scan_login") is not True
+                    or current.get("appid", "") != "" or current.get("secret", "") != ""):
+                raise V2Error("binding_inactive", "QR login requires an enabled, unbound instance with explicit opt-in.")
             from .connection_config import normalize_connection
             openapi_base(normalize_connection(current or {})["environment"])
             for key, item in list(self.bindings.items()):
@@ -129,8 +147,8 @@ class Onboarding:
             for item in self.bindings.values():
                 if item.platform_id == platform_id and item.state in ACTIVE:
                     self._check(item)
-                    if item.user == user and item.fingerprint == fingerprint:
-                        return self.view(item)
+                    if user is not None and item.user == user and item.fingerprint == fingerprint:
+                        return item
                     raise V2Error("binding_in_progress", "Target already has an active binding lease.", status=409)
             active = sum(b.state in ACTIVE for b in self.bindings.values())
             if active < 4 and len(self.bindings) >= 16:
@@ -143,11 +161,12 @@ class Onboarding:
             if len(self.bindings) >= 16 or active >= 4:
                 raise V2Error("binding_capacity", "Binding capacity reached; cancel or wait for lease expiry.", status=429)
             now = self.clock()
-            binding = Binding(secrets.token_urlsafe(24), user, platform_id, fingerprint, now + 180, now + 30,
+            # Native QR display is read-only. It cannot renew a browser lease.
+            binding = Binding(secrets.token_urlsafe(24), user, platform_id, fingerprint, now + 180, now + (180 if user is None else 30),
                               key=secrets.token_bytes(32))
             self.bindings[binding.ticket] = binding
             binding.task = asyncio.create_task(self._run(binding), name="qq-v2-binding")
-            return self.view(binding)
+            return binding
 
     async def status(self, user, platform_id, ticket, *, renew=False):
         binding = self._owned(user, platform_id, ticket)
@@ -216,12 +235,12 @@ class Onboarding:
             if not isinstance(remote_id, str) or not 1 <= len(remote_id) <= 256 or any(ord(c) < 32 for c in remote_id):
                 raise V2Error("binding_response_invalid", "QQ portal omitted its task identifier.", status=502)
             binding.remote_id = remote_id
-            url = "https://q.qq.com/qqbot/openclaw/connect.html?task_id=" + quote(remote_id, safe="") + "&_wv=2"
-            qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, border=4)
-            qr.add_data(url)
-            qr.make(fit=True)
-            binding.qr = qr.get_matrix()
             binding.state = "pending"
+            if binding.user is not None:
+                qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_M, border=4)
+                qr.add_data(binding.qr_url)
+                qr.make(fit=True)
+                binding.qr = qr.get_matrix()
             failures = 0
             while binding.state == "pending":
                 self._check(binding)
@@ -266,6 +285,14 @@ class Onboarding:
                 self._check(binding)
                 await self.validator(binding)
                 self._check(binding)
+                if binding.user is None:
+                    # Only the opt-in host path can bind and start an empty instance.
+                    saved = await self.owner.connections.save(binding.platform_id, binding.fingerprint,
+                        {"appid": binding.appid}, secret_action="replace", secret=binding.credential,
+                        confirm=True, confirm_secret=True, guard=lambda: self._check(binding))
+                    binding.fingerprint = saved["fingerprint"]
+                    binding.state = "configured"
+                    return
                 binding.handle = secrets.token_urlsafe(32)
                 binding.state = "ready_to_commit"
                 binding.qr = None

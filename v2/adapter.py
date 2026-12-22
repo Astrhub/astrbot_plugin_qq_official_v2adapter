@@ -37,6 +37,7 @@ from .transport.webhook import Webhook
 
 DEFAULT_PLATFORM_CONFIG = {
     "id": "qq_v2", "type": PLATFORM_TYPE, "enable": False,
+    "qq_v2_scan_login": False,
     "appid": "", "secret": "", "use_markdown": True, "reply_markdown": True, "markdown_image_material": True,
     "intents": DEFAULT_INTENTS, "shard_mode": "auto", "webhook_uuid": "",
 }
@@ -45,14 +46,44 @@ class V2Adapter(Platform):
     owner = None
 
     def __init__(self, platform_config, platform_settings, event_queue):
-        identity = InstanceKey.from_config(platform_config)
-        if not isinstance(platform_config.get("secret"), str) or not platform_config["secret"]:
-            raise V2Error("missing_credentials", "Configure AppID and secret in the host platform form.")
         if self.owner is None or self.owner.stopping:
             raise V2Error("service_stopped", "Plugin owner is unavailable.", status=503)
+        super().__init__(normalize_connection(platform_config), event_queue)
+        self._terminated = False
+        self._run_task = None
+        self.started = asyncio.Event()
+        self.ready = asyncio.Event()
+        self.session_isolated = platform_settings.get("unique_session", False) is True
+        self._binding = None
+        self._scan_fingerprint = None
+        self._scan_saved = False
+        self._resource_closing = None
+        self.identity = self.client = self.webhook = None
+        self.state = "configured"
+        self.failure = None
+        self.failure_details = None
+        if (platform_config.get("qq_v2_scan_login") is True
+                and platform_config.get("appid", "") == "" and platform_config.get("secret", "") == ""):
+            self.state = "awaiting_scan"
+            self._scan_fingerprint = self.owner.connections.fingerprint(platform_config["id"], platform_config)
+            self.owner.pending_logins.add(self)
+            return
+        self._configure(platform_config)
+
+    def _configure(self, platform_config):
+        if not all(isinstance(platform_config.get(key), str) and platform_config[key] for key in ("appid", "secret")):
+            raise V2Error("missing_credentials", "Configure both QQ AppID and AppSecret or enable QR login with both fields empty.")
+        identity = InstanceKey.from_config(platform_config)
         for instance in self.owner.instances:
             if receiver_conflict(instance.identity, identity):
                 raise V2Error("duplicate_receiver", "This robot's receive mode or shard conflicts with a running instance.", status=409)
+        budget = None
+        if identity.transport == "websocket":
+            budget = self.owner.identify_budgets.get(identity.robot)
+            if budget is None:
+                if len(self.owner.identify_budgets) >= 256:
+                    raise V2Error("identify_capacity", "At most 256 robot Identify budgets per plugin lifetime.", status=503)
+                budget = IdentifyBudget()
         if identity.transport == "webhook":
             self.owner.connections.ensure_webhook(platform_config)
             try:
@@ -62,31 +93,25 @@ class V2Adapter(Platform):
                     raise ValueError
             except (ValueError, AttributeError):
                 raise V2Error("invalid_webhook_config", "Save a unique V2 unified webhook configuration before loading.") from None
-        super().__init__(normalize_connection(platform_config), event_queue)
-        self.identity = identity
-        self._terminated = False
+        self.local_settings = self.owner.store.get(identity.settings_key)["applied"]
+        self.config = normalize_connection(platform_config)
         self._revoked = False
-        self._run_task = None
         self._stop = asyncio.Event()
         self._close_lock = asyncio.Lock()
-        self._resource_closing = None
         self._termination = None
-        self.started = asyncio.Event()
-        self.ready = asyncio.Event()
-        self.state = "configured"
-        self.failure = None
-        self.failure_details = None
-        self.local_settings = self.owner.store.get(identity.settings_key)["applied"]
+        # QR setup can fail between constructors. Only close services that were created.
+        self.consumer = self.core = self.profiles = self.session_names = None
+        self.extensions = self.ack_http = self.management = self.streaming = self.typing = None
+        self.sender = self.media = self.gateway = self.ingress = self.http = None
+        self.identity = identity
         self.config_fingerprint = self.owner.control.fingerprint(platform_config)
-        normalized = normalize_connection(platform_config)
-        self.markdown_default = normalized["use_markdown"]
-        self.markdown_image_material = normalized["markdown_image_material"]
-        self.reply_markdown = normalized["reply_markdown"]
+        self.markdown_default = self.config["use_markdown"]
+        self.markdown_image_material = self.config["markdown_image_material"]
+        self.reply_markdown = self.config["reply_markdown"]
         self.session_sources = SessionSourceIndex(identity, capacity=self.owner.messages.source_capacity)
         self.client = V2Client(identity)
         self.client._state.runtime = self.owner.plugin_services.runtime
         self.bot_id = ""
-        self.session_isolated = platform_settings.get("unique_session", False) is True
         self.client._state.cache = IdentityView(self.owner.messages, identity.robot)
         self.client._state.events = EventBus(self.check_generation,
             owner_guard=self.client._state.check_owner,
@@ -107,14 +132,8 @@ class V2Adapter(Platform):
                                  guard=self.check_generation)
         self.client._state.profiles = self.profiles
         self.ingress = Ingress(self.owner.inbox, identity.settings_key, guard=self.check_generation, identity=identity)
-        self.gateway = None
-        if identity.transport == "websocket":
-            budgets = self.owner.identify_budgets
-            if identity.robot not in budgets:
-                if len(budgets) >= 256:
-                    raise V2Error("identify_capacity", "At most 256 robot Identify budgets per plugin lifetime.", status=503)
-                budgets[identity.robot] = IdentifyBudget()
-            self.gateway = GatewayGroup(self.http, self.ingress, budgets[identity.robot], guard=self.check_generation,
+        if budget is not None:
+            self.gateway = GatewayGroup(self.http, self.ingress, budget, guard=self.check_generation,
                                         on_fresh=self._profile_fresh)
         self.webhook = Webhook(identity.robot.appid, platform_config["secret"], self.ingress, guard=self.check_generation) if identity.transport == "webhook" else None
         self.media = MediaService(identity, self.http, self.owner.extension_state, self.owner.media_pool,
@@ -139,6 +158,8 @@ class V2Adapter(Platform):
         self.client._state.panels = self.owner.panels
         self.sender.callbacks = self.extensions.callbacks
         self.core = CoreConsumer(self)
+        if budget is not None:
+            self.owner.identify_budgets[identity.robot] = budget
         self.owner.instances.add(self)
 
     def _profile_fresh(self):
@@ -207,9 +228,13 @@ class V2Adapter(Platform):
                 raise
 
     async def run(self):
+        if self._terminated:
+            return
         self._run_task = asyncio.current_task()
         tasks = set()
         try:
+            if self.state == "awaiting_scan":
+                await self._login_by_qr()
             self.check_generation()
             self.state = "connecting"
             self.ingress.start()
@@ -245,8 +270,37 @@ class V2Adapter(Platform):
                 task.cancel()
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
-            await self._close_resources()
-            self.started.set()
+            try:
+                if self.identity is not None:
+                    if self._scan_fingerprint and self not in self.owner.instances:
+                        self._revoked = True
+                        self.identity = None
+                    await self._close_resources()
+            finally:
+                self.started.set()
+
+    async def _login_by_qr(self):
+        platform_id = self.config["id"]
+        self.status = PlatformStatus.PENDING
+        try:
+            self._binding = await self.owner.onboarding.start_native(platform_id, self._scan_fingerprint)
+            await self._binding.task
+            if self._terminated or self.owner.stopping:
+                raise asyncio.CancelledError
+            if self._binding.state != "configured":
+                raise V2Error(self._binding.error or "binding_failed",
+                              "QQ QR login failed or expired. Disable and re-enable the bot to retry.")
+            self._scan_saved = True
+            config = self.owner.connections.checked(platform_id, self._binding.fingerprint)
+            self._configure(config)
+            self.owner.pending_logins.discard(self)
+            self.owner.connections.reload_results.pop(platform_id, None)
+            self.status = PlatformStatus.RUNNING
+        finally:
+            if self._binding:
+                self.owner.onboarding.bindings.pop(self._binding.ticket, None)
+                self._binding.erase()
+                self._binding = None
 
     async def _close_resources(self):
         if self._resource_closing is None or (self._resource_closing.done() and (self._resource_closing.cancelled() or self._resource_closing.exception() is not None)):
@@ -263,13 +317,31 @@ class V2Adapter(Platform):
                 except Exception:
                     return type(service).__name__
                 return None
-            failures = await asyncio.gather(*(close_one(s) for s in (self.consumer, self.core, self.client._state.events, self.profiles, self.session_names, self.extensions, self.management, self.streaming, self.typing, self.sender, self.media, self.webhook, self.gateway, self.ingress, self.http) if s))
+            # The dispatcher owns ack_http only after its constructor returns.
+            services = (self.consumer, self.core, self.client._state.events if self.client else None,
+                        self.profiles, self.session_names, self.extensions or self.ack_http,
+                        self.management, self.streaming, self.typing, self.sender, self.media,
+                        self.webhook, self.gateway, self.ingress, self.http)
+            if self.identity is None and self.client is not None:
+                await self.client.close()
+            failures = await asyncio.gather(*(close_one(s) for s in services if s is not None))
             if any(failures):
                 self.failure = "cleanup_failed"
                 raise V2Error("cleanup_failed", "Some QQ resources exceeded or failed cleanup: " + ", ".join(f for f in failures if f), status=503)
+            if self.identity is None:
+                self.client = None
 
     async def terminate(self):
         self._terminated = True
+        if self._scan_fingerprint and self not in self.owner.instances:
+            if self._run_task and self._run_task is not asyncio.current_task() and not self._run_task.done():
+                self._run_task.cancel()
+                await asyncio.gather(self._run_task, return_exceptions=True)
+            if self._resource_closing is not None:
+                await self._close_resources()
+            self.owner.pending_logins.discard(self)
+            self.status = PlatformStatus.STOPPED
+            return
         self.revoke()
         if self._termination is None or (self._termination.done() and (self._termination.cancelled() or self._termination.exception() is not None)):
             self._termination = asyncio.create_task(self._terminate_owned(asyncio.current_task()), name="qq-v2-instance-close")
@@ -285,14 +357,42 @@ class V2Adapter(Platform):
         self.owner.instances.discard(self)
 
     def meta(self):
-        kind = WEBHOOK_TYPE if self.identity.transport == "webhook" else PLATFORM_TYPE
+        if self.identity is None:
+            kind, platform_id = self.config["type"], self.config["id"]
+        else:
+            kind = WEBHOOK_TYPE if self.identity.transport == "webhook" else PLATFORM_TYPE
+            platform_id = self.identity.platform_id
         title = "QQ 官方 V2（Webhook）" if kind == WEBHOOK_TYPE else "QQ 官方 V2（WebSocket）"
-        return PlatformMetadata(kind, title, self.identity.platform_id,
+        return PlatformMetadata(kind, title, platform_id,
                                 adapter_display_name=title,
                                 support_streaming_message=True, support_proactive_message=True)
 
+    def get_stats(self):
+        """Expose the pending QR target to AstrBot's native bot editor."""
+        stats = super().get_stats()
+        if self._scan_fingerprint:
+            url = self._binding.qr_url if self._binding and not self._terminated else None
+            if self.state == "awaiting_scan" and not self._terminated:
+                stats["status"] = PlatformStatus.PENDING.value
+            if self.failure and self.identity is not None:
+                hint = "机器人连接异常，请查看实例错误。"
+            elif self.failure and self._scan_saved:
+                hint = "凭据已保存，但连接启动失败。请刷新页面并检查实例错误。"
+            elif self.failure:
+                hint = "扫码未完成，请停用后重新启用机器人以获取新二维码。"
+            elif self.identity is not None:
+                hint = "绑定成功。请刷新机器人页面以加载最新配置。"
+            else:
+                hint = "请用手机 QQ 扫码并确认授权。" if url else "正在申请二维码。"
+            stats["qq_v2"] = {
+                "qrcode_img_content": url,
+                "qr_status": hint,
+                "qr_error": self.failure,
+            }
+        return stats
+
     def get_client(self):
-        return self.client
+        return self.client if self.identity is not None else None
 
     def create_event(self, message):
         from .event import V2MessageEvent
@@ -314,6 +414,8 @@ class V2Adapter(Platform):
         return V2MessageEvent(message, self.meta(), self.client, route, ref=ref)
 
     async def send_by_session(self, session, message_chain):
+        if self.identity is None:
+            raise V2Error("transport_not_ready", "Finish QQ QR login before sending.", status=503)
         if session.platform_id != self.identity.platform_id:
             raise V2Error("identity_mismatch", "Session belongs to another platform.", status=409)
         self.client.check()
@@ -343,7 +445,7 @@ class V2Adapter(Platform):
         await super().send_by_session(session, message_chain)
 
     def unified_webhook(self):
-        return self.identity.transport == "webhook" and bool(self.config.get("webhook_uuid"))
+        return self.identity is not None and self.identity.transport == "webhook" and bool(self.config.get("webhook_uuid"))
 
     async def webhook_callback(self, request):
         if not self.webhook or self._terminated or self._revoked or self.state != "webhook_ready":

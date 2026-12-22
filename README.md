@@ -74,7 +74,27 @@ Vue 控制页提供连接状态、SDK 能力、四层本地菜单和 QQ 面板�
 
 ### 平台配置
 
-在 AstrBot 平台配置中填写 AppID 与 AppSecret。插件当前只连接正式环境，旧配置中的 `environment` 和 `is_sandbox` 会被忽略。
+可以手动填写 AppID 与 AppSecret，也可以在 AstrBot 的机器人页扫码接入。两种接收方式都支持扫码。插件当前只连接正式环境，旧配置中的 `environment` 和 `is_sandbox` 会被忽略。
+
+#### 在机器人页扫码接入
+
+1. 点击「创建机器人」，选择 QQ 官方 V2（WebSocket 或 Webhook），填写实例 ID。
+2. 打开「启用」和「扫码接入」，AppID 和 AppSecret 都留空，保存实例。
+3. 在机器人页选中刚创建的实例，等待几秒，点击右上角的「查看二维码」（手机端在机器人名称下方）。用手机 QQ 扫码并确认授权。
+4. 验证通过后，插件自动保存凭据并启动连接。刷新机器人页后，「扫码接入」会隐藏。请刷新后再编辑，避免用旧表单覆盖新凭据。Webhook 仍需配置下方的回调地址。
+
+「扫码接入」对应 `qq_v2_scan_login`，默认关闭。绑定后保留开关原值，已有凭据的实例继续使用原凭据。只有 AppID 和 AppSecret 都为空时才显示开关。二维码最多有效 3 分钟，过期后停用再启用即可重新申请。停用或删除实例会取消正在进行的扫码。此流程无需打开插件控制台。
+
+<details>
+<summary>查看机器人页操作截图（使用模拟数据，二维码仅供演示）</summary>
+
+![开启扫码接入后，机器人页显示「查看二维码」](docs/assets/qr-login-form.png)
+
+![点击「查看二维码」后弹出的扫码窗口](docs/assets/qr-login-dialog.png)
+
+</details>
+
+#### 接收设置
 
 Webhook 实例还需要唯一的 `webhook_uuid`，QQ 回调地址为：
 
