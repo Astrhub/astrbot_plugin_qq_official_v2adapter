@@ -38,7 +38,10 @@ class Observer:
         self.notices = asyncio.Queue()
         self.hold = None
         self.finish_on_cancel = False
+        self.cleanup_started = None
+        self.cleanup_release = None
         self.token = None
+        self.unsubscribe = None
 
     async def accept_binding(self, challenge, token):
         if not challenge or self.challenge != challenge:
@@ -51,12 +54,17 @@ class Observer:
         assert self.token and notice["ref"]["owner_token"] == self.token
         assert json.loads(json.dumps(notice, allow_nan=False)) == notice
         self.notices.put_nowait(notice)
+        if self.unsubscribe is not None:
+            assert await self.unsubscribe(notice["ref"], notice["subscription_id"])
         if self.hold is not None:
             try:
                 await self.hold.wait()
             except asyncio.CancelledError:
                 if not self.finish_on_cancel:
                     raise
+                if self.cleanup_started is not None:
+                    self.cleanup_started.set()
+                    await self.cleanup_release.wait()
 
 
 @pytest.fixture
@@ -200,3 +208,60 @@ async def test_owner_and_instance_revocation_close_only_their_deliveries(observe
     with pytest.raises(RuntimeError) as closed:
         await s.events.subscribe(s.second.ref, ["*"])
     assert closed.value.code == "service_stopped"
+
+
+async def test_idle_subscriptions_release_records_and_overflow_is_swept(observers):
+    s = observers
+    service = s.owner.plugin_services.events
+    bus = s.instance.client.qq.events
+    idle = await s.events.subscribe(s.first.ref, ["*"])
+    active = await s.events.subscribe(s.second.ref, ["*"])
+    idle_sub = next(sub for sub in bus.subscriptions if sub.owner is s.metadata[0].star_cls)
+    assert idle_sub.task is None and len(service._subscriptions) == 2
+    assert await s.events.unsubscribe(s.first.ref, idle)
+    assert len(service._subscriptions) == 1
+    stale = await s.events.subscribe(s.first.ref, ["*"], capacity=1)
+    stale_sub = next(sub for sub in bus.subscriptions if sub.owner is s.metadata[0].star_cls)
+    for name in ("first", "second"):
+        accept(s, name)
+        assert s.instance.core.step()
+    assert stale_sub.closed and stale_sub.gap == "subscription_gap"
+    fresh = await s.events.subscribe(s.first.ref, ["*"])
+    fresh_sub = next(sub for sub in bus.subscriptions if sub.owner is s.metadata[0].star_cls)
+    assert stale not in service._subscriptions and fresh in service._subscriptions and active in service._subscriptions
+    assert len(service._subscriptions) == 2 and len(bus.subscriptions) == 2 and fresh != stale
+
+    async def unsubscribe_in_callback(ref, subscription_id):
+        s.first.unsubscribe = None
+        return await s.events.unsubscribe(ref, subscription_id)
+
+    s.first.unsubscribe = unsubscribe_in_callback
+    accept(s, "delivered")
+    assert s.instance.core.step()
+    assert (await receive(s.first))["payload"]["d"]["id"] == "delivered"
+    await asyncio.wait_for(asyncio.gather(fresh_sub.task, return_exceptions=True), 2)
+    assert fresh_sub.closed and fresh_sub.task.cancelled()
+    assert not await s.events.unsubscribe(s.first.ref, fresh)
+    assert len(service._subscriptions) == 1
+    assert await s.events.unsubscribe(s.second.ref, active)
+    assert not bus.subscriptions and not service._subscriptions
+
+
+async def test_close_waits_for_revoked_callback_cleanup(observers):
+    s = observers
+    service = s.owner.plugin_services.events
+    bus = s.instance.client.qq.events
+    await s.events.subscribe(s.first.ref, ["*"])
+    s.first.hold, s.first.finish_on_cancel = asyncio.Event(), True
+    s.first.cleanup_started, s.first.cleanup_release = asyncio.Event(), asyncio.Event()
+    accept(s, "cleanup-wait")
+    assert s.instance.core.step()
+    await receive(s.first)
+    s.owner.plugin_services.revoke_owner(s.metadata[0].star_cls)
+    await asyncio.wait_for(s.first.cleanup_started.wait(), 2)
+    closing = asyncio.create_task(service.close())
+    await asyncio.sleep(0)
+    assert not closing.done()
+    s.first.cleanup_release.set()
+    await asyncio.wait_for(closing, 2)
+    assert not bus.subscriptions and not service._tasks and not service._subscriptions

@@ -60,6 +60,7 @@ class EventService:
     def __init__(self, runtime):
         self._runtime = runtime
         self._subscriptions = {}
+        self._tasks = set()
         self._buttons = {}
         self._closed = False
 
@@ -76,6 +77,7 @@ class EventService:
                         timeout: float = 5, include_recovered: bool = False) -> str:
         """Attach one bounded EventBus worker to the current consumer registration."""
         self._check()
+        self._prune()
         client = self._runtime.client(ref)
         binding = self._runtime.binding(ref)
         if type(names) is not list:
@@ -86,10 +88,11 @@ class EventService:
         subscription_id = secrets.token_urlsafe(18)
 
         async def deliver(event):
+            self._track(subscription_id, entry)
             try:
                 live = self._runtime.binding({"owner_token": token})
             except V2Error:
-                sub._stop()
+                entry.sub._stop()
                 raise
             source = event.reply_context
             actor = event.d["author"][CHAT_EVENTS[event.t][2]] if source is not None else None
@@ -109,13 +112,13 @@ class EventService:
                 await live.handle.on_event(notice)
             finally:
                 # A consumer can finish cancellation cleanup without re-raising CancelledError.
-                if sub.closed:
+                if entry.sub.closed:
                     raise asyncio.CancelledError
 
         sub = client.qq.events.subscribe(names, callback=deliver, owner=binding.star,
                                          capacity=capacity, timeout=timeout, include_recovered=include_recovered)
-        self._subscriptions[subscription_id] = _Registration(identity, token, sub)
-        sub.task.add_done_callback(lambda _: self._subscriptions.pop(subscription_id, None))
+        entry = _Registration(identity, token, sub)
+        self._subscriptions[subscription_id] = entry
         return subscription_id
 
     async def unsubscribe(self, ref: dict, subscription_id: str) -> bool:
@@ -123,10 +126,15 @@ class EventService:
         self._check()
         client = self._runtime.client(ref)
         binding = self._runtime.binding(ref)
-        entry = self._subscriptions.get(text_id(subscription_id))
-        if not entry or entry.sub.closed or entry.identity != client.identity or entry.token != binding.token:
+        key = text_id(subscription_id)
+        entry = self._subscriptions.get(key)
+        if not entry or entry.identity != client.identity or entry.token != binding.token:
+            return False
+        if entry.sub.closed:
+            self._subscriptions.pop(key, None)
             return False
         await entry.sub.close()
+        self._subscriptions.pop(key, None)
         return True
 
     async def progress(self, ref: dict, receipt: int) -> dict:
@@ -167,11 +175,31 @@ class EventService:
         finally:
             self._buttons.pop(task, None)
 
+    def _track(self, subscription_id, entry):
+        task = asyncio.current_task()
+        if task is None or task in self._tasks:
+            return
+        self._tasks.add(task)
+
+        def finished(_):
+            self._tasks.discard(task)
+            if entry.sub.closed and self._subscriptions.get(subscription_id) is entry:
+                self._subscriptions.pop(subscription_id, None)
+
+        task.add_done_callback(finished)
+
+    def _prune(self):
+        for subscription_id, entry in tuple(self._subscriptions.items()):
+            if entry.sub.closed:
+                self._subscriptions.pop(subscription_id, None)
+
     def _revoke(self, matches):
-        for entry in self._subscriptions.values():
-            if matches(entry.identity, entry.sub.owner):
-                entry.sub._stop()
-        for task, (identity, star) in self._buttons.items():
+        for subscription_id, entry in tuple(self._subscriptions.items()):
+            if not matches(entry.identity, entry.sub.owner):
+                continue
+            entry.sub._stop()
+            self._subscriptions.pop(subscription_id, None)
+        for task, (identity, star) in tuple(self._buttons.items()):
             if matches(identity, star) and not task.cancelling():
                 task.cancel()
 
@@ -186,8 +214,11 @@ class EventService:
     async def close(self):
         """Stop admitting work and drain remaining delivery tasks."""
         self._closed = True
-        tasks = set(self._buttons) | {entry.sub.task for entry in self._subscriptions.values()}
+        tasks = self._tasks | set(self._buttons)
+        tasks.update(entry.sub.task for entry in self._subscriptions.values() if entry.sub.task is not None)
         self._revoke(lambda identity, owner: True)
         tasks.discard(asyncio.current_task())
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        self._tasks.clear()
+        self._prune()

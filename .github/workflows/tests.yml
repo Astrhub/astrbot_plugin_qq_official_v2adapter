@@ -51,6 +51,8 @@ jobs:
         working-directory: .host-source
         # Upstream does not ship uv.lock at this ref either, so resolve fresh instead of --frozen
         run: uv sync --group dev --no-install-project --python /usr/bin/python3.12
+      - name: Install plugin dependencies
+        run: uv pip install --python .host-source/.venv/bin/python -r requirements.txt
       - name: Network-isolated prototype and host assembly tests
         env:
           ASTRBOT_SOURCE: ${{ github.workspace }}/.host-source
