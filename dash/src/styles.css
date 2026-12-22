@@ -1581,6 +1581,7 @@ details > summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .dirty-label {
+    padding-inline: 4px;
     font-size: 11px;
   }
 }
@@ -1595,6 +1596,9 @@ details > summary {
   .draft-actions button, .subnav button {
     padding-inline: 9px;
     font-size: 0.8rem;
+  }
+  .target-toolbar .secondary {
+    padding-inline: 8px;
   }
   .preview-card .actions button {
     padding-inline: 7px;

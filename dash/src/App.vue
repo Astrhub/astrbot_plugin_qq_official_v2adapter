@@ -282,7 +282,7 @@ async function changeScene(nextScene) {
   state.panelTargets = "";
   state.panelTargetType = "all";
   state.menuOnly = false;
-  status.value = t("msg.loadedScene", { scene: t(`scene.${state.scene}`) });
+  status.value = "";
 }
 
 async function run(action) {
@@ -348,8 +348,11 @@ onBeforeUnmount(() => {
       <header class="page-header">
         <div class="runtime-strip">
           <span class="runtime-dot" :class="runtimeDotClass"></span>
-          <span v-if="dirty" class="dirty-label" :title="t('page.unsavedNotice')">{{ t("page.unsavedNotice") }}</span>
           <strong>{{ tState(state.view?.runtime?.state || state.view?.runtime_state) }}</strong>
+          <span v-if="dirty" class="dirty-label" role="status" :title="t('page.unsavedNotice')">
+            <span class="full-label">{{ t("page.unsavedNotice") }}</span>
+            <span class="short-label">{{ t("page.unsavedShort") }}</span>
+          </span>
           <span class="muted header-appid">AppID {{ configuredAppId || t("page.unconfigured") }}</span>
         </div>
         <div class="toolbar target-toolbar">
