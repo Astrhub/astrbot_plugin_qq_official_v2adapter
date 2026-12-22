@@ -24,7 +24,7 @@ ControlAPI 注册在插件命名空间下，当前页面使用这些请求组：
 | 用途 | 请求 | 后端职责 |
 | --- | --- | --- |
 | 初始化 | `bootstrap` | 返回 CSRF、全局开关、实例列表和设置默认值，不返回凭据。 |
-| 连接与接入 | `connection`、`connection/save`、`connection/reload` | 读取宿主配置；`connection/save` 保存连接并应用实例运行策略，重载仍单独确认。 |
+| 概览与机器人配置 | `connection`、`connection/save`、`connection/reload` | 读取宿主配置；`connection/save` 保存连接并应用实例运行策略，重载仍单独确认。 |
 | 扫码绑定 | `onboarding/start`、`onboarding/status`、`onboarding/cancel`、`onboarding/commit` | 管理短期扫码租约，提交凭据时执行身份和凭据确认。 |
 | 本地菜单 | `config`、`commands`、`preview`、`config/mutate` | 读取设置草稿、命令目录和本地预览；`apply` 只改变本地运行设置。 |
 | QQ 面板 | `panels/plan`、`panels/enable`、`panels/sync`、`panels/disable`、`panels/status` | 预览范围、确认托管、同步或停止同步指定的远端面板。 |
@@ -63,9 +63,12 @@ appid, use_markdown, reply_markdown, markdown_image_material, type, intents, sha
 2. 命令页草稿只写入菜单、布局、键盘和票据设置；应用命令草稿不会发布 QQ 面板。
 3. 发布 QQ 面板还需要打开 `remote_menu_sync`，重新预览范围并明确确认。
 4. 连接保存过程中若宿主配置已写入但运行策略应用失败，服务端返回 `settings_save_partial`；页面必须重新读取状态后再处理，不能盲目重试。
-5. 「消息与存储」页用「保存并应用存储策略」写入独立历史库，用「保存并应用资料库设置」写入 `profiles.sqlite3`；该页没有连接保存或命令草稿动作。
+5. 「消息记录」支持搜索、查看详情和导出。「数据与维护 → 消息存储」管理当前实例的历史策略。「全局数据库」中的资料库和运行时状态库由所有实例共享。进入全局数据库时并发读取两项策略，读取失败的项目禁用保存。
+6. 「数据清理」有独立的范围条件。删除仅接受场景、目标和时间范围，不继承消息查询的关键词和消息 ID。全量清空仍须输入确认词。「事件恢复」中可以检查和丢弃保留事件，查看扩展操作记录。
 
-页面切换实例或场景前，应检查连接表单和菜单草稿的 dirty 状态。加载新目标时先把响应写入临时对象，连接、配置和命令目录都成功后再替换页面状态。
+刷新或切换实例前，控制台会检查连接、菜单与存储设置的未保存修改。进入本地菜单时再加载指令目录。切换场景保留同一实例的菜单草稿，重新获取该场景的目录，清空面板发布计划和目标。切换实例时先读取目标数据，读取成功后替换页面状态。
+
+桌面编辑区并排展示目录、已选指令和预览。窄屏用底部按钮切换编辑与预览。连续输入停止 350 毫秒后更新预览，过期响应不会覆盖新场景。保存草稿、应用到本地和发布 QQ 面板分别由用户发起。
 
 ## SDK 与统一操作调度
 
@@ -117,14 +120,14 @@ git diff -- pages/control/index.html
 git status --short
 ```
 
-发布构建必须提交与源码匹配的单文件产物，CI 执行 `npm ci`、`npm run build`，并用 `git diff --exit-code -- pages/control/index.html` 检查构建产物漂移。构建产物中不能出现 AppSecret、网络 token 或调试假数据。
+发布构建必须提交与源码匹配的单文件产物，CI 执行 `npm ci`、`npm run build`，并检查单文件页面和两张控制台预览图是否与仓库一致。构建产物中不能出现 AppSecret、网络 token 或调试假数据。
 
 页面行为验收至少覆盖：
 
 - 首次打开、已有实例、新建目标和不存在目标的错误状态；
 - 宿主亮暗主题（`data-theme`）与中英文（`zh-CN` / `en-US`）实时切换；
 - 连接字段 patch、AppID 改绑确认、扫码租约取消和重载分离；
-- 实例或场景切换时的 dirty guard、revision 冲突和旧状态清理；
+- 切换实例或刷新前确认未保存修改，切换场景时保留草稿并清除旧预览，处理 revision 冲突；
 - 菜单递归 patch、四层布局预览、保存与本地应用的分离；
 - 远端面板 plan fingerprint、全局开关确认、pending/unknown/reconcile；
 - 重复 operation ID、代次失效、服务端超时和进程重启后的状态查询；

@@ -1,19 +1,21 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import AbSelect from "./AbSelect.vue";
 import ConnectionPanel from "./ConnectionPanel.vue";
 import CommandPanel from "./CommandPanel.vue";
 import RemotePanel from "./RemotePanel.vue";
 import SdkPanel from "./SdkPanel.vue";
 import MessageStoragePanel from "./MessageStoragePanel.vue";
-import { changed, clone, connectionFields, createApi, defaultProfilePolicy, defaultStatePolicy, defaultStoragePolicy, runtimePolicyFields } from "./api.js";
+import { changed, clone, connectionFields, createApi, draftPatch, defaultProfilePolicy, defaultStatePolicy, defaultStoragePolicy, runtimePolicyFields } from "./api.js";
 import { applyHostContext, t, tError, tState } from "./i18n.js";
 import "./styles.css";
 
 const bridge = window.AstrBotPluginView || window.AstrBotPluginPage;
 const status = ref(t("page.waitingBridge"));
 const busy = ref(false);
-const tab = ref("connection");
+const tab = ref("overview");
+const workspace = ref(null);
+const section = computed(() => tab.value === "remote" ? "commands" : ["recovery", "database", "cleanup"].includes(tab.value) ? "storage" : tab.value);
 const targetInput = ref("qq_v2");
 let offContext = null;
 let runtimePollTimer = 0;
@@ -67,9 +69,7 @@ const state = reactive({
   current: null,
   catalog: null,
   draft: null,
-  draftSnapshot: "",
   scene: "group",
-  loadedScene: "",
   platformId: "qq_v2",
   scan: null,
   layer: "home",
@@ -116,6 +116,15 @@ const sceneOptions = computed(() => [
   { value: "dm", label: t("scene.dm") },
 ]);
 
+const navigation = computed(() => [
+  { id: "overview", label: t("nav.overview"), path: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z" },
+  { id: "connection", label: t("nav.connection"), path: "M4 7h5m4 0h7M4 17h10m4 0h2M9 4v6h4V4zM14 14v6h4v-6z", badge: connectionDirty.value },
+  { id: "commands", label: t("nav.commands"), path: "M3 6h2m3 0h13M3 12h2m3 0h13M3 18h2m3 0h13", disabled: !state.current, badge: draftDirty.value || remoteAttention.value },
+  { id: "messages", label: t("nav.messages"), path: "M3 4h18v13H9l-6 4z M7 9h10M7 13h6", disabled: !state.current },
+  { id: "storage", label: t("nav.storage"), path: "M3 6a9 3 0 1 0 18 0a9 3 0 1 0-18 0v12a9 3 0 0 0 18 0V6M3 12a9 3 0 0 0 18 0", badge: storageDirty.value || profileDirty.value || stateDirty.value },
+  { id: "sdk", label: t("nav.sdk"), path: "M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16" },
+]);
+
 const configuredAppId = computed(() => (state.view?.fields?.appid || state.form.appid || "").trim());
 const runtimeDotClass = computed(() => {
   const rt = state.view?.runtime;
@@ -139,17 +148,13 @@ const connectionDirty = computed(() => {
       enable: Boolean(state.view.fields?.enable),
     };
     return Object.keys(changed(base, connectionFields(state.form))).length > 0
+      || (state.current && JSON.stringify(runtimePolicyFields(state.extensions)) !== JSON.stringify(runtimePolicyFields(state.current.draft.extensions)))
       || Boolean(state.secret) || state.secretAction !== "keep";
   } catch {
     return true;
   }
 });
-const draftDirty = computed(() => {
-  if (!state.current || !state.draftSnapshot) return false;
-  const commandDirty = JSON.stringify(state.draft) !== state.draftSnapshot;
-  const runtimeDirty = JSON.stringify(runtimePolicyFields(state.extensions)) !== JSON.stringify(runtimePolicyFields(state.current.draft.extensions));
-  return commandDirty || runtimeDirty;
-});
+const draftDirty = computed(() => Boolean(state.current && Object.keys(draftPatch(state)).length));
 const storageDirty = computed(() => {
   if (!state.storagePolicySnapshot) return false;
   return JSON.stringify(state.storagePolicy) !== state.storagePolicySnapshot;
@@ -191,6 +196,15 @@ function fillConnection(value) {
   state.confirmSecret = false;
   state.confirmIdentity = false;
   state.scan = null;
+  state.panelTargets = "";
+  state.panelTargetType = "all";
+  state.menuOnly = false;
+  state.profileStatus = null;
+  state.stateStatus = null;
+  state.profilePolicy = defaultProfilePolicy();
+  state.statePolicy = defaultStatePolicy();
+  state.profilePolicySnapshot = JSON.stringify(state.profilePolicy);
+  state.statePolicySnapshot = JSON.stringify(state.statePolicy);
   state.storageStatus = null;
   state.storagePolicy = defaultStoragePolicy();
   state.storagePolicySnapshot = JSON.stringify(state.storagePolicy);
@@ -199,9 +213,8 @@ function fillConnection(value) {
 function fillConfig(value, catalog) {
   state.current = value;
   state.catalog = catalog;
-  state.loadedScene = state.scene;
+  state.layer = "home";
   state.draft = clone(value.draft);
-  state.draftSnapshot = JSON.stringify(state.draft);
   state.extensions = { ...state.draft.extensions };
   state.restoreRevision = value.versions.at(-1) || 0;
   state.previewPage = 0;
@@ -212,44 +225,64 @@ function fillConfig(value, catalog) {
 async function fetchTarget(id) {
   const view = await bridge.apiGet("connection", { platform_id: id });
   if (!view.exists) return { view, current: null, catalog: null };
-  const current = await bridge.apiGet("config", { platform_id: id });
-  const catalog = await bridge.apiGet("commands", { platform_id: id, scene: state.scene });
+  const [current, catalog] = await Promise.all([
+    bridge.apiGet("config", { platform_id: id }),
+    tab.value === "commands" ? bridge.apiGet("commands", { platform_id: id, scene: state.scene }) : null,
+  ]);
   return { view, current, catalog };
 }
 
 async function read(force = false) {
-  const id = (targetInput.value || state.platformId || "").trim();
+  const id = (force && state.view ? state.platformId : targetInput.value || state.platformId || "").trim();
   if (!id) throw new Error(t("msg.enterTargetId"));
-  if (!force && dirty.value && !(await askConfirm(t("msg.confirmDiscardTarget")))) {
+  if (!force && dirty.value && !(await askConfirm(t(id === state.platformId ? "msg.confirmRefresh" : "msg.confirmDiscardTarget")))) {
     targetInput.value = state.platformId;
     return;
   }
-  const result = await fetchTarget(id);
+  let result;
+  try {
+    result = await fetchTarget(id);
+  } catch (error) {
+    targetInput.value = state.platformId;
+    throw error;
+  }
   fillConnection(result.view);
   if (result.current) fillConfig(result.current, result.catalog);
   else {
+    if (["commands", "remote", "recovery", "messages", "cleanup"].includes(tab.value)) tab.value = "overview";
     state.current = null;
     state.catalog = null;
     state.draft = null;
-    state.draftSnapshot = "";
   }
-  status.value = result.view.exists ? t("msg.loadedExisting") : t("msg.loadedNewTarget");
+  status.value = result.view.exists ? "" : t("msg.loadedNewTarget");
   scheduleRuntimePoll();
+}
+
+async function navigate(next) {
+  if (next === "commands" && !state.catalog) {
+    state.catalog = await bridge.apiGet("commands", { platform_id: state.platformId, scene: state.scene });
+  }
+  status.value = "";
+  tab.value = next;
+  await nextTick();
+  workspace.value?.scrollTo(0, 0);
 }
 
 async function changeScene(nextScene) {
   if (!state.current) return;
-  if (dirty.value && !(await askConfirm(t("msg.confirmDiscardScene")))) {
-    state.scene = state.loadedScene || "group";
-    return;
-  }
+  const catalog = tab.value === "commands"
+    ? await bridge.apiGet("commands", { platform_id: state.platformId, scene: nextScene })
+    : null;
   state.scene = nextScene;
-  const [current, catalog] = await Promise.all([
-    bridge.apiGet("config", { platform_id: state.platformId }),
-    bridge.apiGet("commands", { platform_id: state.platformId, scene: state.scene }),
-  ]);
-  fillConfig(current, catalog);
-  status.value = t("msg.loadedScene", { scene: t(`scene.${state.scene}`) });
+  state.catalog = catalog;
+  state.layer = "home";
+  state.previewPage = 0;
+  state.previewNode = "";
+  state.confirmBindings = false;
+  state.panelTargets = "";
+  state.panelTargetType = "all";
+  state.menuOnly = false;
+  status.value = "";
 }
 
 async function run(action) {
@@ -260,7 +293,16 @@ async function run(action) {
   finally { busy.value = false; }
 }
 
-async function reload() { await read(true); }
+async function reloadMenu() {
+  const id = state.platformId;
+  const [current, catalog] = await Promise.all([
+    bridge.apiGet("config", { platform_id: id }),
+    bridge.apiGet("commands", { platform_id: id, scene: state.scene }),
+  ]);
+  const policy = changed(runtimePolicyFields(state.current.draft.extensions), runtimePolicyFields(state.extensions));
+  fillConfig(current, catalog);
+  Object.assign(state.extensions, policy);
+}
 
 onMounted(() => run(async () => {
   if (!bridge) throw new Error(t("page.openFromHost"));
@@ -289,72 +331,33 @@ onBeforeUnmount(() => {
       </div>
 
       <nav class="tabs" :aria-label="t('nav.aria')">
-        <button :class="{ active: tab === 'connection' }" @click="tab = 'connection'">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+        <button v-for="item in navigation" :key="item.id" :class="{ active: section === item.id }"
+          :aria-current="section === item.id ? 'page' : undefined" :aria-label="item.label" :disabled="item.disabled || !state.view"
+          @click="run(() => navigate(item.id))">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+            <path :d="item.path" />
           </svg>
-          <span>{{ t("nav.connection") }}</span>
-          <span v-if="connectionDirty" class="nav-badge" aria-hidden="true"></span>
-        </button>
-
-        <button :class="{ active: tab === 'storage' }" @click="tab = 'storage'">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <ellipse cx="12" cy="6" rx="8" ry="3" />
-            <path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6" />
-            <path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" />
-          </svg>
-          <span>{{ t("nav.storage") }}</span>
-          <span v-if="storageDirty || profileDirty || stateDirty" class="nav-badge" aria-hidden="true"></span>
-        </button>
-
-        <button :class="{ active: tab === 'commands' }" :disabled="!state.current" @click="tab = 'commands'">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M4 6h16M4 12h16M4 18h10" />
-          </svg>
-          <span>{{ t("nav.commands") }}</span>
-          <span v-if="draftDirty" class="nav-badge" aria-hidden="true"></span>
-        </button>
-
-        <button :class="{ active: tab === 'remote' }" :disabled="!state.current" @click="tab = 'remote'">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="16" rx="2" />
-            <path d="M7 8h10M7 12h6M7 16h8" />
-          </svg>
-          <span>{{ t("nav.remote") }}</span>
-          <span v-if="remoteAttention" class="nav-badge" aria-hidden="true"></span>
-        </button>
-
-        <button :class="{ active: tab === 'sdk' }" :disabled="!state.view" @click="tab = 'sdk'">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <polyline points="16 18 22 12 16 6" />
-            <polyline points="8 6 2 12 8 18" />
-          </svg>
-          <span>{{ t("nav.sdk") }}</span>
+          <span class="full-label">{{ item.label }}</span>
+          <span class="short-label">{{ t('short.' + item.id) }}</span>
+          <span v-if="item.badge" class="nav-badge" aria-hidden="true"></span>
         </button>
       </nav>
     </aside>
 
     <div class="ab-main-wrap">
       <header class="page-header">
-        <div class="header-status-area">
-          <div v-if="state.view" class="runtime-strip">
-            <span class="runtime-pill">
-              <span class="runtime-dot" :class="runtimeDotClass"></span>
-              {{ state.view.platform_id }} · AppID {{ configuredAppId || t("page.unconfigured") }}
-            </span>
-            <span class="runtime-pill">{{ t("page.statusLabel") }}：{{ tState(state.view.runtime?.state || state.view.runtime_state) }}</span>
-            <span class="runtime-pill">{{ t("page.messageLabel") }}：{{ state.view.runtime?.message_ready ? t("page.messageReady") : t("page.messageNotReady") }}</span>
-            <span v-if="state.view.runtime?.gateway_group" class="runtime-pill">
-              {{ t("page.gatewayLabel") }}：{{ state.view.runtime.gateway_group.connected }}/{{ state.view.runtime.gateway_group.planned || state.view.runtime.gateway_group.recommended || "?" }}
-            </span>
-          </div>
-          <p class="status" role="status" aria-live="polite">{{ status }}</p>
+        <div class="runtime-strip">
+          <span class="runtime-dot" :class="runtimeDotClass"></span>
+          <strong>{{ tState(state.view?.runtime?.state || state.view?.runtime_state) }}</strong>
+          <span v-if="dirty" class="dirty-label" role="status" :title="t('page.unsavedNotice')">
+            <span class="full-label">{{ t("page.unsavedNotice") }}</span>
+            <span class="short-label">{{ t("page.unsavedShort") }}</span>
+          </span>
+          <span class="muted header-appid">AppID {{ configuredAppId || t("page.unconfigured") }}</span>
         </div>
-
         <div class="toolbar target-toolbar">
-          <div class="toolbar-field">
-            <span class="toolbar-label">{{ t("page.targetId") }}</span>
+          <label class="instance-picker">
+            <span>{{ t("page.targetId") }}</span>
             <AbSelect
               v-model="targetInput"
               :options="instanceOptions"
@@ -363,33 +366,36 @@ onBeforeUnmount(() => {
               @change="run(() => read(false))"
               @enter="run(() => read(false))"
             />
-          </div>
-          <div class="toolbar-field">
-            <span class="toolbar-label">{{ t("page.scene") }}</span>
-            <AbSelect
-              :model-value="state.scene"
-              :options="sceneOptions"
-              :disabled="busy"
-              @change="val => run(() => changeScene(val))"
-            />
-          </div>
-          <button type="button" class="secondary" :disabled="busy" @click="run(reload)">{{ t("page.reloadBtn") }}</button>
+          </label>
+          <button type="button" class="secondary" :disabled="busy" @click="run(() => read(false))">{{ t("page.reloadBtn") }}</button>
         </div>
+        <p v-if="status" class="status" role="status" aria-live="polite">{{ status }}</p>
         <div v-if="busy" class="progress-line" aria-hidden="true"></div>
       </header>
 
-      <main class="workspace-main">
-        <ConnectionPanel v-if="tab === 'connection'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" @reload="reload" />
-        <MessageStoragePanel v-else-if="tab === 'storage'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" @reload="reload" />
-        <CommandPanel v-else-if="tab === 'commands'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" @reload="reload" />
-        <RemotePanel v-else-if="tab === 'remote'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
+      <main ref="workspace" class="workspace-main">
+        <div v-if="section === 'commands'" class="context-bar">
+          <div class="subnav">
+            <button v-for="name in ['commands', 'remote']" :key="name" :aria-pressed="tab === name" @click="run(() => navigate(name))">
+              {{ name === "commands" ? t("page.localMenu") : t("nav.remote") }}
+            </button>
+          </div>
+          <label class="scene-picker">{{ t("page.scene") }}
+            <AbSelect :model-value="state.scene" :options="sceneOptions" :disabled="busy" @change="val => run(() => changeScene(val))" />
+          </label>
+        </div>
+        <div v-if="section === 'storage'" class="subnav">
+          <button :aria-pressed="tab === 'storage'" @click="run(() => navigate('storage'))">{{ t("storage.history") }}</button>
+          <button :aria-pressed="tab === 'database'" @click="run(() => navigate('database'))">{{ t("storage.database") }}</button>
+          <button :aria-pressed="tab === 'cleanup'" :disabled="!state.current" @click="run(() => navigate('cleanup'))">{{ t("storage.cleanup") }}</button>
+          <button :aria-pressed="tab === 'recovery'" :disabled="!state.current" @click="run(() => navigate('recovery'))">{{ t("nav.recovery") }}</button>
+        </div>
+        <ConnectionPanel v-if="tab === 'overview' || tab === 'connection'" :key="tab + state.platformId" :overview="tab === 'overview'" @navigate="next => run(() => navigate(next))" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" :reload="() => read(true)" :other-dirty="draftDirty || storageDirty || profileDirty || stateDirty" />
+        <MessageStoragePanel v-else-if="tab === 'messages' || ['storage', 'database', 'cleanup'].includes(tab)" :tab="tab" :key="tab + state.platformId" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
+        <CommandPanel v-else-if="tab === 'commands'" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" :reload="reloadMenu" />
+        <RemotePanel v-else-if="tab === 'remote' || tab === 'recovery'" :recovery="tab === 'recovery'" :key="state.platformId" :api="api" :state="state" :busy="busy" :confirm="askConfirm" @status="status = $event" @run="run" />
         <SdkPanel v-else :state="state" @status="status = $event" />
       </main>
-    </div>
-
-    <div v-if="dirty" class="unsaved-floating-pill" role="status">
-      <span class="nav-badge" aria-hidden="true"></span>
-      <span>{{ t("page.unsavedNotice") }}</span>
     </div>
 
     <div v-if="dialog.open" class="ab-modal-backdrop" role="dialog" aria-modal="true" @click.self="closeDialog(false)">

@@ -1,13 +1,14 @@
 <script setup>
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import AbSelect from "./AbSelect.vue";
-import { clone, normalizeProfilePolicy, normalizeStatePolicy, normalizeStoragePolicy } from "./api.js";
+import { normalizeProfilePolicy, normalizeStatePolicy, normalizeStoragePolicy } from "./api.js";
 import { t } from "./i18n.js";
 
 const props = defineProps({
   api: { type: Object, required: true },
   state: { type: Object, required: true },
   busy: Boolean,
+  tab: { type: String, required: true },
   confirm: { type: Function, required: true },
 });
 const emit = defineEmits(["status", "run", "reload"]);
@@ -64,9 +65,9 @@ const searchIndexLabel = computed(() => {
   return t("storage.searchReady", { indexed });
 });
 
-function fillStatus(value) {
+function fillStatus(value, updatePolicy = false) {
   props.state.storageStatus = value;
-  if (value?.policy) {
+  if (value?.policy && updatePolicy) {
     props.state.storagePolicy = normalizeStoragePolicy(value.policy);
     props.state.storagePolicySnapshot = JSON.stringify(props.state.storagePolicy);
   }
@@ -77,7 +78,7 @@ async function loadStatus() {
     props.state.storageStatus = null;
     return;
   }
-  fillStatus(await props.api.historyStatus());
+  fillStatus(await props.api.historyStatus(), true);
 }
 
 
@@ -92,10 +93,6 @@ function fillProfile(value) {
 async function loadProfile() {
   fillProfile(await props.api.profileStatus());
 }
-
-onMounted(() => emit("run", async () => {
-  await Promise.all([loadProfile(), loadState()]);
-}));
 
 const profileBounds = computed(() => props.state.profileStatus?.bounds || {});
 
@@ -156,13 +153,28 @@ async function saveState() {
   fillState(result);
   emit("status", t("storage.savedState"));
 }
-watch(() => props.state.view?.platform_id, () => {
+let loadedView;
+watch([() => props.state.view, () => props.busy], ([view, busy]) => {
+  if (busy || !view || view === loadedView) return;
+  loadedView = view;
   entries.value = [];
   lastSearchMode.value = "";
   selected.value = null;
   exportText.value = "";
   integrity.value = null;
-  emit("run", loadStatus);
+  purgeText.value = "";
+  emit("run", async () => {
+    if (props.tab !== "database") {
+      if (!props.state.storageStatus) await loadStatus();
+      return;
+    }
+    const results = await Promise.allSettled([
+      props.state.profileStatus ? null : loadProfile(),
+      props.state.stateStatus ? null : loadState(),
+    ]);
+    const failed = results.find(result => result.status === "rejected");
+    if (failed) throw failed.reason;
+  });
 }, { immediate: true });
 
 function policyPayload() {
@@ -177,7 +189,7 @@ function policyPayload() {
 async function savePolicy() {
   if (!(await props.confirm(t("storage.confirmPolicy")))) return;
   const result = await props.api.saveHistoryPolicy(policyPayload());
-  fillStatus(result);
+  fillStatus(result, true);
   emit("status", t("storage.savedPolicy"));
 }
 
@@ -201,6 +213,7 @@ function rangeParams() {
 }
 
 const canDeleteRange = computed(() => {
+  if ([query.value.since, query.value.until].some(value => value.trim() && !Number.isFinite(Number(value)))) return false;
   const params = rangeParams();
   return Boolean(params.scene || params.target || params.since != null || params.until != null);
 });
@@ -208,13 +221,13 @@ const canDeleteRange = computed(() => {
 async function runQuery() {
   const result = await props.api.historyQuery(queryParams());
   entries.value = result.entries || [];
-  selected.value = entries.value[0] || null;
+  selected.value = null;
   lastSearchMode.value = result.search_mode || "";
   emit("status", t("storage.queried", { count: entries.value.length, mode: searchModeLabel.value }));
 }
 
 async function openEntry(entry) {
-  selected.value = clone(entry);
+  selected.value = selected.value === entry ? null : entry;
 }
 
 async function runIntegrity() {
@@ -241,8 +254,10 @@ async function runDelete() {
     emit("status", t("storage.deleteNeedsFilter"));
     return;
   }
-  if (!(await props.confirm(t("storage.confirmDelete")))) return;
-  const result = await props.api.historyDelete(rangeParams());
+  const range = rangeParams();
+  const scope = Object.entries(range).map(([key, value]) => (key === "scene" ? t("page.scene") : t("storage." + key)) + " · " + value);
+  if (!(await props.confirm([t("storage.confirmDelete"), props.state.platformId, ...scope].join("\n")))) return;
+  const result = await props.api.historyDelete(range);
   fillStatus(result);
   entries.value = [];
   selected.value = null;
@@ -270,8 +285,9 @@ function formatTime(value) {
 </script>
 
 <template>
-  <section class="panel-grid">
-    <article class="card">
+  <section class="panel-grid" :class="{ 'storage-grid': tab === 'database' || tab === 'storage' }">
+    <p v-if="tab !== 'messages'" class="muted wide">{{ tab === "database" ? t("page.global") : t("page.instance") }}</p>
+    <article v-if="tab === 'database'" class="card">
       <h2>{{ t("storage.profileTitle") }}</h2>
       <p class="muted">{{ t("storage.profileDesc") }}</p>
       <dl class="facts">
@@ -303,12 +319,12 @@ function formatTime(value) {
         </label>
       </div>
       <div class="actions">
-        <button type="button" :disabled="busy" @click="emit('run', saveProfile)">
+        <button type="button" :disabled="busy || !state.profileStatus" @click="emit('run', saveProfile)">
           {{ t("storage.saveProfile") }}
         </button>
       </div>
     </article>
-    <article class="card">
+    <article v-if="tab === 'database'" class="card">
       <h2>{{ t("storage.stateTitle") }}</h2>
       <p class="muted">{{ t("storage.stateDesc") }}</p>
       <dl class="facts">
@@ -340,12 +356,12 @@ function formatTime(value) {
         </label>
       </div>
       <div class="actions">
-        <button type="button" :disabled="busy" @click="emit('run', saveState)">
+        <button type="button" :disabled="busy || !state.stateStatus" @click="emit('run', saveState)">
           {{ t("storage.saveState") }}
         </button>
       </div>
     </article>
-    <article class="card">
+    <article v-if="tab === 'storage'" class="card">
       <h2>{{ t("storage.policyTitle") }}</h2>
       <p class="muted">{{ t("storage.policyDesc") }}</p>
       <div class="form-grid">
@@ -371,13 +387,13 @@ function formatTime(value) {
         </label>
       </div>
       <div class="actions">
-        <button type="button" :disabled="busy || !state.view?.exists" @click="emit('run', savePolicy)">
+        <button type="button" :disabled="busy || !state.view?.exists || !state.storageStatus" @click="emit('run', savePolicy)">
           {{ t("storage.savePolicy") }}
         </button>
       </div>
     </article>
 
-    <article class="card">
+    <article v-if="tab === 'storage'" class="card">
       <h2>{{ t("storage.statusTitle") }}</h2>
       <dl class="facts">
         <div>
@@ -427,80 +443,95 @@ function formatTime(value) {
       </dl>
     </article>
 
-    <article class="card">
+    <article v-if="tab === 'messages'" class="card">
       <h2>{{ t("storage.queryTitle") }}</h2>
-      <div class="form-grid">
-        <label class="wide">
-          {{ t("storage.search") }}
-          <input v-model="query.q" :placeholder="t('storage.searchPlaceholder')">
+      <div class="query-bar">
+        <label>{{ t("storage.search") }}
+          <input v-model="query.q" type="search" :placeholder="t('storage.searchPlaceholder')" :disabled="busy" @keydown.enter.prevent="emit('run', runQuery)">
         </label>
-        <label>
-          {{ t("storage.messageId") }}
-          <input v-model="query.message_id">
-        </label>
-        <label>
-          {{ t("page.scene") }}
-          <AbSelect v-model="query.scene" :options="sceneOptions" />
-        </label>
-        <label>
-          {{ t("storage.target") }}
-          <input v-model="query.target">
-        </label>
-        <label>
-          {{ t("storage.since") }}
-          <input v-model="query.since" :placeholder="t('storage.unixTime')">
-        </label>
-        <label>
-          {{ t("storage.until") }}
-          <input v-model="query.until" :placeholder="t('storage.unixTime')">
-        </label>
-      </div>
-      <div class="actions">
-        <button type="button" :disabled="busy || !state.view?.exists" @click="emit('run', runQuery)">
-          {{ t("storage.queryBtn") }}
-        </button>
-      </div>
-      <p class="muted">{{ t("storage.searchMode") }}: {{ searchModeLabel }}</p>
-      <ul v-if="entries.length" class="storage-results">
-        <li v-for="entry in entries" :key="entry.scene + entry.target + entry.message_id">
-          <button type="button" class="secondary" @click="openEntry(entry)">
-            {{ entry.scene }} · {{ entry.target }} · {{ entry.message_id }}
-          </button>
-        </li>
-      </ul>
-      <p v-else class="muted">{{ t("storage.noResults") }}</p>
-      <pre v-if="detailText" class="storage-json">{{ detailText }}</pre>
-    </article>
-
-    <article class="card">
-      <h2>{{ t("storage.maintainTitle") }}</h2>
-      <p class="muted">{{ t("storage.maintainDesc") }}</p>
-      <div class="actions">
-        <button type="button" class="secondary" :disabled="busy || !state.view?.exists" @click="emit('run', runIntegrity)">
-          {{ t("storage.integrityBtn") }}
-        </button>
-        <button type="button" class="secondary" :disabled="busy || !state.view?.exists" @click="emit('run', runCheckpoint)">
-          {{ t("storage.checkpointBtn") }}
-        </button>
+        <label>{{ t("page.scene") }}<AbSelect v-model="query.scene" :options="sceneOptions" /></label>
+        <button type="button" :disabled="busy || !state.view?.exists" @click="emit('run', runQuery)">{{ t("storage.queryBtn") }}</button>
         <button type="button" class="secondary" :disabled="busy || !state.view?.exists" @click="emit('run', runExport)">
           {{ t("storage.exportBtn") }}
         </button>
-        <button type="button" class="secondary" :disabled="busy || !state.view?.exists || !canDeleteRange" @click="emit('run', runDelete)">
+      </div>
+      <details>
+        <summary>{{ t("storage.filters") }}</summary>
+        <div class="form-grid">
+          <label>{{ t("storage.messageId") }}<input v-model="query.message_id"></label>
+          <label>
+            {{ t("storage.target") }}
+            <input v-model="query.target">
+          </label>
+          <label>
+            {{ t("storage.since") }}
+            <input v-model="query.since" :placeholder="t('storage.unixTime')">
+          </label>
+          <label>
+            {{ t("storage.until") }}
+            <input v-model="query.until" :placeholder="t('storage.unixTime')">
+          </label>
+        </div>
+      </details>
+      <p class="muted">{{ t("storage.searchMode") }} · {{ searchModeLabel }}</p>
+      <pre v-if="exportText" class="storage-json">{{ exportText }}</pre>
+      <ul v-if="entries.length" class="storage-results">
+        <li v-for="entry in entries" :key="[entry.scene, entry.target, entry.message_id].join('/')">
+          <button type="button" class="secondary message-row" :aria-expanded="selected === entry" @click="openEntry(entry)">
+            <span class="muted">{{ formatTime(entry.sent_at) }} · {{ t('scene.' + entry.scene) }} · {{ entry.target }}</span>
+            <span>{{ entry.event?.raw_message || entry.message_id }}</span>
+          </button>
+          <pre v-if="selected === entry" class="storage-json">{{ detailText }}</pre>
+        </li>
+      </ul>
+      <p v-else-if="lastSearchMode" class="muted">{{ t("storage.noResults") }}</p>
+    </article>
+
+    <article v-if="tab === 'cleanup'" class="card">
+      <h2>{{ t("storage.maintainTitle") }}</h2>
+      <p class="muted">{{ t("storage.maintainDesc") }}</p>
+      <div class="actions">
+        <button type="button" class="secondary" :disabled="busy || !state.view?.exists" @click="emit('run', runIntegrity)">{{ t("storage.integrityBtn") }}</button>
+        <button type="button" class="secondary" :disabled="busy || !state.view?.exists" @click="emit('run', runCheckpoint)">{{ t("storage.checkpointBtn") }}</button>
+      </div>
+      <p v-if="integrity" class="muted">{{ integrity.ok ? t("storage.integrityOk") : integrity.result }}</p>
+      <details>
+        <summary>{{ t("storage.range") }}</summary>
+        <div class="form-grid">
+          <label>
+            {{ t("page.scene") }}
+            <AbSelect v-model="query.scene" :options="sceneOptions" />
+          </label>
+          <label>
+            {{ t("storage.target") }}
+            <input v-model="query.target">
+          </label>
+          <label>
+            {{ t("storage.since") }}
+            <input v-model="query.since" :placeholder="t('storage.unixTime')">
+          </label>
+          <label>
+            {{ t("storage.until") }}
+            <input v-model="query.until" :placeholder="t('storage.unixTime')">
+          </label>
+        </div>
+        <p v-if="!canDeleteRange" class="muted">{{ t("storage.deleteNeedsFilter") }}</p>
+        <button type="button" class="danger" :disabled="busy || !state.view?.exists || !canDeleteRange" @click="emit('run', runDelete)">
           {{ t("storage.deleteBtn") }}
         </button>
-      </div>
-      <p v-if="!canDeleteRange" class="muted">{{ t("storage.deleteNeedsFilter") }}</p>
-      <p v-if="integrity" class="muted">{{ integrity.ok ? t("storage.integrityOk") : integrity.result }}</p>
-      <pre v-if="exportText" class="storage-json">{{ exportText }}</pre>
-      <label class="wide">
-        {{ t("storage.purgeLabel") }}
-        <input v-model="purgeText" :placeholder="t('storage.purgePlaceholder')">
-      </label>
-      <div class="actions">
-        <button type="button" :disabled="busy || !state.view?.exists" @click="emit('run', runPurge)">
-          {{ t("storage.purgeBtn") }}
-        </button>
-      </div>
+      </details>
+      <details>
+        <summary>{{ t("storage.all") }}</summary>
+        <label class="wide">
+          {{ t("storage.purgeLabel") }}
+          <input v-model="purgeText" :placeholder="t('storage.purgePlaceholder')">
+        </label>
+        <div class="actions">
+          <button type="button" class="danger" :disabled="busy || !state.view?.exists" @click="emit('run', runPurge)">
+            {{ t("storage.purgeBtn") }}
+          </button>
+        </div>
+      </details>
     </article>
   </section>
 </template>

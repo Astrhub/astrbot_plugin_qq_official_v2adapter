@@ -77,7 +77,7 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", onOutside));
         class="ab-select-option"
         :class="{ selected: String(item.value) === String(modelValue) }"
         role="option"
-        @click="choose(item)"
+        @click.prevent="choose(item)"
       >
         <div class="ab-select-option-main">
           <span>{{ item.label }}</span>

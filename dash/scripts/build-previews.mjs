@@ -17,14 +17,12 @@ const REQUIRED_TOKENS = [
   t("page.title"),
   t("nav.connection"),
   t("nav.commands"),
-  t("nav.remote"),
-  t("nav.sdk"),
+  t("nav.overview"),
+  t("nav.messages"),
   t("nav.storage"),
   t("conn.statusTitle"),
   t("conn.gatewayTitle"),
-  t("conn.scanTitle"),
-  t("conn.formTitle"),
-  t("conn.saveBtn"),
+  t("page.actions"),
   tState("online"),
 ];
 
@@ -216,7 +214,8 @@ async function main() {
         throw new Error(`Missing preview SVG ${svgPath} and no headless Chromium available to generate it.`);
       }
       const content = fs.readFileSync(svgPath, "utf8");
-      for (const token of REQUIRED_TOKENS) {
+      const developerLabel = svgPath === mobileSvgPath ? t("short.sdk") : t("nav.sdk");
+      for (const token of [...REQUIRED_TOKENS, developerLabel]) {
         if (!content.includes(token)) {
           throw new Error(`Preview SVG ${path.basename(svgPath)} is out of sync (missing "${token}").`);
         }
@@ -310,7 +309,7 @@ async function main() {
 
     await page.goto(pathToFileURL(htmlPath).href, { waitUntil: "networkidle" });
     const pcSvg = await captureDomToSvg(page, 1360, 760, `${t("page.title")} · 桌面预览`);
-    const mobileSvg = await captureDomToSvg(page, 680, 1180, `${t("page.title")} · 移动端预览`);
+    const mobileSvg = await captureDomToSvg(page, 390, 844, `${t("page.title")} · 移动端预览`);
 
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(pcSvgPath, pcSvg, "utf8");
