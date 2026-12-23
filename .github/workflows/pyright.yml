@@ -1,0 +1,40 @@
+name: Pyright
+on:
+  pull_request:
+    paths:
+      - "main.py"
+      - "api.py"
+      - "v2/**"
+      - "contract/**"
+      - "requirements.txt"
+      - "pyrightconfig.json"
+      - "tools/check_pyright.py"
+      - "tools/pyright-baseline.json"
+      - ".github/workflows/pyright.yml"
+  push:
+    branches: [master]
+    paths:
+      - "main.py"
+      - "api.py"
+      - "v2/**"
+      - "contract/**"
+      - "requirements.txt"
+      - "pyrightconfig.json"
+      - "tools/check_pyright.py"
+      - "tools/pyright-baseline.json"
+      - ".github/workflows/pyright.yml"
+permissions:
+  contents: read
+jobs:
+  pyright:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned host, plugin and pyright packages
+        run: python -m pip install "astrbot==4.30.4" "pyright==1.1.411" -r requirements.txt
+      - name: Check Pyright incremental baseline
+        run: python tools/check_pyright.py

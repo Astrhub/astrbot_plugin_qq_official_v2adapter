@@ -8,6 +8,7 @@ import stat
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import NoReturn
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -22,7 +23,7 @@ MAX_BYTES = 200_000_000
 BASE64_BYTES = 8 * 1024 * 1024
 
 
-def bad(code, message, *, phase="not_sent", status=400):
+def bad(code, message, *, phase="not_sent", status=400) -> NoReturn:
     raise V2Error(code, message, status=status, phase=phase) from None
 
 

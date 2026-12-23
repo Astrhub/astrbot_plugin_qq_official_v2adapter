@@ -8,6 +8,7 @@ from collections import Counter
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import NoReturn
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
@@ -51,7 +52,7 @@ def ident(value):
     return quote(text_id(value), safe="")
 
 
-def invalid(message="QQ response does not satisfy the required operation contract."):
+def invalid(message="QQ response does not satisfy the required operation contract.") -> NoReturn:
     raise V2Error("invalid_management_response", message, status=502)
 
 

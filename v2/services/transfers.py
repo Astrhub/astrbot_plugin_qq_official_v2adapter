@@ -129,7 +129,7 @@ class TransferService:
         self._jobs[job.task_id] = job
         return job
 
-    def _get(self, ref, task_id, kind):
+    def _get[T: _Transfer](self, ref, task_id, kind: type[T]) -> T:
         client, binding = self._resolve(ref)
         job = self._jobs.get(text_id(task_id))
         if (not isinstance(job, kind) or job.identity != client.identity or job.token != binding.token

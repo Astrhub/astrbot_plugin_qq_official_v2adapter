@@ -1,6 +1,7 @@
 """Scoped historical profiles and current QQ members exposed as labeled OneBot views."""
 
 from datetime import datetime
+from typing import Any
 
 from qq_v2_sdk import V2Error, unsupported
 
@@ -144,7 +145,7 @@ class OneBotProfiles:
                 raise
         if record is None and profile is None:
             raise V2Error("identity_not_observed", "No scoped chat or historical profile has been observed.", status=404)
-        result = dict(record or {"user_id": user, "id_kind": kind, "scope": scope})
+        result: dict[str, Any] = dict(record or {"user_id": user, "id_kind": kind, "scope": scope})
         added = {}
         if profile is not None:
             for field, alias in (("nickname", "nickname"), ("avatar_url", "avatar_url")):

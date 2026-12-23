@@ -1,5 +1,6 @@
 """One bounded passive-to-active conversion, retaining the logical source binding."""
 import copy
+from typing import Any
 
 from qq_v2_sdk import V2Error
 
@@ -20,7 +21,7 @@ class ReplyDelivery:
     def __init__(self, store, route, source, operation):
         self.store, self.route, self.source = store, route, source
         self.operation_id, self.seq = operation["op_id"], operation["seq"]
-        self.fallback = None  # Fixed session candidate set by the sending core.
+        self.fallback: Any = None  # Fixed session candidate set by the sending core.
         self.data = copy.deepcopy((operation["result"] or {}).get("delivery")) or {
             "mode": "passive" if source else "active", "reason": None,
             "attempts": [{"mode": "passive" if source else "active", "state": "not_sent", "wire_attempts": 0}]}
