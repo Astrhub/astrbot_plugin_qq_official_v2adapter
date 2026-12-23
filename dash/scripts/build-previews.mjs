@@ -1,322 +1,322 @@
+// Capture real Chromium screenshots for README previews (Node 22+, no extra npm packages).
+import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { applyHostContext, t, tState } from "../src/i18n.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "../..");
 const htmlPath = path.join(rootDir, "pages/control/index.html");
 const outDir = path.join(rootDir, "docs/assets");
-const pcSvgPath = path.join(outDir, "vue-control-preview-pc.svg");
-const mobileSvgPath = path.join(outDir, "vue-control-preview-mobile.svg");
 
-applyHostContext({ locale: "zh-CN", isDark: false });
-
-const REQUIRED_TOKENS = [
-  t("page.title"),
-  t("nav.connection"),
-  t("nav.commands"),
-  t("nav.overview"),
-  t("nav.messages"),
-  t("nav.storage"),
-  t("conn.statusTitle"),
-  t("conn.gatewayTitle"),
-  t("page.actions"),
-  tState("online"),
-];
-
-function findPlaywrightAndShell() {
-  const npxRoot = "/root/.npm/_npx";
-  const cacheRoot = "/root/.cache/ms-playwright";
-  let pwPath = null;
-  let shellPath = null;
-  if (fs.existsSync(npxRoot)) {
-    for (const d of fs.readdirSync(npxRoot)) {
-      const candidate = path.join(npxRoot, d, "node_modules/playwright");
-      if (fs.existsSync(candidate)) {
-        pwPath = candidate;
-        break;
+const MOCK_HOST_SCRIPT = `
+  window.AstrBotPluginView = {
+    ready: async () => ({ locale: "zh-CN", isDark: false }),
+    getContext: () => ({ locale: "zh-CN", isDark: false }),
+    getLocale: () => "zh-CN",
+    t: (_k, fb) => fb,
+    onContext: () => () => {},
+    apiGet: async (ep) => {
+      if (ep === "bootstrap") {
+        return {
+          csrf: "demo",
+          flags: { remote_menu_sync: false },
+          flags_revision: "1",
+          instances: [{ id: "qq_v2", appid: "102030405" }],
+        };
       }
-    }
-  }
-  if (fs.existsSync(cacheRoot)) {
-    for (const d of fs.readdirSync(cacheRoot)) {
-      if (d.startsWith("chromium_headless_shell")) {
-        const candidate = path.join(cacheRoot, d, "chrome-headless-shell-linux64/chrome-headless-shell");
-        if (fs.existsSync(candidate)) {
-          shellPath = candidate;
-          break;
-        }
+      if (ep === "connection") {
+        return {
+          platform_id: "qq_v2",
+          exists: true,
+          fingerprint: "fp1",
+          fields: {
+            appid: "102030405",
+            use_markdown: true,
+            type: "qq_official_v2",
+            intents: 1174409216,
+            shard_mode: "auto",
+            shard: [0, 1],
+            enable: true,
+          },
+          credentials_configured: true,
+          runtime_state: "online",
+          runtime: {
+            state: "online",
+            message_ready: true,
+            gateway_group: {
+              state: "online",
+              recommended: 2,
+              planned: 2,
+              connected: 2,
+              shards: [
+                { index: 0, count: 2, state: "online" },
+                { index: 1, count: 2, state: "online" },
+              ],
+            },
+          },
+          capabilities: { sdk: { native_implemented: [] }, actions: {} },
+        };
       }
-    }
+      if (ep === "config") {
+        return {
+          platform_id: "qq_v2",
+          revision: 1,
+          fingerprint: "cfp",
+          versions: [1],
+          draft: {
+            title: "菜单",
+            panels: { group: { mode: "default", selected: [] } },
+            layout: {},
+            scene_overrides: {},
+            node_overrides: {},
+            extensions: {},
+          },
+          remote_state: {},
+        };
+      }
+      if (ep === "commands") return { nodes: [] };
+      return {};
+    },
+    apiPost: async () => ({}),
+  };
+`;
+
+function isExecutable(file) {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
   }
-  return { pwPath, shellPath };
 }
 
-async function captureDomToSvg(page, width, height, titleText) {
-  await page.setViewportSize({ width, height });
-  await page.waitForTimeout(80);
-  const fullHeight = await page.evaluate((minH) => {
-    const app = document.querySelector("#app");
-    return Math.max(minH, Math.ceil(app.scrollHeight));
-  }, height);
-  if (fullHeight !== height) {
-    await page.setViewportSize({ width, height: fullHeight });
-    await page.waitForTimeout(50);
+function findChromium() {
+  if (process.env.CHROMIUM_PATH) {
+    if (isExecutable(process.env.CHROMIUM_PATH)) return process.env.CHROMIUM_PATH;
+    throw new Error(`CHROMIUM_PATH is not an executable binary: ${process.env.CHROMIUM_PATH}`);
   }
 
-  return page.evaluate(({ vw, vh, title }) => {
-    const esc = (s) =>
-      String(s)
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;");
+  for (const dir of (process.env.PATH || "").split(path.delimiter)) {
+    if (!dir) continue;
+    for (const name of ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"]) {
+      const candidate = path.join(dir, name);
+      if (isExecutable(candidate)) return candidate;
+    }
+  }
 
-    const isTransparent = (c) => !c || c === "transparent" || c === "rgba(0, 0, 0, 0)";
-    const num = (v) => parseFloat(v || "0") || 0;
-    const out = [];
+  const home = os.homedir();
+  const cacheRoots = [
+    path.join(home, ".cache/ms-playwright"),
+    path.join(home, "Library/Caches/ms-playwright"),
+    path.join(home, "AppData/Local/ms-playwright"),
+  ].filter(Boolean);
+  const relBins = [
+    ["chrome-headless-shell-linux64/chrome-headless-shell", "chromium_headless_shell"],
+    ["chrome-linux64/chrome", "chromium"],
+    ["chrome-linux/chrome", "chromium"],
+    ["chrome-mac/Chromium.app/Contents/MacOS/Chromium", "chromium"],
+  ];
 
-    function walkElement(el) {
-      if (!(el instanceof Element)) return;
-      const cs = getComputedStyle(el);
-      if (cs.display === "none" || cs.visibility === "hidden" || num(cs.opacity) === 0) return;
-      const rect = el.getBoundingClientRect();
-      if (rect.width <= 0.5 || rect.height <= 0.5) return;
-
-      const x = +rect.left.toFixed(1);
-      const y = +rect.top.toFixed(1);
-      const w = +rect.width.toFixed(1);
-      const h = +rect.height.toFixed(1);
-      const rx = Math.min(w / 2, h / 2, +num(cs.borderTopLeftRadius).toFixed(1));
-
-      if (el instanceof SVGSVGElement) {
-        const vb = el.getAttribute("viewBox") || `0 0 ${w} ${h}`;
-        const sw = el.getAttribute("stroke-width") || "1.8";
-        out.push(
-          `<svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="${esc(vb)}" fill="none" stroke="${esc(cs.color)}" stroke-width="${esc(sw)}">${el.innerHTML}</svg>`
-        );
-        return;
-      }
-
-      if (el instanceof HTMLInputElement && el.type === "checkbox") {
-        if (el.checked) {
-          out.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="#3c96ca"/>`);
-          const cx = x + w * 0.22;
-          const cy = y + h * 0.52;
-          out.push(
-            `<path d="M${cx.toFixed(1)} ${cy.toFixed(1)} L${(x + w * 0.44).toFixed(1)} ${(y + h * 0.72).toFixed(1)} L${(x + w * 0.78).toFixed(1)} ${(y + h * 0.3).toFixed(1)}" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
-          );
-        } else {
-          out.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>`);
-        }
-        return;
-      }
-
-      const bg = cs.backgroundColor;
-      const bt = num(cs.borderTopWidth);
-      const br = num(cs.borderRightWidth);
-      const bb = num(cs.borderBottomWidth);
-      const bl = num(cs.borderLeftWidth);
-      const uniformBorder = bt > 0 && bt === br && bt === bb && bt === bl && !isTransparent(cs.borderTopColor);
-
-      if (el.tagName === "LEGEND" && isTransparent(bg)) {
-        out.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#f8fafc"/>`);
-      } else if (!isTransparent(bg) || uniformBorder) {
-        const fill = isTransparent(bg) ? "none" : bg;
-        const strokeAttr = uniformBorder ? ` stroke="${esc(cs.borderTopColor)}" stroke-width="${bt}"` : "";
-        const rxAttr = rx > 0 ? ` rx="${rx}"` : "";
-        out.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}"${rxAttr} fill="${esc(fill)}"${strokeAttr}/>`);
-      }
-
-      if (!uniformBorder) {
-        if (bt > 0 && !isTransparent(cs.borderTopColor)) {
-          out.push(`<line x1="${x}" y1="${y}" x2="${x + w}" y2="${y}" stroke="${esc(cs.borderTopColor)}" stroke-width="${bt}"/>`);
-        }
-        if (br > 0 && !isTransparent(cs.borderRightColor)) {
-          out.push(`<line x1="${x + w}" y1="${y}" x2="${x + w}" y2="${y + h}" stroke="${esc(cs.borderRightColor)}" stroke-width="${br}"/>`);
-        }
-        if (bb > 0 && !isTransparent(cs.borderBottomColor)) {
-          out.push(`<line x1="${x}" y1="${y + h}" x2="${x + w}" y2="${y + h}" stroke="${esc(cs.borderBottomColor)}" stroke-width="${bb}"/>`);
-        }
-        if (bl > 0 && !isTransparent(cs.borderLeftColor)) {
-          out.push(`<line x1="${x}" y1="${y}" x2="${x}" y2="${y + h}" stroke="${esc(cs.borderLeftColor)}" stroke-width="${bl}"/>`);
-        }
-      }
-
-      const before = getComputedStyle(el, "::before");
-      if (before && before.content && before.content !== "none" && !isTransparent(before.backgroundColor)) {
-        const bw = num(before.width);
-        const bh = h - num(before.top) - num(before.bottom);
-        if (bw > 0 && bh > 0) {
-          const bx = x + num(before.left);
-          const by = y + num(before.top);
-          out.push(`<rect x="${+bx.toFixed(1)}" y="${+by.toFixed(1)}" width="${+bw.toFixed(1)}" height="${+bh.toFixed(1)}" rx="1.5" fill="${esc(before.backgroundColor)}"/>`);
-        }
-      }
-
-      if (el instanceof HTMLInputElement && el.type !== "checkbox") {
-        const val = el.value || el.placeholder || "";
-        if (val) {
-          const padL = num(cs.paddingLeft) || 10;
-          const fs = num(cs.fontSize) || 13.5;
-          const color = el.value ? cs.color : "rgba(27, 28, 29, 0.45)";
-          const ty = +(y + h / 2 + fs * 0.35).toFixed(1);
-          out.push(
-            `<text x="${+(x + padL).toFixed(1)}" y="${ty}" font-size="${fs}" font-weight="${esc(cs.fontWeight)}" fill="${esc(color)}">${esc(val)}</text>`
-          );
-        }
-        return;
-      }
-
-      for (const child of el.childNodes) {
-        if (child.nodeType === Node.ELEMENT_NODE) {
-          walkElement(child);
-        } else if (child.nodeType === Node.TEXT_NODE) {
-          const raw = child.nodeValue || "";
-          if (!raw.trim()) continue;
-          const range = document.createRange();
-          range.selectNodeContents(child);
-          const r = range.getBoundingClientRect();
-          if (r.width <= 0.5 || r.height <= 0.5) continue;
-          const fs = num(cs.fontSize) || 14;
-          const fw = cs.fontWeight || "500";
-          const isMono = cs.fontFamily.includes("monospace");
-          const ffAttr = isMono ? ` font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"` : "";
-          const ty = +(r.top + r.height * 0.76).toFixed(1);
-          out.push(
-            `<text x="${+r.left.toFixed(1)}" y="${ty}" font-size="${+fs.toFixed(1)}" font-weight="${esc(fw)}" fill="${esc(cs.color)}"${ffAttr}>${esc(raw.trim())}</text>`
-          );
+  const candidates = [];
+  for (const root of cacheRoots) {
+    if (!fs.existsSync(root)) continue;
+    for (const entry of fs.readdirSync(root)) {
+      for (const [rel, prefix] of relBins) {
+        if (!entry.startsWith(prefix)) continue;
+        const full = path.join(root, entry, rel);
+        if (isExecutable(full)) {
+          const ver = Number(entry.slice(prefix.length).replace(/^-/, "")) || 0;
+          candidates.push({ full, ver, headless: prefix === "chromium_headless_shell" });
         }
       }
     }
+  }
+  if (candidates.length) {
+    candidates.sort((a, b) => b.ver - a.ver || Number(a.headless) - Number(b.headless));
+    return candidates[0].full;
+  }
 
-    walkElement(document.querySelector("#app"));
+  throw new Error("Chromium not found. Install Chrome/Chromium or set CHROMIUM_PATH to generate README previews.");
+}
 
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${vw}" height="${vh}" viewBox="0 0 ${vw} ${vh}" role="img" aria-label="${esc(title)}">
-  <title>${esc(title)}</title>
-  <style>
-    text { font-family: "Outfit", "Noto Sans", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
-  </style>
-  <rect width="${vw}" height="${vh}" rx="10" fill="#ffffff"/>
-  ${out.join("\n  ")}
-  <rect x="0.5" y="0.5" width="${vw - 1}" height="${vh - 1}" rx="10" fill="none" stroke="#dbe2ea"/>
-</svg>\n`;
-  }, { vw: width, vh: fullHeight, title: titleText });
+function launchChromium(executable) {
+  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "qq-v2-preview-"));
+  const child = spawn(executable, [
+    "--headless",
+    "--no-sandbox",
+    "--disable-gpu",
+    "--disable-dev-shm-usage",
+    "--hide-scrollbars",
+    "--remote-debugging-port=0",
+    `--user-data-dir=${profileDir}`,
+    "about:blank",
+  ], { stdio: ["ignore", "ignore", "pipe"] });
+
+  const ready = new Promise((resolve, reject) => {
+    let stderr = "";
+    const timer = setTimeout(() => reject(new Error(`Timed out waiting for Chromium. stderr: ${stderr.slice(-800)}`)), 20000);
+    const onData = (chunk) => {
+      stderr += chunk.toString("utf8");
+      const m = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (m) {
+        clearTimeout(timer);
+        resolve(m[1]);
+      }
+    };
+    child.stderr.on("data", onData);
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      reject(new Error(`Chromium exited early with code ${code}: ${stderr.slice(-800)}`));
+    });
+  });
+
+  return { child, profileDir, ready };
+}
+
+async function connectCdp(browserWsUrl) {
+  const httpBase = browserWsUrl.replace(/^ws:\/\//, "http://").split("/devtools/")[0];
+  const targets = await fetch(`${httpBase}/json/list`).then((r) => r.json());
+  const pageTarget = targets.find((t) => t.type === "page");
+  if (!pageTarget) throw new Error("No page target exposed by Chromium.");
+
+  const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    ws.addEventListener("open", resolve, { once: true });
+    ws.addEventListener("error", () => reject(new Error("Failed to connect to Chromium DevTools WebSocket.")), { once: true });
+  });
+
+  let nextId = 0;
+  const pending = new Map();
+  ws.addEventListener("message", (event) => {
+    const msg = JSON.parse(String(event.data));
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) reject(new Error(`${msg.error.message}: ${msg.error.data || ""}`));
+      else resolve(msg.result || {});
+    }
+  });
+  ws.addEventListener("close", () => {
+    for (const { reject } of pending.values()) reject(new Error("Chromium DevTools WebSocket closed."));
+    pending.clear();
+  });
+
+  return {
+    send(method, params = {}) {
+      const id = ++nextId;
+      return new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        ws.send(JSON.stringify({ id, method, params }));
+      });
+    },
+    close() {
+      ws.close();
+    },
+  };
+}
+
+async function readPngDimensions(file) {
+  const buf = fs.readFileSync(file);
+  if (buf.length < 24 || !buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    throw new Error(`Invalid PNG signature in ${file}`);
+  }
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), bytes: buf.length };
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function captureViewport(cdp, { width, height, outFile }) {
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width,
+    height,
+    deviceScaleFactor: 2,
+    mobile: false,
+  });
+  await cdp.send("Page.navigate", { url: pathToFileURL(htmlPath).href });
+
+  const deadline = Date.now() + 15000;
+  for (;;) {
+    const r = await cdp.send("Runtime.evaluate", {
+      expression: `Boolean(document.querySelector("#app") && document.body.innerText.includes("运行与网关状态"))`,
+      returnByValue: true,
+    });
+    if (r.result && r.result.value === true) break;
+    if (Date.now() > deadline) throw new Error(`Page did not render expected overview content for ${outFile}`);
+    await sleep(150);
+  }
+
+  await cdp.send("Runtime.evaluate", { expression: "document.fonts.ready", awaitPromise: true });
+  await sleep(250);
+
+  const box = await cdp.send("Runtime.evaluate", {
+    expression: `(() => {
+      const main = document.querySelector("main") || document.querySelector("#app");
+      let bottom = 0;
+      for (const el of main.querySelectorAll("*")) {
+        const cs = getComputedStyle(el);
+        if (cs.display === "none" || cs.visibility === "hidden" || cs.position === "fixed") continue;
+        const r = el.getBoundingClientRect();
+        if (r.height > 0 && r.width > 0) bottom = Math.max(bottom, r.bottom);
+      }
+      return Math.ceil(Math.max(bottom, 320));
+    })()`,
+    returnByValue: true,
+  });
+  const contentHeight = (box.result && box.result.value) || height;
+  const captureHeight = Math.min(height, contentHeight + 24);
+
+  const shot = await cdp.send("Page.captureScreenshot", {
+    format: "png",
+    captureBeyondViewport: true,
+    clip: { x: 0, y: 0, width, height: captureHeight, scale: 1 },
+  });
+  fs.writeFileSync(outFile, Buffer.from(shot.data, "base64"));
+  const meta = await readPngDimensions(outFile);
+  if (meta.width < width || meta.height < 300) {
+    throw new Error(`Unexpected screenshot dimensions for ${outFile}: ${meta.width}x${meta.height}`);
+  }
+  console.log(`Wrote ${path.relative(rootDir, outFile)} (${meta.width}x${meta.height}, ${meta.bytes} bytes)`);
 }
 
 async function main() {
-  const { pwPath, shellPath } = findPlaywrightAndShell();
-  if (!pwPath || !shellPath) {
-    for (const svgPath of [pcSvgPath, mobileSvgPath]) {
-      if (!fs.existsSync(svgPath)) {
-        throw new Error(`Missing preview SVG ${svgPath} and no headless Chromium available to generate it.`);
-      }
-      const content = fs.readFileSync(svgPath, "utf8");
-      const developerLabel = svgPath === mobileSvgPath ? t("short.sdk") : t("nav.sdk");
-      for (const token of [...REQUIRED_TOKENS, developerLabel]) {
-        if (!content.includes(token)) {
-          throw new Error(`Preview SVG ${path.basename(svgPath)} is out of sync (missing "${token}").`);
-        }
-      }
-    }
-    return;
-  }
+  if (!fs.existsSync(htmlPath)) throw new Error(`Missing built control page: ${htmlPath}`);
+  const executable = findChromium();
+  console.log(`Using Chromium binary: ${executable}`);
+  const { child, profileDir, ready } = launchChromium(executable);
 
-  const require = createRequire(import.meta.url);
-  const { chromium } = require(pwPath);
-  const browser = await chromium.launch({ executablePath: shellPath });
   try {
-    const page = await browser.newPage();
-    await page.addInitScript(() => {
-      window.AstrBotPluginView = {
-        ready: async () => ({ locale: "zh-CN", isDark: false }),
-        getContext: () => ({ locale: "zh-CN", isDark: false }),
-        getLocale: () => "zh-CN",
-        t: (_k, fb) => fb,
-        onContext: () => () => {},
-        apiGet: async (ep) => {
-          if (ep === "bootstrap") {
-            return {
-              csrf: "demo",
-              flags: { remote_menu_sync: false },
-              flags_revision: "1",
-              instances: [{ id: "qq_v2", appid: "102030405" }],
-            };
-          }
-          if (ep === "connection") {
-            return {
-              platform_id: "qq_v2",
-              exists: true,
-              fingerprint: "fp1",
-              fields: {
-                appid: "102030405",
-                use_markdown: true,
-                type: "qq_official_v2",
-                intents: 1174409216,
-                shard_mode: "auto",
-                shard: [0, 1],
-                enable: true,
-              },
-              credentials_configured: true,
-              runtime_state: "online",
-              runtime: {
-                state: "online",
-                message_ready: true,
-                gateway_group: {
-                  state: "online",
-                  recommended: 2,
-                  planned: 2,
-                  connected: 2,
-                  shards: [
-                    { index: 0, count: 2, state: "online" },
-                    { index: 1, count: 2, state: "online" },
-                  ],
-                },
-              },
-              capabilities: { sdk: { native_implemented: [] }, actions: {} },
-            };
-          }
-          if (ep === "config") {
-            return {
-              platform_id: "qq_v2",
-              revision: 1,
-              fingerprint: "cfp",
-              versions: [1],
-              draft: {
-                title: "菜单",
-                panels: { group: { mode: "default", selected: [] } },
-                layout: {
-                  home: { page_size: 6, columns: 2, style: "plain", show_description: true },
-                  plugin: { page_size: 6, columns: 2, style: "plain", show_description: true },
-                  group: { page_size: 6, columns: 2, style: "plain", show_description: true },
-                  detail: { page_size: 6, columns: 2, style: "plain", show_description: true },
-                },
-                scene_overrides: {},
-                node_overrides: {},
-                extensions: {},
-              },
-              remote_state: {},
-            };
-          }
-          if (ep === "commands") return { nodes: [] };
-          return {};
-        },
-        apiPost: async () => ({}),
-      };
-    });
+    const browserWs = await ready;
+    const cdp = await connectCdp(browserWs);
+    try {
+      await cdp.send("Page.enable");
+      await cdp.send("Runtime.enable");
+      await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: MOCK_HOST_SCRIPT });
 
-    await page.goto(pathToFileURL(htmlPath).href, { waitUntil: "networkidle" });
-    const pcSvg = await captureDomToSvg(page, 1360, 760, `${t("page.title")} · 桌面预览`);
-    const mobileSvg = await captureDomToSvg(page, 390, 844, `${t("page.title")} · 移动端预览`);
-
-    fs.mkdirSync(outDir, { recursive: true });
-    fs.writeFileSync(pcSvgPath, pcSvg, "utf8");
-    fs.writeFileSync(mobileSvgPath, mobileSvg, "utf8");
+      fs.mkdirSync(outDir, { recursive: true });
+      await captureViewport(cdp, { width: 1360, height: 760, outFile: path.join(outDir, "vue-control-preview-pc.png") });
+      await captureViewport(cdp, { width: 390, height: 844, outFile: path.join(outDir, "vue-control-preview-mobile.png") });
+    } finally {
+      cdp.close();
+    }
   } finally {
-    await browser.close();
+    child.kill("SIGTERM");
+    await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        resolve();
+      }, 5000);
+      child.once("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    fs.rmSync(profileDir, { recursive: true, force: true });
   }
 }
 
-await main();
+main().catch((err) => {
+  console.error(`Error: ${(err && err.message) || String(err)}`);
+  process.exitCode = 1;
+});

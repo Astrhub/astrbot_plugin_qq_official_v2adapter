@@ -43,16 +43,16 @@
 
 <table>
   <tr>
-    <td width="72%" align="center">
-      <img src="./docs/assets/vue-control-preview-pc.svg" alt="QQ 官方 V2 SDK 控制页桌面预览" width="100%" />
+    <td width="72%" align="center" valign="top">
+      <img src="./docs/assets/vue-control-preview-pc.png" alt="QQ 官方 V2 SDK 控制页桌面预览" width="100%" />
     </td>
-    <td width="28%" align="center">
-      <img src="./docs/assets/vue-control-preview-mobile.svg" alt="QQ 官方 V2 SDK 控制页手机预览" width="100%" />
+    <td width="28%" align="center" valign="top">
+      <img src="./docs/assets/vue-control-preview-mobile.png" alt="QQ 官方 V2 SDK 控制页手机预览" width="100%" />
     </td>
   </tr>
   <tr>
-    <td align="center"><sub>桌面宽度：双栏连接状态与配置</sub></td>
-    <td align="center"><sub>手机宽度：卡片纵向排列</sub></td>
+    <td align="center"><sub>桌面端：概览页状态与常用操作</sub></td>
+    <td align="center"><sub>手机端：概览页纵向卡片布局</sub></td>
   </tr>
 </table>
 

@@ -120,7 +120,7 @@ git diff -- pages/control/index.html
 git status --short
 ```
 
-发布构建必须提交与源码匹配的单文件产物，CI 执行 `npm ci`、`npm run build`，并检查单文件页面和两张控制台预览图是否与仓库一致。构建产物中不能出现 AppSecret、网络 token 或调试假数据。
+发布构建必须提交与源码匹配的单文件产物，CI 执行 `npm ci`、`npm run build`，检查单文件页面是否与仓库一致，并校验 `README.md` 引用的两张预览 PNG 存在且尺寸有效（CI 不重新生成预览图）。界面改动后需要更新 README 预览时，在装有 Chrome/Chromium 的环境执行 `npm run build:previews`（也可用 `CHROMIUM_PATH` 指定浏览器二进制），它会用真实 Chromium 截取概览页桌面与手机 PNG 并写入 `docs/assets/`。构建产物中不能出现 AppSecret、网络 token 或调试假数据。
 
 页面行为验收至少覆盖：
 
