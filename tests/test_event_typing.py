@@ -272,18 +272,28 @@ async def test_typing_reencodes_duration_when_lease_ticks_before_send(typing_eve
     assert t.wire.store.operation(chat.route.robot, result["operation_id"])["state"] == "sent"
 
 
-async def test_typing_wire_401_refresh_sends_once_and_succeeds(typing_events):
+async def test_typing_wire_401_refresh_sends_once_and_succeeds(typing_events, monkeypatch):
     from v2.extensions.state import digest
 
     t = typing_events
     t.settings["typing_enabled"] = True
     chat = t.wire.observe()
     t.wire.modes[:] = ["401"]
+    original_attempt = t.wire.store.prepare_attempt
+
+    def tick_on_first_attempt(*args, **kwargs):
+        result = original_attempt(*args, **kwargs)
+        if len(t.wire.calls) == 0:
+            t.wire.clock[0] += 3
+        return result
+
+    monkeypatch.setattr(t.wire.store, "prepare_attempt", tick_on_first_attempt)
     result = await t.core.start(chat.route, chat.source, seconds=10)
     assert result["state"] == "notified"
     assert len(t.wire.calls) == 2
     bodies = [body for _, body in t.wire.calls]
-    assert all(type(b["input_notify"]["input_second"]) is int and 1 <= b["input_notify"]["input_second"] <= 10 for b in bodies)
+    assert [b["input_notify"]["input_second"] for b in bodies] == [10, 7]
     assert bodies[0]["msg_id"] == bodies[1]["msg_id"] == "msg-one"
     op_id = "typing-" + digest([chat.route.encode(), chat.source.message_id, None])
     assert t.wire.store.operation(chat.route.robot, op_id)["state"] == "sent"
+    assert t.wire.store.db.execute("SELECT count(*) FROM attempts").fetchone()[0] == 2

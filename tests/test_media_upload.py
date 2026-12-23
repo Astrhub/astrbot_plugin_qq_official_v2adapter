@@ -13,7 +13,6 @@ from test_messaging_state import NOW
 from transport_assembly import MappedSession, upstream
 
 from v2.errors import V2Error
-from v2.errors import V2Error
 from v2.extensions.state import ExtensionStore
 from v2.media.io import BlobPool, UploadTransfer
 from v2.media.service import MediaService
@@ -22,6 +21,7 @@ from v2.messaging.outbound import _owned_file_part
 from v2.messaging.store import MessageStore
 from v2.models import InstanceKey, SessionRoute
 from v2.protocol import RequestSpec
+
 
 class AssetSession:
     def __init__(self, base, calls):
@@ -332,6 +332,20 @@ async def test_http_transport_receives_sdk_file_part_and_rejects_stale_blobs(con
             with pytest.raises(V2Error) as removed:
                 live_part.check()
             assert removed.value.code == "invalid_media_handle"
+            pool.blobs[live.handle] = live
+            live_prepared.closed = True
+            with pytest.raises(V2Error) as owner_closed:
+                _owned_file_part(live_prepared, lambda: None).check()
+            assert owner_closed.value.code == "invalid_media_handle"
+
+            def failing_check():
+                raise V2Error("stale_generation", "stale route")
+
+            live_prepared.closed = False
+            with pytest.raises(V2Error) as route_rejected:
+                _owned_file_part(live_prepared, failing_check).check()
+            assert route_rejected.value.code == "stale_generation"
+            live_part.check()
             live.close()
         finally:
             await http.close()
