@@ -7,28 +7,15 @@ from uuid import uuid4
 
 from astrbot.core.platform.message_session import MessageSession
 from astrbot.core.platform.message_type import MessageType
+from qq_v2_sdk.identifiers import text_id
+from qq_v2_sdk.protocol import RobotKey
 
 from .connection_config import normalize_connection
 from .errors import V2Error
 
+__all__ = ("SCENES", "InstanceKey", "RobotKey", "SessionRoute", "text_id")
+
 SCENES = ("c2c", "group", "channel", "dm")
-
-
-def text_id(value):
-    if not isinstance(value, str) or not value or len(value) > 512 or any(ord(c) < 32 for c in value):
-        raise V2Error("invalid_id", "Expected a nonempty string identifier.")
-    return value
-
-
-@dataclass(frozen=True)
-class RobotKey:
-    appid: str
-    environment: str = "production"
-
-    def __post_init__(self):
-        text_id(self.appid)
-        if self.environment not in ("production", "sandbox"):
-            raise V2Error("invalid_environment", "Use production or sandbox.")
 
 
 @dataclass(frozen=True)

@@ -228,3 +228,65 @@ async def test_owned_typing_keeps_valid_and_unowned_shared_work_when_another_own
         t.wire.http.request = original
         work.cancel()
         await asyncio.gather(work, return_exceptions=True)
+
+
+async def test_typing_wire_duration_uses_remaining_after_partial_token_wait(typing_events, monkeypatch):
+    t = typing_events
+    t.settings["typing_enabled"] = True
+    chat = t.wire.observe()
+    original = t.wire.http.token
+    advanced = False
+
+    async def slow_token(*, rejected=None):
+        nonlocal advanced
+        token = await original(rejected=rejected)
+        if not advanced:
+            advanced = True
+            t.wire.clock[0] += 4
+        return token
+
+    monkeypatch.setattr(t.wire.http, "token", slow_token)
+    result = await t.core.start(chat.route, chat.source, seconds=10)
+    assert result["state"] == "notified"
+    body = t.wire.calls[-1][1]
+    assert body["input_notify"] == {"input_type": 1, "input_second": 6}
+
+
+async def test_typing_wire_never_sends_when_token_wait_expires_lease(typing_events, monkeypatch):
+    from v2.extensions.state import digest
+
+    t = typing_events
+    t.settings["typing_enabled"] = True
+    chat = t.wire.observe()
+    original = t.wire.http.token
+
+    async def slow_token(*, rejected=None):
+        token = await original(rejected=rejected)
+        t.wire.clock[0] += 10
+        return token
+
+    monkeypatch.setattr(t.wire.http, "token", slow_token)
+    with pytest.raises(V2Error) as error:
+        await t.core.start(chat.route, chat.source, seconds=10)
+    assert error.value.code == "typing_expired" and error.value.phase == "not_sent"
+    assert not t.wire.calls
+    assert t.wire.store.db.execute("SELECT used FROM sources").fetchone()[0] == 0
+    op_id = "typing-" + digest([chat.route.encode(), chat.source.message_id, None])
+    assert t.wire.store.operation(chat.route.robot, op_id)["state"] == "not_sent"
+
+
+async def test_typing_wire_401_refresh_sends_once_and_succeeds(typing_events):
+    from v2.extensions.state import digest
+
+    t = typing_events
+    t.settings["typing_enabled"] = True
+    chat = t.wire.observe()
+    t.wire.modes[:] = ["401"]
+    result = await t.core.start(chat.route, chat.source, seconds=10)
+    assert result["state"] == "notified"
+    assert len(t.wire.calls) == 2
+    bodies = [body for _, body in t.wire.calls]
+    assert all(type(b["input_notify"]["input_second"]) is int and 1 <= b["input_notify"]["input_second"] <= 10 for b in bodies)
+    assert bodies[0]["msg_id"] == bodies[1]["msg_id"] == "msg-one"
+    op_id = "typing-" + digest([chat.route.encode(), chat.source.message_id, None])
+    assert t.wire.store.operation(chat.route.robot, op_id)["state"] == "sent"

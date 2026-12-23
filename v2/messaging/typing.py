@@ -54,27 +54,32 @@ class TypingCore:
             duration = min(seconds, int(deadline - store.now()))
             if duration < 1:
                 raise V2Error("reply_expired", "Typing source has expired.")
-            body = {"msg_type": 6, "input_notify": {"input_type": 1, "input_second": duration}, "msg_seq": operation["seq"]}
-            body["msg_id" if source.message_id is not None else "event_id"] = source.message_id if source.message_id is not None else source.event_id
             def prepare():
                 nonlocal attempted
                 guard()
                 self.sender.check(route, source)
                 self.sender.connected(route)
-                remaining = int(deadline - store.now())
-                if remaining < 1:
-                    raise V2Error("typing_expired", "The typing lease expired before its wire attempt.")
-                body["input_notify"]["input_second"] = remaining
+                if int(deadline - store.now()) < 1:
+                    raise V2Error("typing_expired", "The typing lease expired before its wire attempt.", phase="not_sent")
                 store.prepare_attempt(route, source, op_id)
                 attempted = True
             async with asyncio.timeout(5):
-                response = await self.sender.http.request(RequestSpec(route.robot.environment, "POST", "/v2/users/" + quote(route.target, safe="") + "/messages", json_body=body), before_send=prepare)
+                await self.sender.http.token()
+                remaining = int(deadline - store.now())
+                if remaining < 1:
+                    raise V2Error("typing_expired", "The typing lease expired before its wire attempt.", phase="not_sent")
+                body = {"msg_type": 6, "input_notify": {"input_type": 1, "input_second": remaining}, "msg_seq": operation["seq"]}
+                body["msg_id" if source.message_id is not None else "event_id"] = source.message_id if source.message_id is not None else source.event_id
+                spec = RequestSpec(route.robot.environment, "POST", "/v2/users/" + quote(route.target, safe="") + "/messages", json_body=body)
+                response = await self.sender.http.request(spec, before_send=prepare)
             if response.data is not None and not isinstance(response.data, dict):
                 raise V2Error("invalid_typing_response", "Typing response is invalid.", status=502, phase="result_unknown")
             result = {"kind": "typing", "state": "notified", "operation_id": op_id, "expires_at": deadline}
             store.finish(route.robot, op_id, "sent", result=result)
             return result
         except BaseException as exc:
+            if isinstance(exc, TimeoutError) and not isinstance(exc, V2Error):
+                exc = V2Error("request_deadline", "QQ request deadline exceeded.", status=504, phase="not_sent" if not attempted else "result_unknown")
             phase = getattr(exc, "phase", "result_unknown" if attempted else "not_sent")
             if attempted and (getattr(exc, "business_code", None) in AMBIGUOUS_CODES or getattr(exc, "http_status", None) == 408 or (getattr(exc, "http_status", None) or 0) >= 500):
                 phase = "result_unknown"

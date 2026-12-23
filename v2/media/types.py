@@ -3,8 +3,11 @@ import inspect
 from dataclasses import dataclass, field
 
 from astrbot.core.message.components import File, Image, Record, Video
+from qq_v2_sdk.media_types import FilePart
 
 from ..errors import V2Error
+
+__all__ = ("FilePart", "MediaInput", "native_media_input")
 
 
 @dataclass(frozen=True)
@@ -39,21 +42,3 @@ def native_media_input(value):
         raise V2Error("invalid_media_input", "Use an AstrBot media component or MediaInput.")
     source = (value.file_ if type(value) is File else value.file) or value.url
     return MediaInput(kind, source, getattr(value, "name", None) or "upload").validate()
-
-@dataclass(frozen=True)
-class FilePart:
-    blob: object
-    name: str
-    mime: str
-    check: object = lambda: None
-
-    def payload(self):
-        import aiohttp
-
-        async def chunks():
-            async for chunk in self.blob.chunks():
-                self.check()
-                yield chunk
-        value = aiohttp.payload.AsyncIterablePayload(chunks(), content_type=self.mime)
-        value._size = self.blob.size
-        return value

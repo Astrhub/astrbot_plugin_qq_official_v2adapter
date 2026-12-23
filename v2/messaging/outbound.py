@@ -241,6 +241,15 @@ def build_body(route, atoms, markdown, store):
     return body
 
 
+def _owned_file_part(prepared, check):
+    def guard_blob():
+        blob = prepared.blob
+        if prepared.closed or blob.closed or blob.pool.blobs.get(blob.handle) is not blob:
+            raise V2Error("invalid_media_handle", "Multipart requires an open owned media resource.")
+        check()
+    return FilePart(prepared.blob, prepared.input.name, "application/octet-stream", guard_blob)
+
+
 class SendingCore:
     def __init__(self, identity, http, store, *, guard=lambda: None, is_online=lambda: False, ws_online=lambda: False, media=None,
                  markdown_default=False, reply_markdown=None, materials=None, materials_enabled=False):
@@ -404,7 +413,7 @@ class SendingCore:
                     wire_body = delivery.apply(dict(body))
                     if prepared and route.scene == "channel" and prepared.blob is not None:
                         form = {key: json.dumps(value) if isinstance(value, dict) else str(value) for key, value in wire_body.items()}
-                        form["file_image"] = FilePart(prepared.blob, prepared.input.name, "application/octet-stream", check_source)
+                        form["file_image"] = _owned_file_part(prepared, check_source)
                         spec = RequestSpec(robot.environment, "POST", path, multipart=form)
                     else:
                         spec = RequestSpec(robot.environment, "POST", path, json_body=wire_body)
@@ -556,7 +565,7 @@ class SendingCore:
                 wire["msg_seq"] = seq
             if prepared is not None:
                 form = {key: json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value) for key, value in wire.items()}
-                form["file_image"] = FilePart(prepared.blob, prepared.input.name, "application/octet-stream", lambda: self.check(route, None))
+                form["file_image"] = _owned_file_part(prepared, lambda: self.check(route, None))
                 spec = RequestSpec(route.robot.environment, "POST", path, multipart=form)
             else:
                 spec = RequestSpec(route.robot.environment, "POST", path, json_body=wire)
