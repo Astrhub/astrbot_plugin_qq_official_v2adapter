@@ -5,6 +5,7 @@ import math
 import time
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
+from typing import Any
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -23,9 +24,9 @@ MAX_UPLOAD_ATTEMPTS = 16
 class PreparedMedia:
     binding: tuple
     input: MediaInput
-    blob: object
+    blob: Any
     kind: str
-    release: object = lambda blob: None
+    release: Any = lambda blob: None
     closed: bool = False
 
     def descriptor(self):
@@ -127,7 +128,7 @@ class MediaService:
     async def _post(self, route, path, body, op_id, *, validate, check, kind, retry_timeout=300, retry_delay=1, deadline=None):
         deadline = self.clock() + retry_timeout if deadline is None else deadline
         attempt = 0
-        last_error = None
+        last_error: Any = None
         while True:
             if attempt and self.clock() >= deadline:
                 raise last_error from None

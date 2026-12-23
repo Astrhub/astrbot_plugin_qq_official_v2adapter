@@ -4,6 +4,7 @@ import asyncio
 import sqlite3
 import uuid
 from dataclasses import replace
+from typing import Any, ClassVar
 
 from astrbot.api import logger
 from astrbot.core.platform.platform import Platform, PlatformStatus
@@ -61,7 +62,7 @@ class _WebhookReceiver:
 
 
 class V2Adapter(Platform):
-    owner = None
+    owner: ClassVar[Any] = None
 
     def __init__(self, platform_config, platform_settings, event_queue):
         if self.owner is None or self.owner.stopping:
@@ -76,7 +77,9 @@ class V2Adapter(Platform):
         self._scan_fingerprint = None
         self._scan_saved = False
         self._resource_closing = None
-        self.identity = self.client = self.webhook = None
+        self.identity: Any = None
+        self.client: Any = None
+        self.webhook: Any = None
         self.state = "configured"
         self.failure = None
         self.failure_details = None
@@ -118,9 +121,20 @@ class V2Adapter(Platform):
         self._close_lock = asyncio.Lock()
         self._termination = None
         # QR setup can fail between constructors. Only close services that were created.
-        self.consumer = self.core = self.profiles = self.session_names = None
-        self.extensions = self.ack_http = self.management = self.streaming = self.typing = None
-        self.sender = self.media = self.gateway = self.ingress = self.http = None
+        self.consumer: Any = None
+        self.core: Any = None
+        self.profiles: Any = None
+        self.session_names: Any = None
+        self.extensions: Any = None
+        self.ack_http: Any = None
+        self.management: Any = None
+        self.streaming: Any = None
+        self.typing: Any = None
+        self.sender: Any = None
+        self.media: Any = None
+        self.gateway: Any = None
+        self.ingress: Any = None
+        self.http: Any = None
         self.identity = identity
         self.config_fingerprint = self.owner.control.fingerprint(platform_config)
         self.markdown_default = self.config["use_markdown"]

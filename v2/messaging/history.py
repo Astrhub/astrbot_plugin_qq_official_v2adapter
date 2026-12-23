@@ -6,6 +6,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any, NoReturn
 
 from astrbot.api import logger
 from astrbot.core.message.components import (
@@ -42,7 +43,7 @@ _TOKENIZER_READY = False
 SECRET_KEY_MARKERS = ("token", "secret", "authorization", "cookie", "password", "csrf")
 
 
-def failure(code, message, status=409):
+def failure(code, message, status=409) -> NoReturn:
     raise V2Error(code, message, status=status)
 
 
@@ -1225,7 +1226,7 @@ class HistoryStore:
     def delete_range(self, owner, *, scene=None, target=None, since=None, until=None):
         key = history_owner(owner)
         sql = "SELECT scene, target, message_id FROM messages WHERE owner=?"
-        params = [key]
+        params: list[Any] = [key]
         bounded = False
         if scene not in (None, ""):
             sql += " AND scene=?"

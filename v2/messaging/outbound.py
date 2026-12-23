@@ -7,6 +7,7 @@ import json
 import re
 import sqlite3
 from html.parser import HTMLParser
+from typing import Any, NoReturn
 from urllib.parse import quote, unquote_plus
 from uuid import uuid4
 
@@ -41,7 +42,7 @@ EXPIRED_CODES = {304026, 304027, 304028, 304103, 50045, 50046, 50047, 40034005, 
 MARKDOWN_DENIED = {304036, 40034127}
 
 
-def invalid(message="Unsupported or malformed message; nothing was sent."):
+def invalid(message="Unsupported or malformed message; nothing was sent.") -> NoReturn:
     raise V2Error("invalid_message", message)
 
 
@@ -178,7 +179,7 @@ class MarkupCheck(HTMLParser):
             if tag.endswith("enter") and self.route.scene in {"group", "channel"}:
                 raise unsupported("cmd-enter is forbidden in groups and text channels.")
             for key in {"text", "show"} & values.keys():
-                encoded = values[key]
+                encoded: Any = values[key]
                 if (len(encoded) > 100 or len(unquote_plus(encoded)) > 100
                         or re.search(r"%(?![0-9a-fA-F]{2})", encoded)
                         or any(c in encoded for c in '<>"\r\n')):
@@ -233,7 +234,7 @@ def build_body(route, atoms, markdown, store):
         parser.close()
         if len(re.findall(r"<\s*qqbot-", content, re.I)) != parser.tags:
             invalid("Malformed QQ Markdown directive.")
-    body = {"markdown": {"content": content}} if markdown else {"content": content}
+    body: dict[str, Any] = {"markdown": {"content": content}} if markdown else {"content": content}
     if route.scene in {"group", "c2c"}:
         body["msg_type"] = 2 if markdown else 0
     if reference:
@@ -251,6 +252,9 @@ def _owned_file_part(prepared, check):
 
 
 class SendingCore:
+    media: Any
+    callbacks: Any
+
     def __init__(self, identity, http, store, *, guard=lambda: None, is_online=lambda: False, ws_online=lambda: False, media=None,
                  markdown_default=False, reply_markdown=None, materials=None, materials_enabled=False):
         self.identity, self.http, self.store, self.guard = identity, http, store, guard
@@ -349,13 +353,13 @@ class SendingCore:
                 if route.scene in {"channel", "dm"} and atoms[-1][0] != "media":
                     raise unsupported("Channel/DM media must follow its text/reference components.")
                 if any(kind != "reply" for kind, _ in ordinary):
-                    body = build_body(route, ordinary, False, self.store)
+                    body: dict[str, Any] = build_body(route, ordinary, False, self.store)
                 else:
                     if len(ordinary) > 1:
                         invalid("Only one reply reference can be expressed.")
                     body = {"message_reference": {"message_id": self.store.reference(route, ordinary[0][1])}} if ordinary else {}
             else:
-                body = build_body(route, atoms, use_md, self.store)
+                body: dict[str, Any] = build_body(route, atoms, use_md, self.store)
                 if portable is not None:
                     body["keyboard"] = portable
             if keyboard is not None:
@@ -412,7 +416,7 @@ class SendingCore:
                     attempted, response_received = False, False
                     wire_body = delivery.apply(dict(body))
                     if prepared and route.scene == "channel" and prepared.blob is not None:
-                        form = {key: json.dumps(value) if isinstance(value, dict) else str(value) for key, value in wire_body.items()}
+                        form: dict[str, Any] = {key: json.dumps(value) if isinstance(value, dict) else str(value) for key, value in wire_body.items()}
                         form["file_image"] = _owned_file_part(prepared, check_source)
                         spec = RequestSpec(robot.environment, "POST", path, multipart=form)
                     else:
@@ -564,7 +568,7 @@ class SendingCore:
             if kind is not None and route.scene in {"group", "c2c"}:
                 wire["msg_seq"] = seq
             if prepared is not None:
-                form = {key: json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value) for key, value in wire.items()}
+                form: dict[str, Any] = {key: json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value) for key, value in wire.items()}
                 form["file_image"] = _owned_file_part(prepared, lambda: self.check(route, None))
                 spec = RequestSpec(route.robot.environment, "POST", path, multipart=form)
             else:

@@ -1,5 +1,6 @@
 """One durable logical reply per stream, with separately bounded wire fragments."""
 import asyncio
+from typing import Any
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -63,7 +64,7 @@ class StreamingCore:
         # interrupt or reformat an already started stream.
         stream_default = self.sender.reply_markdown
         operation, last_id, last_result = None, None, None
-        delivery = None
+        delivery: Any = None
         stream_ref_idx = None
         first_wire_started = None
         index, attempted, complete = 0, False, False

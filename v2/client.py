@@ -3,6 +3,7 @@
 import inspect
 import sqlite3
 import weakref
+from typing import Any
 
 from qq_v2_sdk import (
     EVENT_INTENTS,
@@ -132,24 +133,24 @@ class ClientState:
     def __init__(self, identity):
         self.identity = identity
         self.closed = False
-        self.cache = None
+        self.cache: Any = None
         self.guard = lambda: None
-        self.runtime = None
-        self.status = None
-        self.http = None
-        self.sender = None
-        self.streaming = None
-        self.typing = None
-        self.management = None
-        self.extensions = None
-        self.extension_state = None
-        self.panels = None
+        self.runtime: Any = None
+        self.status: Any = None
+        self.http: Any = None
+        self.sender: Any = None
+        self.streaming: Any = None
+        self.typing: Any = None
+        self.management: Any = None
+        self.extensions: Any = None
+        self.extension_state: Any = None
+        self.panels: Any = None
         self.revoked_owners = []
-        self.events = None
-        self.history = None
-        self.profiles = None
-        self.reads = None
-        self.session_names = None
+        self.events: Any = None
+        self.history: Any = None
+        self.profiles: Any = None
+        self.reads: Any = None
+        self.session_names: Any = None
 
     def revoke_owner(self, owner):
         """Invalidate views of an unloaded plugin without retaining live instances."""

@@ -6,6 +6,7 @@ import sqlite3
 import time
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from typing import NoReturn
 
 from astrbot.core.platform.message_type import MessageType
 from qq_v2_sdk import V2Error
@@ -22,7 +23,7 @@ def route_key(route):
     return robot_key(route.robot), route.scene, route.target
 
 
-def failure(code, message, status=409):
+def failure(code, message, status=409) -> NoReturn:
     raise V2Error(code, message, status=status)
 
 
@@ -82,6 +83,11 @@ def validate_message_policy(policy, *, complete=False, bounded=False):
 
 
 class MessageStore:
+    retention_seconds: int
+    identity_capacity: int
+    source_capacity: int
+    operation_capacity: int
+
     def __init__(self, path, *, clock=time.time, identity_capacity=4096, operation_capacity=32768, source_capacity=16384,
                  retention_seconds=None):
         self.clock = clock

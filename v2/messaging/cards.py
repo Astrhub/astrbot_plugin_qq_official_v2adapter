@@ -1,6 +1,7 @@
 """Validate atomic QQ group/C2C cards before the shared send pipeline."""
 import copy
 import json
+from typing import Any
 from urllib.parse import urlsplit
 
 from astrbot.core.message.components import ActionRow, Button, Json
@@ -163,7 +164,7 @@ def card_body(route, payload, store, callbacks=None):
         invalid("Card message type must be text, Markdown, owned media or tuwen.")
     if kind == 8:
         _fields(payload, {"msg_type", "card"}, {"keyboard", "message_reference"})
-        body = {"msg_type": 8, "card": official_tuwen_card(payload["card"])}
+        body: dict[str, Any] = {"msg_type": 8, "card": official_tuwen_card(payload["card"])}
         tokens = []
         if "message_reference" in payload:
             _fields(payload["message_reference"], {"message_id"})
@@ -199,7 +200,7 @@ def card_body(route, payload, store, callbacks=None):
         if type(payload["media"]) is not MediaInput:
             raise unsupported("Media cards require the owned MediaInput constructor, not external file_info.")
         media = payload["media"].validate()
-        body = {"msg_type": 7}
+        body: dict[str, Any] = {"msg_type": 7}
     if "message_reference" in payload:
         _fields(payload["message_reference"], {"message_id"})
         body["message_reference"] = {"message_id": store.reference(route, text_id(payload["message_reference"]["message_id"]))}

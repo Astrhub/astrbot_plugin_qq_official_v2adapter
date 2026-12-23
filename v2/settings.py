@@ -4,6 +4,7 @@ import copy
 import json
 import sqlite3
 from pathlib import Path
+from typing import NoReturn
 
 from qq_v2_sdk import V2Error
 
@@ -29,7 +30,7 @@ DEFAULTS = {
 }
 
 
-def invalid(message):
+def invalid(message) -> NoReturn:
     raise V2Error("invalid_settings", message)
 
 

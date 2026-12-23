@@ -1,6 +1,7 @@
 """Host policy methods that keep adapter validation and ledger semantics."""
 
 from copy import deepcopy
+from typing import Any
 from uuid import uuid4
 
 from qq_v2_sdk import (
@@ -49,6 +50,13 @@ def _file_receipt(data):
 
 
 class NativeHostPolicy:
+    _client: Any
+    _options: Any
+    _check: Any
+    _operation_id: Any
+    _schedule: Any
+    with_options: Any
+
     @property
     def http(self):
         return self._client._state.http

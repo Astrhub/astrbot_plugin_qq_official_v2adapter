@@ -7,6 +7,7 @@ import math
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from typing import NoReturn
 from urllib.parse import urlsplit
 
 from astrbot.core.message.components import (
@@ -61,7 +62,7 @@ class Chat:
     guild_id: str | None
 
 
-def invalid():
+def invalid() -> NoReturn:
     raise V2Error("invalid_chat", "Chat structure is incomplete or exceeds conversion limits.")
 
 

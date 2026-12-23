@@ -4,6 +4,7 @@ import base64
 import inspect
 import math
 from functools import wraps
+from typing import Any
 
 from astrbot.core.message.components import ActionRow, Json
 from qq_v2_sdk import RequestSpec, V2Error, unsupported
@@ -29,7 +30,7 @@ _PAGE_METHODS = {
 }
 
 
-def _json_copy(value):
+def _json_copy(value: Any) -> Any:
     """Detach plain JSON containers without invoking object conversion hooks."""
     kind = type(value)
     if value is None or kind is str or kind is int or kind is bool:
@@ -43,14 +44,14 @@ def _json_copy(value):
     raise ValueError("Expected finite, plain JSON values and string object keys.")
 
 
-def _arguments(value):
+def _arguments(value: Any) -> Any:
     try:
         return _json_copy(value)
     except (ValueError, RecursionError):
         raise V2Error("invalid_params", "Service arguments must be plain, finite JSON.") from None
 
 
-def _result(value):
+def _result(value) -> Any:
     try:
         return _json_copy(value)
     except (ValueError, RecursionError):
