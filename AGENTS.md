@@ -25,6 +25,8 @@ bash scripts/test-isolated.sh -q
 
 Append `-k reply` to select reply-related tests. Plugin runtime dependencies are listed in `requirements.txt`.
 
+Pyright incremental type check runs as the `pyright` job in `tests.yml`. Locally, with `pyright==1.1.411` and `astrbot==4.30.4` installed alongside `requirements.txt`, run `python tools/check_pyright.py` and fix any errors outside `tools/pyright-baseline.json` instead of expanding the baseline.
+
 Release: pushing a new `version` in `metadata.yaml` to `master` triggers `.github/workflows/release.yml`, which requires a non-empty `## <version>` section in `CHANGELOG.md`, runs `tests.yml` as the pre-release gate, then tags the commit and publishes the plugin ZIP.
 
 ## Coding Style & Naming Conventions
