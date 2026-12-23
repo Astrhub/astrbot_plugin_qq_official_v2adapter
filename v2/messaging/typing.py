@@ -9,7 +9,6 @@ from .outbound import AMBIGUOUS_CODES, EXPIRED_CODES
 from .reply import ACTIVE_FALLBACK_CODES, definite_source_rejection
 
 
-
 class _LeaseTickChanged(Exception):
     """Re-encode typing duration when remaining lease ticks down before send."""
 
