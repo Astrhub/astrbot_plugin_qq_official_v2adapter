@@ -126,7 +126,7 @@ class Profiles:
         except V2Error as exc:
             ensure()
             if exc.business_code == 11253 or exc.code in {"qq_rate_limited", "passive_quota_exhausted"}:
-                from ..transport.http import retry_after_seconds
+                from qq_v2_sdk.transport.http import retry_after_seconds
                 delay = retry_after_seconds(exc.retry_after) if exc.code == "qq_rate_limited" else None
                 with self.store.db:
                     self.store.db.execute("INSERT OR REPLACE INTO refresh_state VALUES(?,?,?,?,?,?,?)",

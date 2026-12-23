@@ -13,12 +13,11 @@ import qrcode
 from astrbot.api import logger
 from astrbot.core.utils.http_ssl import build_ssl_context_with_certifi
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from qq_v2_sdk.transport.http import HTTPTransport, retry_delay
 
 from .errors import V2Error
 from .models import InstanceKey
 from .protocol import openapi_base
-from .transport.http import HTTPTransport, retry_delay
-
 
 PORTAL = "https://q.qq.com"
 ACTIVE = {"creating", "pending", "ready_to_commit"}
@@ -222,7 +221,7 @@ class Onboarding:
     async def _validate_credentials(self, binding):
         current = self.owner.connections.current(binding.platform_id) or {}
         identity = InstanceKey.from_config({"id": binding.platform_id, **current, "appid": binding.appid})
-        http = HTTPTransport(identity, binding.credential, guard=lambda: self._check(binding))
+        http = HTTPTransport(identity, binding.credential, guard=lambda: self._check(binding), ssl_context=build_ssl_context_with_certifi())
         try:
             await http.token()
         finally:

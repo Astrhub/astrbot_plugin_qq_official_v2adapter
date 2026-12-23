@@ -11,16 +11,22 @@ from types import SimpleNamespace
 
 from astrbot.api import logger
 from astrbot.api.web import json_response, request
+from qq_v2_sdk.transport.webhook import bounded_body
 
 from . import PLATFORM_TYPES, PLUGIN_NAME
-from .commands import capture_bindings, collect_catalog, layout_preview, panel_preview, routed_configs
+from .commands import (
+    capture_bindings,
+    collect_catalog,
+    layout_preview,
+    panel_preview,
+    routed_configs,
+)
 from .connection_config import normalize_connection
 from .errors import V2Error, unsupported
 from .host_auth import require_admin
 from .models import SCENES, InstanceKey
 from .panels import export_panel_snapshot
 from .settings import DEFAULTS, merge_patch, validate_settings
-from .transport.webhook import bounded_body
 
 FLAGS = {"webui_enabled": True, "remote_menu_sync": False}
 
@@ -157,7 +163,8 @@ class ControlAPI:
                 raise V2Error("webui_disabled", "Enable WebUI from the host plugin settings.", status=403)
             body = {}
             if request.method == "POST":
-                raw = await bounded_body(request._get_current(), 256 * 1024)
+                current = request._get_current()
+                raw = await bounded_body(getattr(current, "_request", current), 256 * 1024)
                 body = json.loads(raw)
                 if not isinstance(body, dict):
                     raise V2Error("invalid_request", "Expected a JSON object.")
