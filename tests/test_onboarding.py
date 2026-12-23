@@ -10,8 +10,7 @@ import pytest
 from aiohttp import web
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from qq_v2_sdk.transport.http import HTTPTransport
-from test_transport_http import MappedSession, upstream
-from test_transport_receive import StepClock
+from transport_assembly import MappedSession, StepClock, upstream
 
 from v2.connections import Connections
 from v2.errors import V2Error

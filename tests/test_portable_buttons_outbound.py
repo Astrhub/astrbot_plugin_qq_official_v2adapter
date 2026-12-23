@@ -7,7 +7,7 @@ from astrbot.core.platform.button_interaction import decode_button_callback
 from test_lifecycle import plugin_module as plugin_module
 from test_messaging_delivery import accept
 from test_messaging_delivery import receiver as receiver
-from test_transport_http import MappedSession, upstream
+from transport_assembly import MappedSession, upstream
 
 
 @pytest.fixture

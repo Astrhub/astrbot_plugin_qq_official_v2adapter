@@ -116,7 +116,7 @@ async def test_typing_checks_fixed_deadline_after_token_wait(streaming, monkeypa
     original = s.http.token
     async def slow_token(**kwargs):
         token = await original(**kwargs)
-        s.clock[0] += 11
+        s.clock[0] += 10
         return token
     monkeypatch.setattr(s.http, "token", slow_token)
     try:
@@ -124,6 +124,9 @@ async def test_typing_checks_fixed_deadline_after_token_wait(streaming, monkeypa
             await typing.start(chat.route, chat.source, seconds=10)
         assert error.value.code == "typing_expired" and error.value.phase == "not_sent" and not s.calls
         assert s.store.db.execute("SELECT used FROM sources").fetchone()[0] == 0
+        from v2.extensions.state import digest
+        op_id = "typing-" + digest([chat.route.encode(), chat.source.message_id, None])
+        assert s.store.operation(chat.route.robot, op_id)["state"] == "not_sent"
     finally:
         await typing.close()
 

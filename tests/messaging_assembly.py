@@ -7,8 +7,7 @@ import time
 
 from aiohttp import web
 from test_messaging_state import chat_payload
-from test_transport_http import MappedSession, upstream
-from test_transport_receive import signed
+from transport_assembly import MappedSession, signed, upstream
 
 from v2 import PLUGIN_NAME
 

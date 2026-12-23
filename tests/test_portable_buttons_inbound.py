@@ -12,7 +12,7 @@ from test_interactions import interaction
 from test_lifecycle import plugin_module as plugin_module
 from test_messaging_delivery import receiver as receiver
 from test_messaging_state import NOW
-from test_transport_http import MappedSession, upstream
+from transport_assembly import MappedSession, upstream
 
 
 @pytest.fixture

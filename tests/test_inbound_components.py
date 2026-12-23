@@ -22,7 +22,7 @@ from test_host_message_compat import make_event
 from test_lifecycle import plugin_module as plugin_module
 from test_messaging_delivery import receiver as receiver
 from test_messaging_state import NOW, chat_payload
-from test_transport_http import upstream
+from transport_assembly import upstream
 
 from v2.errors import V2Error
 from v2.messaging.convert import convert_chat

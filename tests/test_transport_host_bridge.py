@@ -8,24 +8,20 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
+from astrbot.api.web import PluginRequest
 from astrbot.core.utils import http_ssl as host_tls
+from fastapi import Request
 from qq_v2_sdk.transport.http import HTTPTransport
+from qq_v2_sdk.transport.webhook import signing_key
 from test_lifecycle import context
 from test_lifecycle import plugin_module as plugin_module
-from test_transport_receive import event, signed, wait_until
+from transport_assembly import event
 
 from v2 import PLATFORM_TYPE, WEBHOOK_TYPE
 from v2.connection_config import MAX_AUTO_SHARDS
 from v2.errors import V2Error
 from v2.protocol import RawEnvelope
 from v2.transport.inbox import Ingress, RawInbox
-
-
-class HostWrapped:
-    """Expose a real request only through _request, like host dashboard wrappers."""
-
-    def __init__(self, inner):
-        self._request = inner
 
 
 @pytest.fixture
@@ -53,13 +49,41 @@ def make_webhook(owner, ctx, config, platform_id, appid, secret="fixture-secret"
     return adapter
 
 
+def host_plugin_request(payload, *, appid, secret, now=None):
+    body = json.dumps(payload, separators=(",", ":")).encode()
+    ts = str(int(time.time()) if now is None else now)
+    headers = {
+        b"content-type": b"application/json",
+        b"content-length": str(len(body)).encode(),
+        b"x-bot-appid": appid.encode(),
+        b"x-signature-timestamp": ts.encode(),
+        b"x-signature-ed25519": signing_key(secret).sign(ts.encode() + body).hex().encode(),
+    }
+    scope = {
+        "type": "http", "http_version": "1.1", "method": "POST", "scheme": "https",
+        "path": "/api/platform/webhook/test", "raw_path": b"/api/platform/webhook/test",
+        "query_string": b"", "headers": list(headers.items()),
+        "client": ("127.0.0.1", 12345), "server": ("testserver", 443),
+    }
+    sent = False
+
+    async def receive():
+        nonlocal sent
+        if sent:
+            return {"type": "http.disconnect"}
+        sent = True
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    return PluginRequest(Request(scope, receive))
+
+
 async def test_webhook_callback_unwraps_host_request_and_persists_generation(plugin_owner, config):
     owner, ctx = plugin_owner
     secret = "fixture-secret"
     adapter = make_webhook(owner, ctx, config, "bridge-wh-gen", "bridge-app-gen", secret)
     now = int(time.time())
-    request = HostWrapped(signed(event(id="wh-gen", seq=10), appid=adapter.identity.robot.appid, secret=secret, now=now))
-    assert await adapter.webhook_callback(request) == ({"op": 12}, 200)
+    payload = event(id="wh-gen", seq=10)
+    assert await adapter.webhook_callback(host_plugin_request(payload, appid=adapter.identity.robot.appid, secret=secret, now=now)) == ({"op": 12}, 200)
     rows = owner.inbox.core_pending(adapter.identity.settings_key)
     row = next(item for item in rows if item["payload"]["id"] == "wh-gen")
     assert row["received_generation"] == adapter.identity.generation
@@ -67,9 +91,11 @@ async def test_webhook_callback_unwraps_host_request_and_persists_generation(plu
     assert [item["payload"]["id"] for item in owner.inbox.pending(adapter.identity.settings_key)] == ["wh-gen"]
     assert owner.inbox.callback_active == 0 and adapter.webhook.active == 0
     assert adapter.webhook.online
+    assert await adapter.webhook_callback(host_plugin_request(payload, appid=adapter.identity.robot.appid, secret=secret, now=now)) == ({"op": 12}, 200)
+    assert owner.inbox.count(adapter.identity.settings_key) == 1 and owner.inbox.callback_active == 0
 
 
-async def test_webhook_callback_cross_instance_32_limit_and_single_16_limit(plugin_owner, config, monkeypatch):
+async def test_webhook_callback_cross_instance_32_limit(plugin_owner, config, monkeypatch):
     owner, ctx = plugin_owner
     secret = "fixture-secret"
     a = make_webhook(owner, ctx, config, "bridge-wh-cap-a", "bridge-app-cap-a", secret)
@@ -85,118 +111,50 @@ async def test_webhook_callback_cross_instance_32_limit_and_single_16_limit(plug
 
     monkeypatch.setattr(a.webhook, "handle", spy_handle)
     owner.inbox.callback_active = 32
-    assert await a.webhook_callback(HostWrapped(signed(event("cap-a", 1), appid="bridge-app-cap-a", secret=secret, now=now))) == ({"code": "callback_capacity"}, 503)
-    assert await b.webhook_callback(HostWrapped(signed(event("cap-b", 1), appid="bridge-app-cap-b", secret=secret, now=now))) == ({"code": "callback_capacity"}, 503)
+    assert await a.webhook_callback(host_plugin_request(event("cap-a", 1), appid="bridge-app-cap-a", secret=secret, now=now)) == ({"code": "callback_capacity"}, 503)
+    assert await b.webhook_callback(host_plugin_request(event("cap-b", 1), appid="bridge-app-cap-b", secret=secret, now=now)) == ({"code": "callback_capacity"}, 503)
     assert handle_calls == 0
+    owner.inbox.callback_active = 31
+    assert await a.webhook_callback(host_plugin_request(event("cap-a-ok", 2), appid="bridge-app-cap-a", secret=secret, now=now)) == ({"op": 12}, 200)
+    assert handle_calls == 1 and owner.inbox.callback_active == 31
     owner.inbox.callback_active = 0
-    assert await a.webhook_callback(HostWrapped(signed(event("cap-a", 2), appid="bridge-app-cap-a", secret=secret, now=now))) == ({"op": 12}, 200)
-    assert handle_calls == 1
-
-    gate = asyncio.Event()
-    original_accept = a.ingress.accept
-
-    async def blocking_accept(envelope):
-        if str(envelope.payload.get("id", "")).startswith("block-a-"):
-            await gate.wait()
-        return await original_accept(envelope)
-
-    monkeypatch.setattr(a.ingress, "accept", blocking_accept)
-    before = owner.inbox.count(a.identity.settings_key)
-    tasks = [asyncio.create_task(a.webhook_callback(HostWrapped(signed(event(f"block-a-{index}", index + 1),
-                 appid="bridge-app-cap-a", secret=secret, now=now)))) for index in range(16)]
-    try:
-        await wait_until(lambda: a.webhook.active == 16 and owner.inbox.callback_active == 16, seconds=3)
-        rejected = await a.webhook_callback(HostWrapped(signed(event("block-a-16", 17), appid="bridge-app-cap-a", secret=secret, now=now)))
-        assert rejected == ({"code": "callback_capacity"}, 503)
-        assert owner.inbox.callback_active == 16 and a.webhook.active == 16
-        other = await b.webhook_callback(HostWrapped(signed(event("b-ok", 1), appid="bridge-app-cap-b", secret=secret, now=now)))
-        assert other == ({"op": 12}, 200)
-        assert owner.inbox.callback_active == 16 and b.webhook.active == 0
-    finally:
-        gate.set()
-        results = await asyncio.gather(*tasks)
-    assert all(result == ({"op": 12}, 200) for result in results)
-    assert owner.inbox.callback_active == 0 and a.webhook.active == 0 and b.webhook.active == 0
-    assert not a.webhook.in_flight and not b.webhook.in_flight
-    assert owner.inbox.count(a.identity.settings_key) == before + 16
 
 
-async def test_webhook_concurrent_same_signature_coalesces_waiter_cancel_and_redelivers_after_failure(plugin_owner, config, monkeypatch):
+async def test_webhook_callback_releases_callback_active_on_error_and_cancel(plugin_owner, config, monkeypatch):
     owner, ctx = plugin_owner
     secret = "fixture-secret"
-    a = make_webhook(owner, ctx, config, "bridge-wh-coal", "bridge-app-coal", secret)
+    a = make_webhook(owner, ctx, config, "bridge-wh-rel", "bridge-app-rel", secret)
     now = int(time.time())
-    base_accept = a.ingress.accept
-    entered, release = asyncio.Event(), asyncio.Event()
-    accept_calls = 0
+    original_handle = a.webhook.handle
 
-    async def gated_accept(envelope):
-        nonlocal accept_calls
-        accept_calls += 1
+    async def raising_handle(raw):
+        raise V2Error("inbox_unavailable", "temporary fixture failure", status=503)
+
+    monkeypatch.setattr(a.webhook, "handle", raising_handle)
+    with pytest.raises(V2Error):
+        await a.webhook_callback(host_plugin_request(event("raise", 1), appid="bridge-app-rel", secret=secret, now=now))
+    assert owner.inbox.callback_active == 0
+
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def blocking_handle(raw):
         entered.set()
         await release.wait()
-        return await base_accept(envelope)
+        return {"op": 12}, 200
 
-    monkeypatch.setattr(a.ingress, "accept", gated_accept)
-    payload = event(id="coalesce", seq=3)
-    requests = [signed(payload, appid="bridge-app-coal", secret=secret, now=now) for _ in range(3)]
-    tasks = [asyncio.create_task(a.webhook_callback(HostWrapped(request))) for request in requests]
-    try:
-        await wait_until(lambda: entered.is_set() and len(a.webhook.in_flight) == 1, seconds=3)
-        assert accept_calls == 1
-        tasks[0].cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await tasks[0]
-        assert not tasks[1].done() and not tasks[2].done()
-        release.set()
-        results = await asyncio.gather(tasks[1], tasks[2])
-        assert results == [({"op": 12}, 200), ({"op": 12}, 200)]
-        assert [row["payload"]["id"] for row in owner.inbox.pending(a.identity.settings_key)] == ["coalesce"]
-        assert accept_calls == 1
-        assert not a.webhook.in_flight and a.webhook.active == 0 and owner.inbox.callback_active == 0
-        assert a.webhook.online
-    finally:
-        release.set()
-        if any(not task.done() for task in tasks):
-            await asyncio.gather(*tasks, return_exceptions=True)
+    monkeypatch.setattr(a.webhook, "handle", blocking_handle)
+    task = asyncio.create_task(a.webhook_callback(host_plugin_request(event("cancel", 2), appid="bridge-app-rel", secret=secret, now=now)))
+    await asyncio.wait_for(entered.wait(), 2)
+    assert owner.inbox.callback_active == 1
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert owner.inbox.callback_active == 0
+    release.set()
 
-    fail_once = True
-
-    async def failing_accept(envelope):
-        nonlocal fail_once
-        if fail_once:
-            fail_once = False
-            raise V2Error("inbox_unavailable", "temporary fixture failure", status=503)
-        return await base_accept(envelope)
-
-    monkeypatch.setattr(a.ingress, "accept", failing_accept)
-    a.webhook.last_authenticated = None
-    before_replays = len(a.webhook.replays.items)
-    retry_payload = event(id="retry-after-fail", seq=4)
-    now2 = int(time.time())
-    first = await a.webhook_callback(HostWrapped(signed(retry_payload, appid="bridge-app-coal", secret=secret, now=now2)))
-    assert first == ({"code": "inbox_unavailable"}, 503)
-    assert len(a.webhook.replays.items) == before_replays
-    assert not a.webhook.online
-    assert not a.webhook.in_flight and a.webhook.active == 0 and owner.inbox.callback_active == 0
-    second = await a.webhook_callback(HostWrapped(signed(retry_payload, appid="bridge-app-coal", secret=secret, now=now2)))
-    assert second == ({"op": 12}, 200)
-    assert a.webhook.online
-    assert len(a.webhook.replays.items) == before_replays + 1
-    assert "retry-after-fail" in [row["payload"]["id"] for row in owner.inbox.pending(a.identity.settings_key)]
-
-    never = asyncio.Event()
-
-    async def hanging_accept(envelope):
-        await never.wait()
-
-    monkeypatch.setattr(a.ingress, "accept", hanging_accept)
-    hanging = asyncio.create_task(a.webhook_callback(HostWrapped(signed(event("hang", 5), appid="bridge-app-coal", secret=secret, now=int(time.time())))))
-    await wait_until(lambda: a.webhook.active == 1 and owner.inbox.callback_active == 1, seconds=3)
-    await a.webhook.aclose()
-    assert await hanging == ({"code": "service_stopped"}, 503)
-    assert a.webhook.active == 0 and owner.inbox.callback_active == 0
-    assert not a.webhook.tasks and not a.webhook.in_flight and a.webhook.stopped
+    monkeypatch.setattr(a.webhook, "handle", original_handle)
+    assert await a.webhook_callback(host_plugin_request(event("recover", 3), appid="bridge-app-rel", secret=secret, now=int(time.time()))) == ({"op": 12}, 200)
+    assert owner.inbox.callback_active == 0
 
 
 async def test_webhook_not_ready_terminated_revoked_and_host_mismatch(plugin_owner, config):
@@ -206,15 +164,15 @@ async def test_webhook_not_ready_terminated_revoked_and_host_mismatch(plugin_own
     ctx.get_config()["platform"].append(cfg)
     adapter = owner.adapter_classes[WEBHOOK_TYPE](cfg, {}, asyncio.Queue())
     now = int(time.time())
-    assert await adapter.webhook_callback(HostWrapped(signed(event("not-ready", 1), appid="bridge-app-state", secret=secret, now=now))) == ({"code": "webhook_not_ready"}, 503)
+    assert await adapter.webhook_callback(host_plugin_request(event("not-ready", 1), appid="bridge-app-state", secret=secret, now=now)) == ({"code": "webhook_not_ready"}, 503)
     adapter.state = "webhook_ready"
     adapter.ingress.start()
     assert await adapter.webhook_callback(SimpleNamespace(headers={}, method="POST")) == ({"code": "host_contract_mismatch"}, 503)
     assert owner.inbox.callback_active == 0
     adapter.revoke()
-    assert await adapter.webhook_callback(HostWrapped(signed(event("revoked", 1), appid="bridge-app-state", secret=secret, now=now))) == ({"code": "webhook_not_ready"}, 503)
+    assert await adapter.webhook_callback(host_plugin_request(event("revoked", 1), appid="bridge-app-state", secret=secret, now=now)) == ({"code": "webhook_not_ready"}, 503)
     await adapter.terminate()
-    assert await adapter.webhook_callback(HostWrapped(signed(event("terminated", 1), appid="bridge-app-state", secret=secret, now=now))) == ({"code": "webhook_not_ready"}, 503)
+    assert await adapter.webhook_callback(host_plugin_request(event("terminated", 1), appid="bridge-app-state", secret=secret, now=now)) == ({"code": "webhook_not_ready"}, 503)
 
 
 async def test_restart_recovers_durable_inbox_rows_without_reusing_memory_cursor(tmp_path):

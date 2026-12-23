@@ -492,7 +492,7 @@ async def test_caller_stream_ownership_and_multipart_body(native, tmp_path):
 
 async def test_native_write_real_transport_keeps_literal_origin(native):
     from qq_v2_sdk.transport.http import HTTPTransport
-    from test_transport_http import request_body_json
+    from transport_assembly import request_body_json
 
     cases = [
         ("post_group_message", ("g/1",), {"content": "hi"}, "POST", "https://api.bot.qq.com/v2/groups/g%2F1/messages", {"msg_type": 0, "content": "hi"}),

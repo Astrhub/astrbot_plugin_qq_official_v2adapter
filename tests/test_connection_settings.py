@@ -17,18 +17,18 @@ from test_lifecycle import context
 from test_lifecycle import plugin_module as plugin_module
 from test_onboarding import HostConfig
 from test_onboarding import owner as owner
-from test_transport_http import MappedSession
-from test_transport_receive import StepClock
+from transport_assembly import MappedSession, StepClock
 
 from v2 import PLATFORM_TYPE, PLATFORM_TYPES, WEBHOOK_TYPE
 from v2.connection_config import (
     DEFAULT_INTENTS,
     INTENT_BOOL_FIELDS,
     normalize_connection,
+    receiver_conflict,
     saved_connection,
 )
 from v2.errors import V2Error
-from v2.models import InstanceKey
+from v2.models import InstanceKey, RobotKey
 from v2.sdk.catalog import EVENT_FAMILIES
 
 
@@ -607,3 +607,14 @@ async def test_connection_markdown_switches_are_editable_and_returned(owner, con
     assert saved["fields"]["markdown_image_material"] is False
     persisted = owner.context.get_config()["platform"][0]
     assert persisted["reply_markdown"] is False and persisted["markdown_image_material"] is False
+
+
+def test_shards_of_one_robot_share_the_same_budget_key(config):
+    left = InstanceKey.from_config({**config, "id": "left", "shard": [0, 2], "shard_mode": "manual"})
+    right = InstanceKey.from_config({**config, "id": "right", "shard": [1, 2], "shard_mode": "manual"})
+    assert left.robot == right.robot
+    assert not receiver_conflict(left, right)
+    assert receiver_conflict(left, InstanceKey.from_config({**config, "id": "left"}))
+    assert receiver_conflict(left, InstanceKey.from_config({**config, "id": "same-shard", "shard": [0, 2], "shard_mode": "manual"}))
+    assert receiver_conflict(left, InstanceKey.from_config({**config, "id": "other-count", "shard": [0, 3], "shard_mode": "manual"}))
+    assert not receiver_conflict(left, InstanceKey("other", RobotKey("other-app", "production"), shard=(0, 2), shard_mode="manual"))

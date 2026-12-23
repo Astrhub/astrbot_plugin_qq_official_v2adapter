@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from aiohttp import web
 from qq_v2_sdk.transport.http import HTTPTransport
-from test_transport_http import MappedSession, request_body_json, upstream
+from transport_assembly import MappedSession, request_body_json, upstream
 
 from v2.client import ClientState, V2Client
 from v2.errors import V2Error

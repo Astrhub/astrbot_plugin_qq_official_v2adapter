@@ -81,7 +81,7 @@ async def test_interaction_uses_literal_https_ack_transport(ack_fixture):
     async def token_provider(*, rejected=None):
         return "ack-fixture"
     from qq_v2_sdk.transport.http import HTTPTransport as Transport
-    from test_transport_http import request_body_json
+    from transport_assembly import request_body_json
     http = Transport(f.instance.identity, "", session_factory=Session, token_provider=token_provider)
     f.instance.extensions.ack_http = http
     assert await f.instance.client.qq.on_interaction_result("live-path", 0) == {}

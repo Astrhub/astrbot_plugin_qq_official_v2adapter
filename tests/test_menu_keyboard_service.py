@@ -16,7 +16,7 @@ from test_messaging_delivery import accept
 from test_messaging_delivery import receiver as receiver
 from test_messaging_state import NOW
 from test_service_runtime import bind, publish
-from test_transport_http import MappedSession, upstream
+from transport_assembly import MappedSession, upstream
 
 from v2.client import V2Client
 from v2.errors import V2Error

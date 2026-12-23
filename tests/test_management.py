@@ -5,7 +5,7 @@ import pytest
 from aiohttp import web
 from qq_v2_sdk.transport.http import HTTPTransport
 from test_messaging_state import NOW
-from test_transport_http import MappedSession, upstream
+from transport_assembly import MappedSession, upstream
 
 from v2.errors import V2Error
 from v2.extensions.state import ExtensionStore

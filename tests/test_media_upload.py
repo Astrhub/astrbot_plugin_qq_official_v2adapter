@@ -10,16 +10,18 @@ from aiohttp import web
 from qq_v2_sdk.transport.http import HTTPTransport
 from test_media_boundary import PNG
 from test_messaging_state import NOW
-from test_transport_http import MappedSession, upstream
+from transport_assembly import MappedSession, upstream
 
+from v2.errors import V2Error
 from v2.errors import V2Error
 from v2.extensions.state import ExtensionStore
 from v2.media.io import BlobPool, UploadTransfer
 from v2.media.service import MediaService
 from v2.media.types import MediaInput
+from v2.messaging.outbound import _owned_file_part
 from v2.messaging.store import MessageStore
 from v2.models import InstanceKey, SessionRoute
-
+from v2.protocol import RequestSpec
 
 class AssetSession:
     def __init__(self, base, calls):
@@ -286,3 +288,51 @@ async def test_entire_media_chain_and_cross_target_preflight(media):
         assert error.value.code == "media_scope_mismatch"
     finally:
         prepared.close()
+
+
+async def test_http_transport_receives_sdk_file_part_and_rejects_stale_blobs(config, tmp_path):
+    uploads, calls = [], []
+
+    async def handler(request):
+        if request.path == "/app/getAppAccessToken":
+            return web.json_response({"access_token": "sdk-fixture-token", "expires_in": 7200})
+        calls.append(request.path)
+        if request.path == "/upload":
+            form = await request.post()
+            uploads.append((form["value"], form["file"].file.read(), form["file"].filename))
+            return web.json_response({"ok": True, "id": "m1"})
+        return web.json_response({"id": "m1"})
+
+    pool = BlobPool(tmp_path / "spool")
+    blob = pool.create(maximum=1024)
+    blob.append(b"fixture-media-bytes")
+    prepared = SimpleNamespace(blob=blob, input=SimpleNamespace(name="file.bin"), closed=False)
+    async with upstream(handler) as base:
+        http = HTTPTransport(InstanceKey.from_config(config), config["secret"], session_factory=lambda: MappedSession(base))
+        try:
+            part = _owned_file_part(prepared, lambda: None)
+            response = await http.request(RequestSpec("production", "POST", "/upload", multipart={"value": "x", "file": part}))
+            assert response.data == {"ok": True, "id": "m1"}
+            assert uploads == [("x", b"fixture-media-bytes", "file.bin")]
+
+            blob.close()
+            stale = _owned_file_part(prepared, lambda: None)
+            before = list(calls)
+            with pytest.raises(V2Error) as rejected:
+                await http.request(RequestSpec("production", "POST", "/upload", multipart={"value": "y", "file": stale}))
+            assert rejected.value.code == "invalid_media_handle"
+            assert calls == before and len(uploads) == 1
+
+            live = pool.create(maximum=1024)
+            live.append(b"second")
+            live_prepared = SimpleNamespace(blob=live, input=SimpleNamespace(name="second.bin"), closed=False)
+            live_part = _owned_file_part(live_prepared, lambda: None)
+            live_part.check()
+            pool.blobs.pop(live.handle)
+            with pytest.raises(V2Error) as removed:
+                live_part.check()
+            assert removed.value.code == "invalid_media_handle"
+            live.close()
+        finally:
+            await http.close()
+            pool.close()

@@ -44,7 +44,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbo
     from astrbot.core.platform.manager import PlatformManager
     from astrbot.core.platform.register import platform_cls_map
     from astrbot.dashboard.server import AstrBotDashboard
-    from test_transport_http import MappedSession
+    from transport_assembly import MappedSession
 
     hook_config = dict(config, id="startup-hook", type="qq_official_v2_webhook",
                        appid="new-fixture-app", secret="new-fixture-secret")
@@ -324,7 +324,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbo
             }
             assert all(type(h.handler) is partial and h.handler.args == (new_owner,) for h in provider_handlers)
             # P2: real host save/reload, QR lease/commit and unified callback dispatch.
-            from test_transport_receive import StepClock, event, signed
+            from transport_assembly import StepClock, event, signed
             clock = StepClock()
             http_module = importlib.import_module("qq_v2_sdk.transport.http")
             monkeypatch.setattr(http_module.HTTPTransport, "_make_session", lambda self: MappedSession(qq_portal_server[0]))
