@@ -24,6 +24,8 @@ bash scripts/test-isolated.sh -q
 python tools/check_pyright.py
 ```
 
+CI 仅在 `main.py`、`api.py`、`v2`、`contract`、依赖或类型检查配置变更时运行；纯文档或 `tests` 改动不触发。
+
 脚本读取 `tools/pyright-baseline.json` 做增量门禁：任何不在基线里的报错都会以退出码 1 失败。基线只收宿主 `Protocol` 漏声明、跨类鸭子类型参数和跨方法 Optional 状态等既有噪音；新增报错优先改代码或补类型声明消除，不要扩大基线。修掉基线里的旧报错后，运行 `python tools/check_pyright.py --update` 收紧基线并一并提交。
 
 按仓库门禁顺序，本地正式类型与 Ruff 门禁在当前 SHA 远端 CI 通过后执行，不阻塞本地隔离测试。

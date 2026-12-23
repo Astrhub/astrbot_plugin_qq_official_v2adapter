@@ -1,8 +1,28 @@
 name: Pyright
 on:
   pull_request:
+    paths:
+      - "main.py"
+      - "api.py"
+      - "v2/**"
+      - "contract/**"
+      - "requirements.txt"
+      - "pyrightconfig.json"
+      - "tools/check_pyright.py"
+      - "tools/pyright-baseline.json"
+      - ".github/workflows/pyright.yml"
   push:
     branches: [master]
+    paths:
+      - "main.py"
+      - "api.py"
+      - "v2/**"
+      - "contract/**"
+      - "requirements.txt"
+      - "pyrightconfig.json"
+      - "tools/check_pyright.py"
+      - "tools/pyright-baseline.json"
+      - ".github/workflows/pyright.yml"
 permissions:
   contents: read
 jobs:
