@@ -9,6 +9,6 @@ __all__ = ("V2Error", "EventBus", "EventContext", "NativeEvent", "CallOptions", 
 
 def __getattr__(name):
     if name == "NativeUploadHandle":
-        from .api.media import NativeUploadHandle
+        from ..media.upload_handle import NativeUploadHandle
         return NativeUploadHandle
     raise AttributeError(name)

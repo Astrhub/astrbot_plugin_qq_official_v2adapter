@@ -516,16 +516,22 @@ async def test_native_write_real_transport_keeps_literal_origin(native):
     ]
     calls = []
     current_payload = [{}]
+    wire_status = [200]
+    reject_once = []
 
     class Response:
         status = 200
         headers = {}
 
+        def __init__(self):
+            self.status = 401 if reject_once and reject_once.pop() else wire_status[0]
+
         @property
         def content(self):
+            raw = json.dumps(current_payload[0] if self.status == 200 else {"code": 100016, "message": "unauthorized fixture"}).encode()
             class Stream:
                 async def iter_chunked(self, size):
-                    yield json.dumps(current_payload[0]).encode()
+                    yield raw
             return Stream()
 
         async def __aenter__(self):
@@ -576,6 +582,83 @@ async def test_native_write_real_transport_keeps_literal_origin(native):
                 assert request_body_json(calls[0][2]) == body, name
             else:
                 assert "data" not in calls[0][2] and "json" not in calls[0][2], name
+        # 5 MiB file_data over real HTTPTransport: both ledgers and bounded persistence.
+        import hashlib
+        blob5m = b"f" * (5 * 1024 * 1024)
+        expected_b64 = base64.b64encode(blob5m).decode("ascii")
+        expected_sha = hashlib.sha256(expected_b64.encode()).hexdigest()
+        assert len(expected_b64) == 6990508
+        robot = native.client.identity.robot
+
+        current_payload[0] = {"file_info": "large-file-token", "ttl": 60, "file_uuid": "u-5m"}
+        wire_status[0] = 200
+        calls.clear()
+        result5 = await native.client.qq.post_group_file(
+            "g/1", 4, file_name="big.bin", file_data=blob5m, operation_id="fd5m-store")
+        assert result5["file_info"] == "large-file-token" and result5["ttl"] == 60
+        assert len(calls) == 1
+        sent_body5 = request_body_json(calls[0][2])
+        assert isinstance(sent_body5.get("file_data"), str) and len(sent_body5["file_data"]) == len(expected_b64)
+        assert hashlib.sha256(sent_body5["file_data"].encode()).hexdigest() == expected_sha
+        assert sent_body5["file_type"] == 4 and sent_body5["file_name"] == "big.bin" and sent_body5["srv_send_msg"] is False
+        ext_op = native.extension.operation(robot, "fd5m-store")
+        assert ext_op["state"] == "succeeded" and ext_op["result"] == {"file_uuid": "u-5m", "ttl": 60}
+        assert "file_info" not in ext_op["result"] and "file_data" not in ext_op["result"]
+        assert "large-file-token" not in json.dumps(ext_op)
+        assert ext_op["context"]["scene"] == "group" and ext_op["context"]["target"] == "g/1"
+        with pytest.raises(V2Error) as store_miss5:
+            native.store.operation(robot, "fd5m-store")
+        assert store_miss5.value.code == "operation_not_found"
+
+        # 401 refresh for srv_send_msg=True retries once on MessageStore send lane.
+        token_state = {"n": 0}
+
+        async def token_refresh(*, rejected=None):
+            token_state["n"] += 1
+            return f"token-{token_state['n']}"
+
+        transport2 = HTTPTransport(native.client.identity, "", session_factory=Session, token_provider=token_refresh)
+        native.client._state.http = transport2
+        native.client._state.sender.http = transport2
+        try:
+            current_payload[0] = {"file_info": "sent-token", "ttl": 30, "id": "sent-file-1"}
+            wire_status[0] = 200
+            reject_once.append(True)
+            calls.clear()
+            result401 = await native.client.qq.post_c2c_file(
+                "u/1", 4, srv_send_msg=True, file_name="big.bin", file_data=blob5m, operation_id="fd5m-401")
+            assert result401["id"] == "sent-file-1" and result401["file_info"] == "sent-token"
+            assert len(calls) == 2 and token_state["n"] == 2
+            assert calls[0][2]["headers"]["Authorization"] == "QQBot token-1"
+            assert calls[1][2]["headers"]["Authorization"] == "QQBot token-2"
+            for entry in calls:
+                body401 = request_body_json(entry[2])
+                assert len(body401["file_data"]) == len(expected_b64)
+                assert hashlib.sha256(body401["file_data"].encode()).hexdigest() == expected_sha
+            send_op = native.store.operation(robot, "fd5m-401")
+            assert send_op["state"] == "sent" and send_op["scene"] == "c2c" and send_op["target"] == "u/1"
+            assert "sent-token" not in json.dumps(send_op)
+            with pytest.raises(V2Error) as ext_miss401:
+                native.extension.operation(robot, "fd5m-401")
+            assert ext_miss401.value.code == "operation_not_found"
+        finally:
+            native.client._state.http = transport
+            native.client._state.sender.http = transport
+            wire_status[0] = 200
+            reject_once.clear()
+            await transport2.close()
+
+        # 5 MiB + 1 byte rejected before send with zero outbound calls and zero ledger rows.
+        before_calls = len(calls)
+        with pytest.raises(V2Error) as exc_info:
+            await native.client.qq.post_group_file(
+                "g/1", 4, file_name="big.bin", file_data=b"x" * (5 * 1024 * 1024 + 1), operation_id="fd-too-big")
+        assert exc_info.value.code == "invalid_media_input"
+        assert len(calls) == before_calls
+        for lookup in (native.extension.operation, native.store.operation):
+            with pytest.raises(V2Error) as missing:
+                lookup(robot, "fd-too-big")
+            assert missing.value.code == "operation_not_found"
     finally:
         await transport.close()
 
