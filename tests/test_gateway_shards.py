@@ -6,6 +6,14 @@ from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
+from qq_v2_sdk.transport.http import HTTPTransport
+from qq_v2_sdk.transport.shards import (
+    GatewayGroup,
+    IdentifyBudget,
+    ShardIngress,
+    gateway_info,
+)
+from qq_v2_sdk.transport.websocket import Gateway
 from test_lifecycle import context
 from test_lifecycle import plugin_module as plugin_module
 from test_transport_http import MappedSession, upstream
@@ -16,16 +24,14 @@ from test_transport_receive import (
     FakeWS,
     StepClock,
     gateway_document,
+    wait_until,
 )
 
 from v2.connection_config import saved_connection
 from v2.errors import V2Error
 from v2.models import InstanceKey
 from v2.protocol import RawEnvelope, RequestSpec
-from v2.transport.http import HTTPTransport
 from v2.transport.inbox import Ingress, RawInbox
-from v2.transport.shards import GatewayGroup, IdentifyBudget, ShardIngress, gateway_info
-from v2.transport.websocket import Gateway
 
 
 @pytest.mark.parametrize("key,value", [("shards", v) for v in (None, 0, -1, True, "2", 1025)] + [
@@ -222,7 +228,8 @@ async def group_env(config, tmp_path):
     async with upstream(handle) as base:
         info["url"] = base.replace("http:", "ws:") + "/ws"
         http = HTTPTransport(InstanceKey.from_config({**config, "shard_mode": "auto"}), config["secret"], session_factory=lambda: MappedSession(base))
-        group = GatewayGroup(http, ingress, IdentifyBudget())
+        from astrbot.core.utils.http_ssl import build_ssl_context_with_certifi
+        group = GatewayGroup(http, ingress, IdentifyBudget(), ssl_context=build_ssl_context_with_certifi())
         try:
             yield SimpleNamespace(group=group, http=http, inbox=inbox, ingress=ingress, sockets=sockets,
                 handshakes=handshakes, beats=beats, suggestion=suggestion, requests=requests, messages=messages, config=config,
@@ -251,7 +258,12 @@ async def test_auto_group_opens_every_shard_without_starving_http_or_token(group
         task, logins, beats = await start_group(e, count)
         assert sorted(x["d"]["shard"] for x in logins) == [[i, count] for i in range(count)]
         assert all(x["op"] == 2 for x in logins)
+        await wait_until(lambda: e.group.online and all(g.ingress.last_sequence == (100 if i == 0 else i) for i, g in enumerate(e.group.gateways)))
+        for i in range(count):
+            await e.sockets[i].send_json({"op": 1})
+        beats = [await asyncio.wait_for(e.beats.get(), 2) for _ in range(count)]
         assert sorted(beats) == [(i, 100 if i == 0 else i) for i in range(count)]
+        await wait_until(lambda: e.group.online)
         assert e.group.online and e.group.status()["connected"] == count
         assert e.group.status()["recommended"] == e.group.status()["planned"] == count
         e.http._expires = 0
@@ -281,6 +293,7 @@ async def test_manual_group_ignores_recommendation_but_reports_it(group_env):
     try:
         login = await asyncio.wait_for(e.handshakes.get(), 2)
         await asyncio.wait_for(e.beats.get(), 2)
+        await wait_until(lambda: e.group.online)
         assert login["d"]["shard"] == [2, 5] and e.group.online
         assert e.group.status()["recommended"] == 3 and e.group.status()["planned"] == 1
     finally:
@@ -326,6 +339,7 @@ async def test_one_shard_resume_then_identify_preserves_others_and_aggregates_fa
         fresh = await asyncio.wait_for(e.handshakes.get(), 2)
         await asyncio.wait_for(e.beats.get(), 2)
         assert fresh["op"] == 2 and fresh["d"]["shard"] == [1, 2] and e.group.budget.remaining == 97
+        await wait_until(lambda: e.group.gateways[0].ingress.last_sequence == 100)
         assert e.group.gateways[0].ingress.last_sequence == 100
         await e.sockets[1].close(code=4014)
         with pytest.raises(V2Error) as exc:
@@ -358,7 +372,7 @@ async def test_host_reload_group_retains_raw_owner_and_leaves_no_children(group_
     ctx.platform_manager = PlatformManager(host, queue)
     owner = plugin_module.QQOfficialV2(ctx, {})
     await owner.initialize()
-    module = importlib.import_module(plugin_module.__package__ + ".v2.transport.http")
+    module = importlib.import_module("qq_v2_sdk.transport.http")
     monkeypatch.setattr(module.HTTPTransport, "_make_session", lambda self: e.http._factory())
     instances = []
     try:
@@ -414,10 +428,10 @@ async def test_fresh_identify_survives_optional_sqlite_write_failure_without_res
         first, second = FakeWS([HELLO, READY, 4006]), FakeWS([HELLO, READY])
         http = FakeGatewayHTTP(a.identity, [first, second])
         a.ingress.start()
-        gateway = Gateway(http, a.ingress, guard=a.check_generation, on_fresh=a.gateway.on_fresh,
+        gateway = Gateway(http, ShardIngress(a.ingress), guard=a.check_generation, on_fresh=a.gateway.on_fresh,
                           sleep=lambda delay: asyncio.sleep(0), jitter=lambda: 0)
         a.gateway.gateways = [gateway]
-        other = Gateway(FakeGatewayHTTP(b.identity, []), b.ingress, guard=b.check_generation)
+        other = Gateway(FakeGatewayHTTP(b.identity, []), ShardIngress(b.ingress), guard=b.check_generation)
         b.gateway.gateways = [other]
         other.connected, other.last_ack = True, other.clock()
         assert b.profiles.cached_roster("g") is not None
@@ -430,6 +444,7 @@ async def test_fresh_identify_survives_optional_sqlite_write_failure_without_res
             store.mark_gap = disk_full
         task = asyncio.create_task(gateway.run())
         await asyncio.wait_for(second.idle.wait(), 2)
+        await wait_until(lambda: gateway.online)
         assert [ws.sent[0]["op"] for ws in (first, second)] == [2, 2]
         assert owner.profiles.last_error == "profile_storage_unavailable"
         assert all(a.profiles.get_roster_status(group)["continuous"] is False for group in ("g", "h"))

@@ -5,6 +5,7 @@ import pytest
 from aiohttp import web
 from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
+from qq_v2_sdk.transport.http import HTTPTransport
 from test_messaging_state import NOW, chat_payload
 from test_transport_http import MappedSession, upstream
 
@@ -16,7 +17,6 @@ from v2.messaging.store import MessageStore, robot_key
 from v2.messaging.streaming import StreamingCore
 from v2.models import InstanceKey
 from v2.protocol import RawEnvelope
-from v2.transport.http import HTTPTransport
 
 
 @pytest.fixture

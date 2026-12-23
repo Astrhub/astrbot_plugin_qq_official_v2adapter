@@ -491,7 +491,8 @@ async def test_caller_stream_ownership_and_multipart_body(native, tmp_path):
 
 
 async def test_native_write_real_transport_keeps_literal_origin(native):
-    from v2.transport.http import HTTPTransport
+    from qq_v2_sdk.transport.http import HTTPTransport
+    from test_transport_http import request_body_json
 
     cases = [
         ("post_group_message", ("g/1",), {"content": "hi"}, "POST", "https://api.bot.qq.com/v2/groups/g%2F1/messages", {"msg_type": 0, "content": "hi"}),
@@ -534,12 +535,14 @@ async def test_native_write_real_transport_keeps_literal_origin(native):
             return False
 
     class Session:
+        closed = False
+
         def request(self, verb, destination, **kwargs):
             calls.append((verb, destination, kwargs))
             return Response()
 
         async def close(self):
-            pass
+            self.closed = True
 
     async def token_provider(*, rejected=None):
         return "token-fixture"
@@ -570,9 +573,9 @@ async def test_native_write_real_transport_keeps_literal_origin(native):
             assert calls[0][2]["headers"]["Authorization"] == "QQBot token-fixture"
             assert calls[0][2]["allow_redirects"] is False
             if body is not None:
-                assert calls[0][2]["json"] == body, name
+                assert request_body_json(calls[0][2]) == body, name
             else:
-                assert "json" not in calls[0][2], name
+                assert "data" not in calls[0][2] and "json" not in calls[0][2], name
     finally:
         await transport.close()
 

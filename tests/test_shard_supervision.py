@@ -1,13 +1,15 @@
 """Retrying shards stay local; shared fatal failures still close the group."""
 import asyncio
-import importlib
 import time
 
 import pytest
+import qq_v2_sdk.transport.http as http_module
+import qq_v2_sdk.transport.websocket as ws_module
 from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.platform.manager import PlatformManager
 from astrbot.core.utils.metrics import Metric
+from qq_v2_sdk.transport.websocket import Gateway, GatewayClosed
 from test_gateway_shards import group_env as group_env
 from test_lifecycle import context
 from test_lifecycle import plugin_module as plugin_module
@@ -15,7 +17,6 @@ from test_messaging_state import chat_payload
 from test_onboarding import HostConfig
 
 from v2.errors import V2Error
-from v2.transport.websocket import Gateway, GatewayClosed
 
 
 class FaultSocket:
@@ -40,8 +41,6 @@ async def test_retrying_shard_preserves_host_delivery_and_recovers_without_reloa
     ctx, queue = context(), asyncio.Queue()
     ctx.get_config = lambda *args: host
     ctx.platform_manager = PlatformManager(host, queue)
-    http_module = importlib.import_module(plugin_module.__package__ + ".v2.transport.http")
-    ws_module = importlib.import_module(plugin_module.__package__ + ".v2.transport.websocket")
     monkeypatch.setattr(http_module.HTTPTransport, "_make_session", lambda self: e.http._factory())
     async def no_metrics(**kwargs):
         pass

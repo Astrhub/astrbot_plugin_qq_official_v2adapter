@@ -1,1 +1,1 @@
-"""Instance-owned QQ transport; no native adapter or SDK dependency."""
+"""Instance-owned durable raw inbox for QQ V2 delivery."""

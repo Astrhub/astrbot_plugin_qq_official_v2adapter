@@ -7,6 +7,10 @@ from types import SimpleNamespace
 import aiohttp
 import pytest
 from aiohttp import web
+from qq_v2_sdk.transport.config import TransportConfig
+from qq_v2_sdk.transport.http import retry_after_seconds
+from qq_v2_sdk.transport.shards import ShardIngress
+from qq_v2_sdk.transport.websocket import Gateway, reconnect_delay
 from test_gateway_shards import group_env as group_env
 from test_transport_http import upstream
 from test_transport_receive import (
@@ -15,13 +19,12 @@ from test_transport_receive import (
     FakeGatewayHTTP,
     FakeWS,
     gateway_document,
+    wait_until,
 )
 
 from v2.errors import V2Error
 from v2.models import InstanceKey
-from v2.transport.http import retry_after_seconds
 from v2.transport.inbox import Ingress, RawInbox
-from v2.transport.websocket import Gateway, reconnect_delay
 
 
 async def test_six_hour_expiry_can_resume_more_than_six_times(config, tmp_path):
@@ -37,7 +40,7 @@ async def test_six_hour_expiry_can_resume_more_than_six_times(config, tmp_path):
             await asyncio.Event().wait()  # Only the heartbeat timer waits in this fixture.
         delays.append(delay)
         await asyncio.sleep(0)
-    gateway = Gateway(http, ingress, clock=lambda: now[0], sleep=sleep, jitter=lambda: 0)
+    gateway = Gateway(http, ShardIngress(ingress), clock=lambda: now[0], sleep=sleep, jitter=lambda: 0)
     task = asyncio.create_task(gateway.run())
     try:
         await asyncio.wait_for(sockets[0].idle.wait(), 2)
@@ -45,6 +48,7 @@ async def test_six_hour_expiry_can_resume_more_than_six_times(config, tmp_path):
             now[0] += 21600
             previous.frames.put_nowait(4009)
             await asyncio.wait_for(following.idle.wait(), 2)
+            await wait_until(lambda: gateway.online)
             assert gateway.online and gateway.consecutive_failures == 0 and not task.done()
             assert following.sent[0]["op"] == 6 and following.sent[0]["d"]["seq"] >= 1
         assert http.connects == 9 and delays == [1] * 8
@@ -67,6 +71,7 @@ async def test_stale_gateway_address_is_refreshed_after_repeated_failures(config
     restored = FakeWS([HELLO, {"op": 0, "s": 2, "t": "RESUMED", "d": ""}, {"op": 1}, {"op": 11}])
     class HTTP:
         identity = InstanceKey.from_config(config)
+        transport_config = TransportConfig()
         session = None
         discovered = 0
         destinations = []
@@ -91,7 +96,7 @@ async def test_stale_gateway_address_is_refreshed_after_repeated_failures(config
             await asyncio.Event().wait()
         delays.append(delay)
         await asyncio.sleep(0)
-    gateway = Gateway(http, ingress, clock=lambda: now[0], sleep=sleep, jitter=lambda: 0)
+    gateway = Gateway(http, ShardIngress(ingress), clock=lambda: now[0], sleep=sleep, jitter=lambda: 0)
     gateway.budget.clock = lambda: now[0]
     task = asyncio.create_task(gateway.run())
     try:
@@ -99,6 +104,7 @@ async def test_stale_gateway_address_is_refreshed_after_repeated_failures(config
         now[0] = 21600
         initial.frames.put_nowait(4009)
         await asyncio.wait_for(restored.idle.wait(), 2)
+        await wait_until(lambda: gateway.online)
         assert delays == [1, 2, 4] and http.discovered == 2
         assert http.destinations == [old_url] * 3 + [new_url]
         assert restored.sent[0]["op"] == 6 and restored.sent[0]["d"]["seq"] == 1
@@ -124,7 +130,7 @@ async def test_repeated_io_failure_stays_in_backoff_at_cap(config, tmp_path):
             parked.set()
             await asyncio.Event().wait()
         await asyncio.sleep(0)
-    gateway = Gateway(http, ingress, sleep=sleep, jitter=lambda: 0)
+    gateway = Gateway(http, ShardIngress(ingress), sleep=sleep, jitter=lambda: 0)
     task = asyncio.create_task(gateway.run())
     try:
         await asyncio.wait_for(parked.wait(), 2)
@@ -154,7 +160,7 @@ async def test_token_rate_limit_preserves_retry_after_across_gateway_retries(con
         delays.append(delay)
         parked.set()
         await asyncio.Event().wait()
-    gateway = Gateway(http, ingress, sleep=sleep, jitter=lambda: 0)
+    gateway = Gateway(http, ShardIngress(ingress), sleep=sleep, jitter=lambda: 0)
     task = asyncio.create_task(gateway.run())
     try:
         await asyncio.wait_for(parked.wait(), 2)
@@ -183,7 +189,7 @@ async def test_websocket_close_4008_without_header_waits_at_least_five_seconds(c
     inbox = RawInbox(tmp_path / "inbox")
     ingress = Ingress(inbox, "app")
     ingress.start()
-    first = FakeWS([HELLO, READY, 4008])
+    first = FakeWS([HELLO, READY])
     restored = FakeWS([HELLO, {"op": 0, "s": 2, "t": "RESUMED", "d": ""}, {"op": 1}, {"op": 11}])
     http = FakeGatewayHTTP(InstanceKey.from_config(config), [first, restored])
     parked, resume = asyncio.Event(), asyncio.Event()
@@ -197,13 +203,16 @@ async def test_websocket_close_4008_without_header_waits_at_least_five_seconds(c
             await resume.wait()
         else:
             await asyncio.Event().wait()
-    gateway = Gateway(http, ingress, sleep=sleep, jitter=lambda: 0)
+    gateway = Gateway(http, ShardIngress(ingress), sleep=sleep, jitter=lambda: 0)
     task = asyncio.create_task(gateway.run())
     try:
+        await wait_until(lambda: gateway.online)
+        first.frames.put_nowait(4008)
         await asyncio.wait_for(parked.wait(), 2)
         assert delays == [5] and gateway.state == "backoff" and not task.done()
         resume.set()
         await asyncio.wait_for(restored.idle.wait(), 2)
+        await wait_until(lambda: gateway.online)
         assert restored.sent[0]["op"] == 6 and gateway.online
     finally:
         resume.set()
@@ -275,6 +284,7 @@ async def test_websocket_handshake_429_uses_header_and_recovers(config, tmp_path
         url = base.replace("http:", "ws:") + "/ws"
         class HTTP:
             identity = InstanceKey.from_config(config)
+            transport_config = TransportConfig()
             session = aiohttp.ClientSession()
             async def request(self, _):
                 return SimpleNamespace(data=gateway_document(url))
@@ -289,7 +299,7 @@ async def test_websocket_handshake_429_uses_header_and_recovers(config, tmp_path
                 await retry.wait()
             else:
                 await asyncio.Event().wait()
-        gateway = Gateway(http, ingress, sleep=sleep, jitter=lambda: 0)
+        gateway = Gateway(http, ShardIngress(ingress), sleep=sleep, jitter=lambda: 0)
         task = asyncio.create_task(gateway.run())
         try:
             await asyncio.wait_for(parked.wait(), 2)
@@ -298,6 +308,7 @@ async def test_websocket_handshake_429_uses_header_and_recovers(config, tmp_path
             assert gateway.last_failure["stage"] == "waiting_identify" and gateway.last_failure["login"] == "identify"
             retry.set()
             await asyncio.wait_for(ready.wait(), 2)
+            await wait_until(lambda: gateway.online)
             assert gateway.online
             assert logins[0]["op"] == 2 and len(responses) == 2
         finally:
@@ -323,13 +334,14 @@ async def test_websocket_handshake_401_is_terminal(config, tmp_path):
         url = base.replace("http:", "ws:") + "/ws"
         class HTTP:
             identity = InstanceKey.from_config(config)
+            transport_config = TransportConfig()
             session = aiohttp.ClientSession()
             async def request(self, _):
                 return SimpleNamespace(data=gateway_document(url))
             async def token(self):
                 return "fixture-access-token"
         http = HTTP()
-        gateway = Gateway(http, ingress)
+        gateway = Gateway(http, ShardIngress(ingress))
         try:
             with pytest.raises(V2Error) as error:
                 await asyncio.wait_for(gateway.run(), 2)

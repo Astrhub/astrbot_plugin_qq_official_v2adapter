@@ -3,6 +3,10 @@ import json
 
 import pytest
 from aiohttp import web
+from qq_v2_sdk.transport.http import HTTPTransport
+from qq_v2_sdk.transport.shards import ShardIngress
+from qq_v2_sdk.transport.webhook import Webhook
+from qq_v2_sdk.transport.websocket import Gateway
 from test_transport_http import MappedSession, spec, upstream
 from test_transport_receive import (
     HELLO,
@@ -13,15 +17,13 @@ from test_transport_receive import (
     StepClock,
     event,
     gateway_document,
+    wait_until,
 )
 
 from v2.errors import V2Error
 from v2.models import InstanceKey
 from v2.protocol import RawEnvelope
-from v2.transport.http import HTTPTransport
 from v2.transport.inbox import Ingress, RawInbox
-from v2.transport.webhook import Webhook
-from v2.transport.websocket import Gateway
 
 
 @pytest.mark.parametrize("body,phase", [(b"<html>ambiguous</html>", "result_unknown"),
@@ -112,15 +114,23 @@ async def test_op9_resume_or_identify(config, tmp_path, resumable):
     inbox = RawInbox(tmp_path / "inbox")
     ingress = Ingress(inbox, "app")
     ingress.start()
-    first = FakeWS([HELLO, READY, {"op": 9, "d": resumable}])
+    first = FakeWS([HELLO, READY])
     second = FakeWS([HELLO, READY, 4014])
-    gateway = Gateway(FakeGatewayHTTP(InstanceKey.from_config(config), [first, second]), ingress,
+    gateway = Gateway(FakeGatewayHTTP(InstanceKey.from_config(config), [first, second]), ShardIngress(ingress),
                       attempts=2, sleep=lambda delay: asyncio.sleep(0) if delay <= 1 else asyncio.Event().wait(), jitter=lambda: 0)
+    task = asyncio.create_task(gateway.run())
     try:
         with pytest.raises(V2Error):
-            await asyncio.wait_for(gateway.run(), 2)
+            await wait_until(lambda: gateway.online)
+            first.frames.put_nowait({"op": 9, "d": resumable})
+            await asyncio.wait_for(task, 2)
         assert second.sent[0]["op"] == (6 if resumable else 2)
     finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await gateway.close()
+        await ingress.close()
+        inbox.close()
         await gateway.close()
         await ingress.close()
         inbox.close()
@@ -131,13 +141,13 @@ async def test_initial_connect_budget_and_backoff_cancellation(config, tmp_path)
     ingress = Ingress(inbox, "app")
     ingress.start()
     http = FakeGatewayHTTP(InstanceKey.from_config(config), [OSError("fixture")] * 3)
-    gateway = Gateway(http, ingress, attempts=3, sleep=lambda _: asyncio.sleep(0), jitter=lambda: 0)
+    gateway = Gateway(http, ShardIngress(ingress), attempts=3, sleep=lambda _: asyncio.sleep(0), jitter=lambda: 0)
     try:
         with pytest.raises(V2Error) as exc:
             await gateway.run()
         assert exc.value.code == "reconnect_exhausted" and http.connects == 3
         clock = StepClock()
-        gateway = Gateway(FakeGatewayHTTP(http.identity, [OSError("fixture")]), ingress, sleep=clock.sleep)
+        gateway = Gateway(FakeGatewayHTTP(http.identity, [OSError("fixture")]), ShardIngress(ingress), sleep=clock.sleep)
         task = asyncio.create_task(gateway.run())
         await asyncio.wait_for(clock.waits.get(), 1)
         task.cancel()
@@ -170,6 +180,7 @@ async def test_actual_aiohttp_websocket_handshake_ingress_and_heartbeat(config, 
         server_frames.append(await ws.receive_json())
         await ws.send_json(READY)
         await ws.send_json(event(seq=8))
+        await wait_until(lambda: gateway.ingress.last_sequence == 8 and inbox.count("app") >= 2, seconds=2)
         await ws.send_json({"op": 1})
         server_frames.append(await ws.receive_json())
         await ws.send_json({"op": 11})
@@ -188,7 +199,7 @@ async def test_actual_aiohttp_websocket_handshake_ingress_and_heartbeat(config, 
         target_url = ws_base + "/websocket?route=fixture"
         gateway_url = (base + "/redirect" if redirect else target_url).replace("http://", "ws://", 1)
         http = HTTPTransport(InstanceKey.from_config(config), config["secret"], session_factory=lambda: LocalSession(base))
-        gateway = Gateway(http, ingress)
+        gateway = Gateway(http, ShardIngress(ingress))
         task = asyncio.create_task(gateway.run())
         try:
             await asyncio.wait_for(heartbeat_received.wait(), 2)

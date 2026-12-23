@@ -14,7 +14,15 @@ import httpx
 import jwt
 import pytest
 from inbox_assembly import exercise_inbox_recovery
-from services_assembly import CONSUMERS, PROVIDER, consumers_ready, MENU_CONSUMER, install_consumers, install_menu_consumer, menu_consumer_ready
+from services_assembly import (
+    CONSUMERS,
+    MENU_CONSUMER,
+    PROVIDER,
+    consumers_ready,
+    install_consumers,
+    install_menu_consumer,
+    menu_consumer_ready,
+)
 
 from v2 import PLATFORM_TYPE, PLUGIN_NAME
 from v2.connection_config import DEFAULT_INTENTS
@@ -44,7 +52,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbo
     mapped_sessions = []
 
     def map_qq():
-        module = importlib.import_module(f"data.plugins.{PLUGIN_NAME}.v2.transport.http")
+        module = importlib.import_module("qq_v2_sdk.transport.http")
 
         def make_session(self):
             if self.identity.platform_id == hook_config["id"]:
@@ -318,7 +326,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbo
             # P2: real host save/reload, QR lease/commit and unified callback dispatch.
             from test_transport_receive import StepClock, event, signed
             clock = StepClock()
-            http_module = importlib.import_module(f"data.plugins.{PLUGIN_NAME}.v2.transport.http")
+            http_module = importlib.import_module("qq_v2_sdk.transport.http")
             monkeypatch.setattr(http_module.HTTPTransport, "_make_session", lambda self: MappedSession(qq_portal_server[0]))
             new_owner.onboarding.factory = lambda: MappedSession(qq_portal_server[0])
             from astrbot.dashboard.services.config_service import BotConfigService

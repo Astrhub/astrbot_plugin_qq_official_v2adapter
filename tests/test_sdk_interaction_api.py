@@ -71,19 +71,22 @@ async def test_interaction_uses_literal_https_ack_transport(ack_fixture):
         async def __aexit__(self, *args):
             return False
     class Session:
+        closed = False
+
         def request(self, method, url, **kwargs):
             calls.append((method, url, kwargs))
             return Response()
         async def close(self):
-            pass
+            self.closed = True
     async def token_provider(*, rejected=None):
         return "ack-fixture"
-    Transport = import_module(f.instance.identity.__class__.__module__.split(".v2.")[0] + ".v2.transport.http").HTTPTransport
+    from qq_v2_sdk.transport.http import HTTPTransport as Transport
+    from test_transport_http import request_body_json
     http = Transport(f.instance.identity, "", session_factory=Session, token_provider=token_provider)
     f.instance.extensions.ack_http = http
     assert await f.instance.client.qq.on_interaction_result("live-path", 0) == {}
     assert calls[0][:2] == ("PUT", "https://api.bot.qq.com/interactions/live-path")
-    assert calls[0][2]["json"] == {"code": 0}
+    assert request_body_json(calls[0][2]) == {"code": 0}
     assert calls[0][2]["headers"]["Authorization"] == "QQBot ack-fixture"
     assert calls[0][2]["allow_redirects"] is False
 

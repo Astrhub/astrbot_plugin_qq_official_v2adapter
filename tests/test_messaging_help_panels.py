@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
+from qq_v2_sdk.transport.http import HTTPTransport
 from test_messaging_state import NOW
 from test_settings_commands import fixtures
 from test_transport_http import MappedSession, upstream
@@ -16,7 +17,6 @@ from v2.messaging.store import MessageStore, robot_key
 from v2.models import InstanceKey
 from v2.panels import PanelService
 from v2.settings import DEFAULTS, SettingsStore
-from v2.transport.http import HTTPTransport
 
 
 def test_help_110_commands_pagination_permissions_and_no_execution():

@@ -317,7 +317,7 @@ async def test_multi_instance_and_event_cleanup(plugin_module, config, count, mo
     await owner.initialize()
     try:
         from test_transport_http import MappedSession
-        http_module = importlib.import_module(plugin_module.__package__ + ".v2.transport.http")
+        http_module = importlib.import_module("qq_v2_sdk.transport.http")
         monkeypatch.setattr(http_module.HTTPTransport, "_make_session", lambda self: MappedSession(qq_reject_server[0]))
         for index in range(count):
             cfg = {**config, "id": f"instance{index}", "appid": f"app{index}"}

@@ -7,13 +7,13 @@ from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
-from test_transport_http import MappedSession, upstream
+from qq_v2_sdk.transport.http import HTTPTransport
+from test_transport_http import MappedSession, request_body_json, upstream
 
 from v2.client import ClientState, V2Client
 from v2.errors import V2Error
 from v2.models import InstanceKey, RobotKey
 from v2.protocol import RequestSpec
-from v2.transport.http import HTTPTransport
 
 pytest_plugins = ("test_lifecycle", "test_messaging_delivery")
 
@@ -98,13 +98,14 @@ async def test_native_read_routes_reach_literal_https_destination_and_preserve_r
     class Session:
         def __init__(self):
             self.calls = []
+            self.closed = False
 
         def request(self, method, destination, **options):
             self.calls.append((method, destination, options))
             return Response()
 
         async def close(self):
-            pass
+            self.closed = True
 
     session = Session()
 
@@ -127,9 +128,9 @@ async def test_native_read_routes_reach_literal_https_destination_and_preserve_r
             assert session.calls[0][0:2] == ("GET", url)
             assert session.calls[0][2]["headers"]["Authorization"] == "QQBot fixture-token"
             if name == "get_schedules" and args == ("c", "0"):
-                assert session.calls[0][2]["json"] == {"since": 0}
+                assert request_body_json(session.calls[0][2]) == {"since": 0}
             else:
-                assert "json" not in session.calls[0][2]
+                assert "data" not in session.calls[0][2] and "json" not in session.calls[0][2]
             if name not in {"get_group_info", "get_group_member_info", "get_group_member_list"}:
                 assert getattr(client.api, name) is not None
     finally:

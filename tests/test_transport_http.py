@@ -1,15 +1,26 @@
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
 import aiohttp
 import pytest
 from aiohttp import web
+from qq_v2_sdk.transport.http import HTTPTransport
 
 from v2.errors import V2Error
 from v2.models import InstanceKey
 from v2.protocol import RequestSpec
-from v2.transport.http import HTTPTransport
+
+
+def request_body_json(kwargs):
+    """Decode the JSON body sent by HTTPTransport from recorded session kwargs."""
+    data = kwargs.get("data")
+    if isinstance(data, (bytes, bytearray)):
+        return json.loads(data)
+    if hasattr(data, "getvalue"):
+        return json.loads(data.getvalue())
+    return kwargs.get("json")
 
 
 class MappedSession:
@@ -192,7 +203,7 @@ async def test_stop_cancels_pending_refresh_and_closes_session(config):
 
 
 async def test_body_trace_id_err_code_public_rate_limit_and_once_retry(config, monkeypatch):
-    import v2.transport.http as http_mod
+    import qq_v2_sdk.transport.http as http_mod
 
     warnings = []
     monkeypatch.setattr(http_mod.logger, "warning", lambda msg, *a, **k: warnings.append(str(msg)))

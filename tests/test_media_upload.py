@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 import aiohttp
 import pytest
 from aiohttp import web
+from qq_v2_sdk.transport.http import HTTPTransport
 from test_media_boundary import PNG
 from test_messaging_state import NOW
 from test_transport_http import MappedSession, upstream
@@ -18,7 +19,6 @@ from v2.media.service import MediaService
 from v2.media.types import MediaInput
 from v2.messaging.store import MessageStore
 from v2.models import InstanceKey, SessionRoute
-from v2.transport.http import HTTPTransport
 
 
 class AssetSession:

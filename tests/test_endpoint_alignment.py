@@ -5,6 +5,9 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from aiohttp import web
+from qq_v2_sdk.transport.http import HTTPTransport
+from qq_v2_sdk.transport.shards import ShardIngress
+from qq_v2_sdk.transport.websocket import Gateway
 from test_lifecycle import context
 from test_lifecycle import plugin_module as plugin_module
 from test_onboarding import owner as owner
@@ -21,9 +24,7 @@ from v2.errors import V2Error
 from v2.models import InstanceKey, RobotKey
 from v2.onboarding import PORTAL
 from v2.protocol import RequestSpec, avatar_url
-from v2.transport.http import HTTPTransport
 from v2.transport.inbox import Ingress, RawInbox
-from v2.transport.websocket import Gateway
 
 
 @pytest.mark.parametrize("gateway_url", [
@@ -58,7 +59,7 @@ async def test_documented_token_api_gateway_and_identify_destinations(config, tm
     async with upstream(handler) as base:
         session = Session(base)
         http = HTTPTransport(InstanceKey.from_config(config), config["secret"], session_factory=lambda: session)
-        gateway = Gateway(http, ingress)
+        gateway = Gateway(http, ShardIngress(ingress))
         try:
             result = await http.request(RequestSpec("production", "GET", "/v2/items", {"cursor": "a+b", "ids": ["a", "b"]}))
             assert result.data == []
@@ -119,7 +120,7 @@ async def test_gateway_response_requires_a_nonempty_url(config, data):
             assert spec.url == "https://api.bot.qq.com/gateway/bot"
             return SimpleNamespace(data=data)
     http = HTTP(InstanceKey.from_config(config), [])
-    gateway = Gateway(http, SimpleNamespace(last_sequence=None))
+    gateway = Gateway(http, SimpleNamespace(last_sequence=None, _invalidate=lambda: None))
     with pytest.raises(V2Error) as exc:
         await gateway.run()
     assert exc.value.code == "invalid_gateway" and http.connects == 0 and gateway.attempts == 1
@@ -153,7 +154,7 @@ async def test_sandbox_environment_gateway_has_no_request_or_fallback(config):
         async def request(self, spec):
             pytest.fail("Sandbox requested a production gateway")
     http = HTTP(InstanceKey("sandbox-fixture", RobotKey(config["appid"], "sandbox"), "websocket", (0, 1), config["intents"]), [])
-    gateway = Gateway(http, SimpleNamespace(last_sequence=None))
+    gateway = Gateway(http, SimpleNamespace(last_sequence=None, _invalidate=lambda: None))
     with pytest.raises(V2Error) as exc:
         await gateway.run()
     assert exc.value.code == "unsupported_environment" and http.connects == 0 and gateway.attempts == 1

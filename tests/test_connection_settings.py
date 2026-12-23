@@ -21,7 +21,12 @@ from test_transport_http import MappedSession
 from test_transport_receive import StepClock
 
 from v2 import PLATFORM_TYPE, PLATFORM_TYPES, WEBHOOK_TYPE
-from v2.connection_config import DEFAULT_INTENTS, INTENT_BOOL_FIELDS, normalize_connection, saved_connection
+from v2.connection_config import (
+    DEFAULT_INTENTS,
+    INTENT_BOOL_FIELDS,
+    normalize_connection,
+    saved_connection,
+)
 from v2.errors import V2Error
 from v2.models import InstanceKey
 from v2.sdk.catalog import EVENT_FAMILIES
@@ -542,8 +547,8 @@ async def test_healthy_shard_keeps_delivering_and_replying_during_peer_recovery(
     ctx, queue = context(), asyncio.Queue()
     ctx.get_config = lambda *args: host
     ctx.platform_manager = PlatformManager(host, queue)
-    http_module = importlib.import_module(plugin_module.__package__ + ".v2.transport.http")
-    ws_module = importlib.import_module(plugin_module.__package__ + ".v2.transport.websocket")
+    http_module = importlib.import_module("qq_v2_sdk.transport.http")
+    ws_module = importlib.import_module("qq_v2_sdk.transport.websocket")
     monkeypatch.setattr(http_module.HTTPTransport, "_make_session", lambda self: e.http._factory())
     original = ws_module.Gateway.__init__
     recovering, release = asyncio.Event(), asyncio.Event()

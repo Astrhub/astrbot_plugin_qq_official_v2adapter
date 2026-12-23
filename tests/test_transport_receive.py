@@ -5,13 +5,24 @@ from types import SimpleNamespace
 import aiohttp
 import pytest
 from multidict import CIMultiDict
+from qq_v2_sdk.transport.config import TransportConfig
+from qq_v2_sdk.transport.shards import ShardIngress
+from qq_v2_sdk.transport.webhook import Webhook, signing_key
+from qq_v2_sdk.transport.websocket import Gateway
 
 from v2.errors import V2Error
 from v2.models import InstanceKey
 from v2.protocol import RawEnvelope
 from v2.transport.inbox import Ingress, RawInbox
-from v2.transport.webhook import Webhook, signing_key
-from v2.transport.websocket import Gateway
+
+
+async def wait_until(predicate, seconds=2.0):
+    """Wait until an asynchronous transport condition becomes true."""
+    deadline = asyncio.get_running_loop().time() + seconds
+    while not predicate():
+        if asyncio.get_running_loop().time() >= deadline:
+            raise AssertionError("Timed out waiting for transport condition.")
+        await asyncio.sleep(0.01)
 
 
 @pytest.fixture
@@ -205,6 +216,7 @@ def gateway_document(url, *, shards=1, remaining=100, concurrency=100, reset=864
 class FakeGatewayHTTP:
     def __init__(self, identity, sockets):
         self.identity, self.sockets = identity, list(sockets)
+        self.transport_config = TransportConfig()
         self.session = self
         self.connects = 0
 
@@ -235,13 +247,19 @@ async def reconnect_sleep(delay):
 async def test_gateway_first_connect_resume_full_envelope_and_fatal(config, inbox):
     ingress = Ingress(inbox, "app")
     ingress.start()
-    first = FakeWS([HELLO, READY, event(), {"op": 7}])
+    first = FakeWS([HELLO, READY])
     second = FakeWS([HELLO, {"op": 0, "s": 3, "t": "RESUMED", "d": ""}, event(), 4014])
     http = FakeGatewayHTTP(InstanceKey.from_config(config), [OSError("first connect"), first, second])
-    gateway = Gateway(http, ingress, attempts=3, sleep=lambda delay: asyncio.sleep(0) if delay <= 2 else asyncio.Event().wait(), jitter=lambda: 0)
+    cursor = ShardIngress(ingress)
+    gateway = Gateway(http, cursor, attempts=3, sleep=lambda delay: asyncio.sleep(0) if delay <= 2 else asyncio.Event().wait(), jitter=lambda: 0)
+    task = asyncio.create_task(gateway.run())
     try:
         with pytest.raises(V2Error) as exc:
-            await asyncio.wait_for(gateway.run(), 2)
+            await wait_until(lambda: gateway.online and cursor.last_sequence == 1)
+            first.frames.put_nowait(event())
+            await wait_until(lambda: cursor.last_sequence == event()["s"])
+            first.frames.put_nowait({"op": 7})
+            await asyncio.wait_for(task, 2)
         assert exc.value.business_code == 4014 and http.connects == 3
         assert first.sent[0]["op"] == 2 and first.sent[0]["d"]["intents"] == config["intents"]
         assert second.sent[0]["op"] == 6 and second.sent[0]["d"]["seq"] == 2
@@ -258,7 +276,7 @@ async def test_gateway_close_policy(config, inbox, code):
     ingress.start()
     first, second = FakeWS([HELLO, READY, code]), FakeWS([HELLO, READY, 4014])
     http = FakeGatewayHTTP(InstanceKey.from_config(config), [first, second])
-    gateway = Gateway(http, ingress, attempts=2, sleep=reconnect_sleep, jitter=lambda: 0)
+    gateway = Gateway(http, ShardIngress(ingress), attempts=2, sleep=reconnect_sleep, jitter=lambda: 0)
     try:
         with pytest.raises(V2Error):
             await asyncio.wait_for(gateway.run(), 2)
@@ -291,11 +309,12 @@ async def test_ack_deadline_and_reconnect_budget_with_virtual_clock(config, inbo
     ingress.start()
     clock = StepClock()
     ws = FakeWS([HELLO, READY])
-    gateway = Gateway(FakeGatewayHTTP(InstanceKey.from_config(config), [ws]), ingress,
+    gateway = Gateway(FakeGatewayHTTP(InstanceKey.from_config(config), [ws]), ShardIngress(ingress),
                       attempts=1, clock=lambda: clock.now, sleep=clock.sleep)
     task = asyncio.create_task(gateway.run())
     try:
         await asyncio.wait_for(ws.idle.wait(), 1)
+        await wait_until(lambda: gateway.online)
         assert gateway.online
         await clock.tick()
         await clock.tick()
@@ -314,9 +333,10 @@ async def test_gateway_cancel_online_cleans_children(config, inbox):
     ingress = Ingress(inbox, "app")
     ingress.start()
     ws = FakeWS([HELLO, READY])
-    gateway = Gateway(FakeGatewayHTTP(InstanceKey.from_config(config), [ws]), ingress, sleep=reconnect_sleep)
+    gateway = Gateway(FakeGatewayHTTP(InstanceKey.from_config(config), [ws]), ShardIngress(ingress), sleep=reconnect_sleep)
     task = asyncio.create_task(gateway.run())
     await asyncio.wait_for(ws.idle.wait(), 1)
+    await wait_until(lambda: gateway.online)
     assert gateway.online
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
@@ -327,22 +347,28 @@ async def test_gateway_cancel_online_cleans_children(config, inbox):
 
 @pytest.mark.parametrize("disconnect", [4009, {"op": 7}], ids=["close-4009", "opcode-7"])
 async def test_documented_resume_then_invalid_session_identifies(config, inbox, disconnect, monkeypatch):
-    import v2.transport.websocket as ws_mod
+    import qq_v2_sdk.transport.websocket as ws_mod
     debug_logs, warning_logs = [], []
     monkeypatch.setattr(ws_mod.logger, "debug", lambda msg, *a, **k: debug_logs.append(str(msg)))
     monkeypatch.setattr(ws_mod.logger, "warning", lambda msg, *a, **k: warning_logs.append(str(msg)))
 
     ingress = Ingress(inbox, "app")
     ingress.start()
-    first = FakeWS([HELLO, READY, event(), disconnect])
+    first = FakeWS([HELLO, READY])
     resumed = FakeWS([HELLO, {"op": 0, "s": 3, "t": "RESUMED", "d": ""}, 4006])
     fresh = FakeWS([HELLO, READY, 4014])
     http = FakeGatewayHTTP(InstanceKey.from_config(config), [first, resumed, fresh])
-    gateway = Gateway(http, ingress, attempts=3, jitter=lambda: 0,
+    cursor = ShardIngress(ingress)
+    gateway = Gateway(http, cursor, attempts=3, jitter=lambda: 0,
                       sleep=lambda delay: asyncio.sleep(0) if delay <= 2 else asyncio.Event().wait())
+    task = asyncio.create_task(gateway.run())
     try:
         with pytest.raises(V2Error) as exc:
-            await asyncio.wait_for(gateway.run(), 2)
+            await wait_until(lambda: gateway.online and cursor.last_sequence == 1)
+            first.frames.put_nowait(event())
+            await wait_until(lambda: cursor.last_sequence == event()["s"])
+            first.frames.put_nowait(disconnect)
+            await asyncio.wait_for(task, 2)
         assert exc.value.business_code == 4014 and http.connects == 3
         assert [ws.sent[0]["op"] for ws in (first, resumed, fresh)] == [2, 6, 2]
         assert resumed.sent[0]["d"]["session_id"] == READY["d"]["session_id"]
@@ -354,5 +380,7 @@ async def test_documented_resume_then_invalid_session_identifies(config, inbox, 
         assert not gateway.online and not gateway.tasks
         assert all(ws.closed for ws in (first, resumed, fresh))
     finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
         await gateway.close()
         await ingress.close()
