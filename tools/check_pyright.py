@@ -27,7 +27,7 @@ def run_pyright(python: str) -> dict:
         python,
     ]
     result = subprocess.run(
-        command, cwd=ROOT, stdout=subprocess.PIPE, text=True, check=False
+        command, cwd=ROOT, capture_output=True, text=True, check=False
     )
     if result.returncode not in (0, 1):
         raise SystemExit(f"Pyright exited with status {result.returncode}: {result.stderr[:500]}")

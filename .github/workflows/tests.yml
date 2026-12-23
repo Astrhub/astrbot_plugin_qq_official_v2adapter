@@ -58,23 +58,3 @@ jobs:
           ASTRBOT_SOURCE: ${{ github.workspace }}/.host-source
           PYTHON_ENV: ${{ github.workspace }}/.host-source/.venv
         run: bash scripts/test-isolated.sh -q
-
-  pyright:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref }}
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: '0.11.25'
-          enable-cache: true
-      - name: Install pinned host, plugin and pyright packages
-        # Pin astrbot==4.30.4 (same host release as the CI checkout) so type-check baseline stays stable.
-        run: uv pip install --python "$(command -v python)" "astrbot==4.30.4" "pyright==1.1.411" -r requirements.txt
-      - name: Check Pyright incremental baseline
-        run: python tools/check_pyright.py

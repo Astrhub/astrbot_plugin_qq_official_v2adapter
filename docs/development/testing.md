@@ -16,7 +16,7 @@ bash scripts/test-isolated.sh -q
 
 ## 类型检查（Pyright）
 
-`pyrightconfig.json` 用 `basic` 模式检查 `main.py`、`api.py`、`v2` 和 `contract`（目标 Python 3.12），不检查 `tests`。CI 在 `tests.yml` 的 `pyright` 任务里直接安装 `astrbot==4.30.4`、`pyright==1.1.411` 和 `requirements.txt`（不拉取 `.host-source` 源码，也依赖 `qq-v2-sdk` 自带的 `py.typed` 类型信息）。
+`pyrightconfig.json` 用 `basic` 模式检查 `main.py`、`api.py`、`v2` 和 `contract`（目标 Python 3.12），不检查 `tests`。CI 在 `.github/workflows/pyright.yml` 里直接安装 `astrbot==4.30.4`、`pyright==1.1.411` 和 `requirements.txt`（不拉取 `.host-source` 源码，也依赖 `qq-v2-sdk` 自带的 `py.typed` 类型信息）。
 
 本地安装相同版本依赖后从仓库根目录运行：
 
