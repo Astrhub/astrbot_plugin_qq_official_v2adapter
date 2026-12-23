@@ -1,16 +1,13 @@
 """Robot-scoped mutation fences without credentials, presigned URLs or stream text."""
 import asyncio
-import hashlib
 import json
 import sqlite3
+
+from qq_v2_sdk import digest
 
 from ..errors import V2Error
 from ..messaging.store import robot_key
 from ..models import text_id
-
-
-def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()).hexdigest()
 
 
 class ExtensionStore:

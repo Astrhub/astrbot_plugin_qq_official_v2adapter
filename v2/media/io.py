@@ -14,6 +14,7 @@ from uuid import uuid4
 import aiohttp
 from astrbot.core.utils.http_ssl import build_ssl_context_with_certifi
 from astrbot.core.utils.media_utils import MediaResolver, file_uri_to_path
+from qq_v2_sdk import media_url
 
 from ..errors import V2Error
 
@@ -25,21 +26,6 @@ BASE64_BYTES = 8 * 1024 * 1024
 
 def bad(code, message, *, phase="not_sent", status=400):
     raise V2Error(code, message, status=status, phase=phase) from None
-
-
-def media_url(value, *, upload=False):
-    try:
-        if not isinstance(value, str) or not value or len(value.encode()) > 8192 or any(ord(c) <= 32 or ord(c) == 127 for c in value) or "\\" in value:
-            raise ValueError
-        parsed = urlsplit(value)
-        if parsed.scheme not in ({"https"} if upload else {"http", "https"}) or not parsed.hostname or parsed.username is not None or parsed.password is not None:
-            raise ValueError
-        if parsed.port is not None and not 1 <= parsed.port <= 65535 or upload and parsed.fragment:
-            raise ValueError
-        parsed.hostname.encode("idna")
-        return value
-    except (ValueError, UnicodeError):
-        bad("invalid_media_url", "Media requires a bounded HTTP(S) URL without credentials; upload tickets require HTTPS.")
 
 
 def _mime_token(value):
@@ -167,6 +153,8 @@ class BlobPool:
 
     async def load(self, value, *, max_bytes, roots=None):
         """Copy bounded bytes; the deprecated roots argument is ignored."""
+        if isinstance(value, Path):
+            value = str(value)
         blob = self.create(max_bytes)
         try:
             if isinstance(value, (bytes, bytearray, memoryview)):

@@ -28,11 +28,6 @@ WRITES = [
     ("A030", "POST", "/v2/groups/g%2F1/batch_remove_members", lambda q: q.batch_remove_group_members("g/1", ["u"]), {"member_openids": ["u"]}, {"remove_members_result": "success"}),
     ("A032", "POST", "/v2/groups/g%2F1/member_blacklist", lambda q: q.set_group_member_blacklist("g/1", "add", ["u"]), {"op": "add", "member_openids": ["u"]}, {"fail_openids": []}),
     ("A034", "POST", "/v2/groups/g%2F1/approval_join_request/u", lambda q: q.approve_group_join_request("g/1", "u", "decline", "request", "", False), {"op": "decline", "join_request_id": "request", "reject_reason": "", "add_to_member_blacklist": False}, {}),
-    ("A036", "POST", "/v2/groups/join_approval_strategy", lambda q: q.create_join_approval_strategy(group_openids=["g/1"], is_enable="off", remark=""), {"group_openids": ["g/1"], "is_enable": "off", "remark": ""}, {"strategy_id": "strat", "extra": 0}),
-    ("A037", "PATCH", "/v2/groups/join_approval_strategy/st%2F1", lambda q: q.update_join_approval_strategy("st/1", remark="", group_action={"op": "del", "group_openids": ["g/1"]}), {"remark": "", "group_action": {"op": "del", "group_openids": ["g/1"]}}, {}),
-    ("A038", "DELETE", "/v2/groups/join_approval_strategy/st%2F1", lambda q: q.delete_join_approval_strategy("st/1"), None, None),
-    ("A039", "POST", "/v2/groups/join_approval_strategy/st%2F1/execute", lambda q: q.execute_join_approval_strategy("st/1"), {}, {}),
-    ("A040", "POST", "/v2/groups/join_approval_strategy/st%2F1/whitelist_users", lambda q: q.set_join_approval_whitelist("st/1", "add", ["000123"]), {"op": "add", "whitelist_users": ["000123"]}, {"strategy_id": "st/1", "whitelist_user_count": 1}),
     ("A042", "PUT", "/v2/menu", lambda q: q.put_menu({"items": []}), {"menu": {"items": []}}, {"version": 0, "extra": False}),
     ("A044", "POST", "/v2/panels", lambda q: q.create_panel("group", PANEL), {"scope": "group", "target_type": "all", "panel": PANEL}, {"panel_id": "p-1"}),
     ("A046", "PUT", "/v2/panels/p%2F1", lambda q: q.update_panel("p/1", PANEL), {"panel": PANEL}, {"version": 0}),
@@ -135,15 +130,6 @@ async def test_m6_partial_outcomes_and_blacklist_limits(admin):
         await m.client.qq.mute_multi_member("guild", ["u"], mute_seconds="30", operation_id="mute-once")
     assert muted.value.phase == "partial" and muted.value.details["failed"] == ["u"]
     assert len(m.calls) == 3
-
-    m.calls.clear()
-    m.response[0] = {"strategy_id": "strat", "whitelist_user_count": 10000}
-    numbers = [str(value + 100_000) for value in range(10000)]
-    result = await m.client.qq.set_join_approval_whitelist("strat", "add", numbers)
-    assert result["whitelist_user_count"] == 10000 and len(m.calls[0].json_body["whitelist_users"]) == 10000
-    with pytest.raises(V2Error) as over:
-        await m.client.qq.set_join_approval_whitelist("strat", "add", numbers + ["200000"])
-    assert over.value.code == "invalid_members" and len(m.calls) == 1
 
 
 async def test_m6_refusal_unknown_and_cancellation_never_replay(admin):

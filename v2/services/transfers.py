@@ -10,8 +10,8 @@ from astrbot.api.star import service_contract
 from astrbot.core.message.message_event_result import MessageChain
 
 from ..errors import V2Error
+from ..media.upload_handle import NativeUploadHandle
 from ..models import InstanceKey
-from ..sdk.api.media import NativeUploadHandle
 from ..sdk.identifiers import child_operation_id, text_id
 
 _IDLE_SECONDS = 120

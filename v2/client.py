@@ -4,6 +4,14 @@ import inspect
 import sqlite3
 import weakref
 
+from qq_v2_sdk.api.group_admin import NativeGroupAdminMixin
+from qq_v2_sdk.api.guild_admin import NativeGuildAdminMixin
+from qq_v2_sdk.api.material import NativeMaterialMixin
+from qq_v2_sdk.api.media import NativeMediaMixin
+from qq_v2_sdk.api.menus import NativeMenuMixin
+from qq_v2_sdk.api.messages import NativeMessageMixin
+from qq_v2_sdk.api.reads import NativeReadMixin, segment
+
 from . import PLATFORM_TYPE, VERSION
 from .errors import V2Error, not_ready, unsupported
 from .extensions.management import (
@@ -13,14 +21,8 @@ from .extensions.management import (
 )
 from .messaging.reply import ACTIVE_FALLBACK_CODES
 from .models import SessionRoute, text_id
+from .native_policy import NativeHostPolicy
 from .protocol import avatar_url
-from .sdk.api.group_admin import NativeGroupAdminMixin
-from .sdk.api.guild_admin import NativeGuildAdminMixin
-from .sdk.api.material import NativeMaterialMixin
-from .sdk.api.media import NativeMediaMixin
-from .sdk.api.menus import NativeMenuMixin
-from .sdk.api.messages import NativeMessageMixin
-from .sdk.api.reads import NativeReadMixin, segment
 from .sdk.catalog import EVENT_INTENTS
 from .sdk.http_catalog import HTTP_TARGETS
 
@@ -166,7 +168,7 @@ class ClientState:
         self.guard()
 
 
-class NativeView(NativeMenuMixin, NativeGuildAdminMixin, NativeGroupAdminMixin, NativeMaterialMixin, NativeMediaMixin, NativeMessageMixin, NativeReadMixin):
+class NativeView(NativeHostPolicy, NativeMenuMixin, NativeGuildAdminMixin, NativeGroupAdminMixin, NativeMaterialMixin, NativeMediaMixin, NativeMessageMixin, NativeReadMixin):
     def __init__(self, client, *, actor=None, options=None):
         from .sdk.types import CallOptions
         self._client = client

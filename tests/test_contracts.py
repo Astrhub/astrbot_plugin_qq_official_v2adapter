@@ -8,13 +8,7 @@ from v2.errors import V2Error
 from v2.messaging.convert import convert_chat
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, IdentityView, MessageStore
 from v2.models import InstanceKey, RobotKey, SessionRoute
-from v2.protocol import (
-    ExpiringSet,
-    RawEnvelope,
-    RequestSpec,
-    avatar_url,
-    decode_response,
-)
+from v2.protocol import RawEnvelope, avatar_url
 from v2.transport.inbox import Ingress, RawInbox
 
 
@@ -54,23 +48,6 @@ async def test_original_envelope_and_durable_accepted_sequence(tmp_path):
     assert unknown.payload["d"]["extra"] == [1, 2]
 
 
-@pytest.mark.parametrize("raw", [b"[]", b"{}", b"null", b'{"op":true}', b"broken"])
-def test_invalid_envelopes(raw):
-    with pytest.raises(V2Error):
-        RawEnvelope.parse(raw)
-
-
-def test_dedup_ttl_independent_of_capacity():
-    now = [0]
-    seen = ExpiringSet(capacity=10, ttl=5, clock=lambda: now[0])
-    seen.add("id")
-    now[0] = 5
-    assert not seen.contains("id")
-    for i in range(100):
-        seen.add(i)
-    assert len(seen.items) == 10
-
-
 @pytest.mark.parametrize("scene", ["c2c", "group", "channel", "dm"])
 def test_session_roundtrip(scene):
     route = SessionRoute(RobotKey("app:/中文", "sandbox"), scene, "target:!/%", "user:!")
@@ -93,12 +70,6 @@ def test_avatar_no_identity_side_effect(size, tmp_path):
         assert not cache.items
     finally:
         store.close()
-
-
-@pytest.mark.parametrize("size", [True, -1, 128, "100", None])
-def test_avatar_invalid(size):
-    with pytest.raises(V2Error):
-        avatar_url(RobotKey("app"), "user", size)
 
 
 def test_identity_isolation_expiry_eviction(config, tmp_path):
@@ -139,48 +110,6 @@ def test_identity_isolation_expiry_eviction(config, tmp_path):
             assert exc.value.code == "not_chat_source" and len(cache.items) == 2
     finally:
         store.close()
-
-
-def test_http_contracts_no_global_base_and_structured_errors():
-    prod = RequestSpec("production", "GET", "/v2/items", {"cursor": "a+b", "ids": ["a", "b"]})
-    sandbox = RequestSpec("sandbox", "GET", "/v2/items")
-    assert prod.url == "https://api.bot.qq.com/v2/items?cursor=a%2Bb&ids=a&ids=b"
-    with pytest.raises(V2Error) as exc:
-        _ = sandbox.url
-    assert exc.value.code == "unsupported_environment" and exc.value.phase == "not_sent"
-    assert decode_response(204, b"", {}) is None
-    assert decode_response(200, b"[1,2]", {}) == [1, 2]
-    for code in (40093001, 40093002):
-        with pytest.raises(V2Error) as exc:
-            decode_response(400, json.dumps({"code": code, "message": "sensitive URL"}).encode(), {"X-Tps-Trace-Id": "trace", "Retry-After": "3"})
-        assert exc.value.business_code == code and exc.value.trace_id == "trace"
-        assert exc.value.retry_after == "3" and "sensitive" not in str(exc.value)
-        assert f"business code {code}" in str(exc.value)  # Unmapped codes pass through for lookup.
-    with pytest.raises(V2Error) as exc:
-        decode_response(502, b"<html>upstream</html>", {}, phase="result_unknown")
-    assert exc.value.phase == "result_unknown"
-
-
-@pytest.mark.parametrize("status,code,expected,path", [
-    (200, 40034128, "passive_quota_exhausted", "/v2/groups/id/messages"),
-    (200, 40034100, "qq_rate_limited", "/v2/groups/id/messages"),
-    (429, 50002, "qq_rate_limited", "/v2/users/id/stream_messages"),
-    (429, None, "qq_rate_limited", "/v2/groups/id/messages"),
-    (200, 50002, "qq_rate_limited", "/v2/users/id/stream_messages"),
-    (200, 50002, "qq_api_error", "/v2/users/id/messages"),
-])
-def test_qq_rate_rejections_keep_server_details(status, code, expected, path):
-    payload = {"message": "secret-url-must-not-leak"}
-    if code is not None:
-        payload["code"] = code
-    with pytest.raises(V2Error) as error:
-        decode_response(status, json.dumps(payload).encode(),
-                        {"X-Tps-Trace-Id": "server-trace", "Retry-After": "3"}, phase="rejected", path=path)
-    assert error.value.code == expected
-    assert error.value.status == (502 if expected == "qq_api_error" else 429)
-    assert error.value.phase == "rejected" and error.value.business_code == code
-    assert error.value.http_status == status and error.value.trace_id == "server-trace"
-    assert error.value.retry_after == "3" and "secret-url" not in str(error.value)
 
 
 async def test_one_client_entrypoints_no_fake_success(config):

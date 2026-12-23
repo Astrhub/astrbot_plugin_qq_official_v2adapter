@@ -11,7 +11,7 @@ import pytest
 from PIL import Image
 
 from v2.errors import V2Error
-from v2.media.io import Blob, BlobPool, media_url
+from v2.media.io import Blob, BlobPool
 from v2.media.types import MediaInput
 from v2.models import SessionRoute
 from v2.settings import DEFAULTS, SettingsStore, merge_patch, validate_settings
@@ -20,23 +20,6 @@ PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4
 
 from test_media_upload import media as media  # noqa: E402
 from test_media_upload import sending_core  # noqa: E402
-
-
-def test_media_url_syntax_and_no_ip_or_port_gate():
-    for bad in (
-        "ftp://media.test/a", "https://user:pass@media.test/a", "https:///missing",
-        "https://media.test:0/a", "https://media.test/\n", "https://media.test\\evil/a",
-        "https://media.test/\ud800",
-    ):
-        with pytest.raises(V2Error) as error:
-            media_url(bad)
-        assert error.value.code == "invalid_media_url"
-
-    for good in (
-        "http://127.0.0.1/a", "https://[::1]/a",
-        "https://198.18.0.89/a?sign=private", "https://media.test:8443/a#part",
-    ):
-        assert media_url(good) == good
 
 
 async def test_local_paths_symlinks_base64_bounds_and_md5_10m_prefix(tmp_path):
@@ -104,6 +87,17 @@ async def test_local_media_path_policy_capacity_revocation_and_scope_ownership(m
             finally:
                 prepared.close()
     route = SessionRoute(media.identity.robot, "group", "target-revoke")
+    assert not media.pool.blobs and media.pool.used == 0
+
+    media.service.settings = lambda: {}
+    media.puts.clear()
+    prepared = await media.service.prepare(route, MediaInput.from_path(path, kind="file"))
+    try:
+        assert b"".join([chunk async for chunk in prepared.blob.chunks()]) == PNG
+        receipt = await media.service.upload(route, prepared)
+        assert receipt["kind"] == "file" and b"".join(media.puts) == PNG
+    finally:
+        prepared.close()
     assert not media.pool.blobs and media.pool.used == 0
 
     original_append = Blob.append

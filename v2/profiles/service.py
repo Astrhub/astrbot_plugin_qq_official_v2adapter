@@ -3,8 +3,9 @@
 import asyncio
 import json
 
+from qq_v2_sdk.api.groups import GroupReads
+
 from ..errors import V2Error
-from ..sdk.api.groups import GroupReads
 from ..sdk.identifiers import text_id
 
 

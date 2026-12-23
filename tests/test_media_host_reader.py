@@ -89,7 +89,7 @@ async def test_hardlinks_and_parent_paths_read_regular_targets(tmp_path):
     pool = io.BlobPool(tmp_path / "spool")
     try:
         for value in (path, alias, directory / ".." / "files" / "sample"):
-            blob = await pool.load(str(value), max_bytes=100)
+            blob = await pool.load(value, max_bytes=100)
             assert blob.read(0, 100) == b"file"
             blob.close()
         assert path.read_bytes() == alias.read_bytes() == b"file"
@@ -113,7 +113,7 @@ async def test_nonregular_missing_empty_and_oversize_never_enter_host(tmp_path, 
     try:
         for value in (tmp_path, fifo, alias, tmp_path / "missing", empty, large, "/dev/null"):
             with pytest.raises(V2Error):
-                await pool.load(str(value), max_bytes=100)
+                await pool.load(value, max_bytes=100)
             assert not pool.blobs and pool.used == 0
     finally:
         pool.close()

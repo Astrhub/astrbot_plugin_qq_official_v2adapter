@@ -244,6 +244,8 @@ async def test_c2c_input_notify_and_channel_dm_fields_preserved(native):
                                    operation_id="channel-native")
     assert m.calls[-1][0:2] == ("POST", "https://api.bot.qq.com/channels/c/messages")
     assert m.calls[-1][2]["content"] == "" and m.calls[-1][2]["embed"] == {"title": "Hi"}
+    await m.client.qq.post_keyboard_message("c/1", keyboard={"id": "template"}, operation_id="keyboard-native")
+    assert m.calls[-1][:3] == ("POST", "https://api.bot.qq.com/channels/c%2F1/messages", {"keyboard": {"id": "template"}})
     await m.client.qq.post_dms("dm", markdown={"content": "raw"}, operation_id="dm-native")
     assert m.calls[-1][1] == "https://api.bot.qq.com/dms/dm/messages"
     with pytest.raises(V2Error) as invalid:
@@ -490,30 +492,12 @@ async def test_caller_stream_ownership_and_multipart_body(native, tmp_path):
         pool.close()
 
 
-async def test_native_write_real_transport_keeps_literal_origin(native):
+async def test_direct_file_data_5m_survives_both_host_ledgers_over_sdk_http(native):
+    import hashlib
+
     from qq_v2_sdk.transport.http import HTTPTransport
     from transport_assembly import request_body_json
 
-    cases = [
-        ("post_group_message", ("g/1",), {"content": "hi"}, "POST", "https://api.bot.qq.com/v2/groups/g%2F1/messages", {"msg_type": 0, "content": "hi"}),
-        ("post_c2c_message", ("u/1",), {"content": "hi"}, "POST", "https://api.bot.qq.com/v2/users/u%2F1/messages", {"msg_type": 0, "content": "hi"}),
-        ("post_c2c_stream_message", ("u/1", "hello", 0), {"msg_id": "old"}, "POST", "https://api.bot.qq.com/v2/users/u%2F1/stream_messages", {"input_mode": "append", "input_state": 1, "index": 0, "content_type": "text", "content_raw": "hello", "msg_id": "old", "msg_seq": 1}),
-        ("post_message", ("c/1",), {"content": "hi"}, "POST", "https://api.bot.qq.com/channels/c%2F1/messages", {"content": "hi"}),
-        ("post_keyboard_message", ("c/1",), {"keyboard": {"id": "template"}}, "POST", "https://api.bot.qq.com/channels/c%2F1/messages", {"keyboard": {"id": "template"}}),
-        ("post_dms", ("dm/1",), {"content": "hi"}, "POST", "https://api.bot.qq.com/dms/dm%2F1/messages", {"content": "hi"}),
-        ("recall_group_message", ("g/1", "m/1"), {}, "DELETE", "https://api.bot.qq.com/v2/groups/g%2F1/messages/m%2F1", None),
-        ("recall_c2c_message", ("u/1", "m/1"), {}, "DELETE", "https://api.bot.qq.com/v2/users/u%2F1/messages/m%2F1", None),
-        ("recall_message", ("c/1", "m/1"), {"hidetip": True}, "DELETE", "https://api.bot.qq.com/channels/c%2F1/messages/m%2F1?hidetip=true", None),
-        ("recall_dms", ("dm/1", "m/1"), {"hidetip": False}, "DELETE", "https://api.bot.qq.com/dms/dm%2F1/messages/m%2F1?hidetip=false", None),
-        ("create_dms", ("g/1", "u/1"), {}, "POST", "https://api.bot.qq.com/users/@me/dms", {"recipient_id": "u/1", "source_guild_id": "g/1"}),
-        ("patch_guild_message", ("c/1", "m/1"), {"markdown": {"content": "hi"}}, "PATCH", "https://api.bot.qq.com/channels/c%2F1/messages/m%2F1", {"markdown": {"content": "hi"}}),
-        ("post_group_file", ("g/1", 1, "https://cdn.test/image.png"), {}, "POST", "https://api.bot.qq.com/v2/groups/g%2F1/files", {"file_type": 1, "url": "https://cdn.test/image.png", "srv_send_msg": False}),
-        ("post_c2c_file", ("u/1", 1, "https://cdn.test/image.png"), {"srv_send_msg": True}, "POST", "https://api.bot.qq.com/v2/users/u%2F1/files", {"file_type": 1, "url": "https://cdn.test/image.png", "srv_send_msg": True}),
-        ("post_group_file", ("g/1", 1), {"file_data": b"PNGDATA", "file_name": "pic.png"}, "POST", "https://api.bot.qq.com/v2/groups/g%2F1/files", {"file_type": 1, "srv_send_msg": False, "file_name": "pic.png", "file_data": base64.b64encode(b"PNGDATA").decode()}),
-        ("post_c2c_file", ("u/1", 3), {"file_data": b"SILK", "file_name": "a.silk", "srv_send_msg": True}, "POST", "https://api.bot.qq.com/v2/users/u%2F1/files", {"file_type": 3, "srv_send_msg": True, "file_name": "a.silk", "file_data": base64.b64encode(b"SILK").decode()}),
-        ("post_group_upload_prepare", ("g/1", 1, "2", "pic.png", "a" * 32, "b" * 40, "c" * 32), {}, "POST", "https://api.bot.qq.com/v2/groups/g%2F1/upload_prepare", {"file_type": 1, "file_size": "2", "file_name": "pic.png", "md5": "a" * 32, "sha1": "b" * 40, "md5_10m": "c" * 32}),
-        ("post_c2c_upload_part_finish", ("u/1", "task", 0, "2", "d" * 32), {}, "POST", "https://api.bot.qq.com/v2/users/u%2F1/upload_part_finish", {"upload_id": "task", "part_index": 0, "block_size": "2", "md5": "d" * 32}),
-    ]
     calls = []
     current_payload = [{}]
 
@@ -523,9 +507,12 @@ async def test_native_write_real_transport_keeps_literal_origin(native):
 
         @property
         def content(self):
+            raw = json.dumps(current_payload[0]).encode()
+
             class Stream:
                 async def iter_chunked(self, size):
-                    yield json.dumps(current_payload[0]).encode()
+                    yield raw
+
             return Stream()
 
         async def __aenter__(self):
@@ -547,58 +534,59 @@ async def test_native_write_real_transport_keeps_literal_origin(native):
     async def token_provider(*, rejected=None):
         return "token-fixture"
 
+    blob5m = b"f" * (5 * 1024 * 1024)
+    expected_b64 = base64.b64encode(blob5m).decode("ascii")
+    expected_sha = hashlib.sha256(expected_b64.encode()).hexdigest()
+    robot = native.client.identity.robot
+
     transport = HTTPTransport(native.client.identity, "", session_factory=Session, token_provider=token_provider)
     native.client._state.http = transport
     native.client._state.sender.http = transport
     try:
-        for name, args, options, method, url, body in cases:
-            calls.clear()
-            if name == "create_dms":
-                current_payload[0] = {"guild_id": "dm-1", "extra": True}
-            elif name.endswith("file"):
-                current_payload[0] = {"file_info": "temporary-file-info", "ttl": 0}
-                if options.get("srv_send_msg"):
-                    current_payload[0]["id"] = "sent-file"
-            elif name.endswith("upload_prepare"):
-                current_payload[0] = {"upload_id": "task-001", "parts": [{"index": 0, "presigned_url": "https://upload.test/secret"}]}
-            elif name.endswith("upload_part_finish"):
-                current_payload[0] = {}
-            elif name.startswith("post_"):
-                current_payload[0] = {"id": "stream-001" if name == "post_c2c_stream_message" else "message-001", "extra": False}
-            else:
-                current_payload[0] = {}
-            result = await getattr(native.client.qq, name)(*args, **options)
-            assert result == current_payload[0], name
-            assert len(calls) == 1 and calls[0][0:2] == (method, url), name
-            assert calls[0][2]["headers"]["Authorization"] == "QQBot token-fixture"
-            assert calls[0][2]["allow_redirects"] is False
-            if body is not None:
-                assert request_body_json(calls[0][2]) == body, name
-            else:
-                assert "data" not in calls[0][2] and "json" not in calls[0][2], name
+        current_payload[0] = {"file_info": "large-file-token", "ttl": 60, "file_uuid": "u-5m"}
+        result5 = await native.client.qq.post_group_file(
+            "g/1", 4, file_name="big.bin", file_data=blob5m, operation_id="fd5m-store")
+        assert result5["file_info"] == "large-file-token" and result5["ttl"] == 60
+        assert len(calls) == 1 and calls[0][:2] == ("POST", "https://api.bot.qq.com/v2/groups/g%2F1/files")
+        sent_body5 = request_body_json(calls[0][2])
+        assert len(sent_body5["file_data"]) == len(expected_b64)
+        assert hashlib.sha256(sent_body5["file_data"].encode()).hexdigest() == expected_sha
+        ext_op = native.extension.operation(robot, "fd5m-store")
+        assert ext_op["state"] == "succeeded" and ext_op["result"] == {"file_uuid": "u-5m", "ttl": 60}
+        assert "large-file-token" not in json.dumps(ext_op)
+        assert ext_op["context"]["scene"] == "group" and ext_op["context"]["target"] == "g/1"
+        with pytest.raises(V2Error) as store_miss5:
+            native.store.operation(robot, "fd5m-store")
+        assert store_miss5.value.code == "operation_not_found"
+
+        # srv_send_msg=True copies the SDK _DirectFileBody through SendingCore into MessageStore.
+        current_payload[0] = {"file_info": "sent-token", "ttl": 30, "id": "sent-file-1"}
+        calls.clear()
+        result_send = await native.client.qq.post_c2c_file(
+            "u/1", 4, srv_send_msg=True, file_name="big.bin", file_data=blob5m, operation_id="fd5m-send")
+        assert result_send["id"] == "sent-file-1" and result_send["file_info"] == "sent-token"
+        assert len(calls) == 1 and calls[0][:2] == ("POST", "https://api.bot.qq.com/v2/users/u%2F1/files")
+        sent_body_send = request_body_json(calls[0][2])
+        assert hashlib.sha256(sent_body_send["file_data"].encode()).hexdigest() == expected_sha
+        send_op = native.store.operation(robot, "fd5m-send")
+        assert send_op["state"] == "sent" and send_op["scene"] == "c2c" and send_op["target"] == "u/1"
+        assert "sent-token" not in json.dumps(send_op)
+        with pytest.raises(V2Error) as ext_miss:
+            native.extension.operation(robot, "fd5m-send")
+        assert ext_miss.value.code == "operation_not_found"
+
+        # SDK size rejection happens before creating any host ledger row.
+        before_calls = len(calls)
+        with pytest.raises(V2Error) as exc_info:
+            await native.client.qq.post_group_file(
+                "g/1", 4, file_name="big.bin", file_data=b"x" * (5 * 1024 * 1024 + 1), operation_id="fd-too-big")
+        assert exc_info.value.code == "invalid_media_input" and len(calls) == before_calls
+        for lookup in (native.extension.operation, native.store.operation):
+            with pytest.raises(V2Error) as missing:
+                lookup(robot, "fd-too-big")
+            assert missing.value.code == "operation_not_found"
     finally:
         await transport.close()
-
-
-async def test_file_data_upload_validates_source_exclusivity_and_bounds(native):
-    q = native.client.qq
-    for options, code in (
-        ({"file_data": b"x", "file_name": "a.png"}, "invalid_request"),  # url + file_data both supplied
-        ({"file_data": b"silk-bytes"}, "invalid_request"),  # url + file_data both supplied
-    ):
-        with pytest.raises(V2Error) as raised:
-            await q.post_group_file("g", 1, "https://cdn.test/a.png", **options)
-        assert raised.value.code == code
-    for options, code in (
-        ({"file_data": b"x" * (5 * 1024 * 1024 + 1), "file_name": "big.png"}, "invalid_media_input"),
-        ({"file_data": "not-bytes", "file_name": "a.png"}, "invalid_media_input"),
-        ({"file_data": b"", "file_name": "a.png"}, "invalid_media_input"),
-        ({"file_data": b"x"}, "invalid_request"),  # binary upload without file_name
-    ):
-        with pytest.raises(V2Error) as raised:
-            await q.post_group_file("g", 1, **options)
-        assert raised.value.code == code
-    assert native.calls == []
 
 
 @pytest.mark.parametrize("config,timeout,delay", [

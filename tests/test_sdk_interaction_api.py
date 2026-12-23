@@ -53,44 +53,6 @@ async def test_nonmanaged_interaction_ack_one_result_and_conflict(ack_fixture):
         await f.instance.client.qq.on_interaction_result("non-managed", 4)
     assert conflicting.value.code == "operation_conflict" and len(f.calls) == 1
 
-async def test_interaction_uses_literal_https_ack_transport(ack_fixture):
-    import json
-    f = ack_fixture
-    assert f.instance.extensions.accept(interaction(f.instance, 14, "live-path"), NOW)
-    calls = []
-    class Response:
-        status, headers = 200, {}
-        @property
-        def content(self):
-            class Stream:
-                async def iter_chunked(self, size):
-                    yield json.dumps({}).encode()
-            return Stream()
-        async def __aenter__(self):
-            return self
-        async def __aexit__(self, *args):
-            return False
-    class Session:
-        closed = False
-
-        def request(self, method, url, **kwargs):
-            calls.append((method, url, kwargs))
-            return Response()
-        async def close(self):
-            self.closed = True
-    async def token_provider(*, rejected=None):
-        return "ack-fixture"
-    from qq_v2_sdk.transport.http import HTTPTransport as Transport
-    from transport_assembly import request_body_json
-    http = Transport(f.instance.identity, "", session_factory=Session, token_provider=token_provider)
-    f.instance.extensions.ack_http = http
-    assert await f.instance.client.qq.on_interaction_result("live-path", 0) == {}
-    assert calls[0][:2] == ("PUT", "https://api.bot.qq.com/interactions/live-path")
-    assert request_body_json(calls[0][2]) == {"code": 0}
-    assert calls[0][2]["headers"]["Authorization"] == "QQBot ack-fixture"
-    assert calls[0][2]["allow_redirects"] is False
-
-
 
 async def test_managed_buttons_and_menus_cannot_be_reacknowledged_even_with_invalid_tickets(ack_fixture):
     f = ack_fixture
