@@ -254,7 +254,7 @@ async function openOverviewPage(cdp) {
   const deadline = Date.now() + 15000;
   for (;;) {
     const r = await cdp.send("Runtime.evaluate", {
-      expression: `location.href === ${JSON.stringify(targetUrl)} && document.readyState === "complete" && Boolean(document.querySelector("#app") && document.body.innerText.includes("运行与网关状态"))`,
+      expression: `location.protocol === "file:" && document.readyState === "complete" && Boolean(document.querySelector("#app") && document.body.innerText.includes("运行与网关状态"))`,
       returnByValue: true,
     });
     if (r.result && r.result.value === true) break;
