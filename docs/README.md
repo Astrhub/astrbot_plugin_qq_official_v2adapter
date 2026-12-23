@@ -6,15 +6,16 @@
 - 维护本适配器、修复传输/投递问题的贡献者；
 - 需要使用原生 V2 SDK、事件订阅或进程内兼容调用的集成开发者。
 
-## 官方协议资料
+## 官方协议与 SDK 资料
 
+- [`qq-v2-sdk` 官方文档](https://qq-v2-sdk.astrhub.org/)：SDK 自身的客户端用法、HTTP 接口目录、方法与事件功能说明。本仓库文档只记录适配器自身负责和维护的服务契约、宿主账本与平台边界，不重复维护 SDK 功能清单。
 - [QQ 官方 API V2 文档镜像](qqbot-wiki-v2/README.md)：198 页本地目录（2026-11-04 全量 192 页加 11-16 用户信息页；2026-12-02 增量更新变更记录和群消息撤回页；2026-12-17 增量新增 5 页、更新 4 页），查官方端点、字段、事件和变更记录；每页保留来源 URL 与抓取日期。
 
 ## 推荐阅读顺序
 
 1. [架构与数据流](development/architecture.md)：理解传输、持久收件、宿主投递和发送账本的关系。
 2. [连接、代次与配置](development/lifecycle-and-configuration.md)：理解实例身份、重载、WebSocket/Webhook 和 Pages 设置。
-3. [第三方插件接入示例](development/sdk.md)与[事件模型](development/events.md)：通过宿主服务注册表获取 QQ 接口，选择实例、保留事件来源并绑定消费方。
+3. [插件服务接入指南](development/sdk.md)与[事件模型](development/events.md)：通过宿主服务注册表获取 QQ 接口，选择实例、保留事件来源并绑定消费方。
 4. [发送、媒体与幂等](development/delivery-and-media.md)：处理回复来源、流式、上传、unknown 和操作状态。
 5. [扩展、按钮与托管面板](development/extensions.md)：接入按钮回调、托管面板与扩展插件群工具边界。
 6. [持久化与恢复](development/persistence-and-recovery.md)：理解账本、迁移和 unknown 的恢复边界。
@@ -36,7 +37,7 @@
 | 媒体与扩展 | `v2/media/`, `v2/extensions/`, `v2/panels.py` |
 | 管理页面 | `pages/control/`、`dash/`、`v2/web_api.py`、`v2/connections.py`、`v2/settings.py`、`v2/messaging/history.py` |
 | OneBot v11 兼容调用 | `v2/client.py`、`v2/onebot_profiles.py`、本地 `get_msg`/`get_forward_msg` |
-| 测试入口 | `tests/`, `scripts/test-isolated.sh`, `.github/workflows/tests.yml` |
+| 测试入口 | `tests/`, `scripts/test-isolated.sh`, `.github/workflows/tests.yml`, `.github/workflows/pyright.yml` |
 
 ## 稳定性边界
 

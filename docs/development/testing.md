@@ -42,17 +42,19 @@ CI 仅在 `main.py`、`api.py`、`v2`、`contract`、依赖或类型检查配置
 | 媒体 | `test_media_contract.py`, `test_media_boundary.py`, `test_media_faults.py`, `test_media_upload.py` |
 | 互动与管理 | `test_button_callbacks.py`, `test_extension_dispatch.py`, `test_management.py`, `test_group_tools_boundary.py` |
 | 进程内 OneBot 兼容 | `test_sdk_compat_dispatch.py`, `test_onebot_config_instances.py`, `test_sdk_onebot_profiles.py` |
-| Pages | `test_page.py`, `test_panel_config_routing.py`, `test_panel_resilience.py` |
+| Pages | `test_page.py`, `test_panel_ledger.py`, `test_panel_resilience.py`, `test_web_api.py` |
 
-Vue 控制页面的源码在 `dash/`，当前构建产物在迁移验证入口 `pages/test/index.html`。修改 `dash/` 后先执行：
+Vue 控制页面的源码在 `dash/`，正式构建产物是单文件页面 `pages/control/index.html`。修改 `dash/` 后执行：
 
 ```bash
 npm ci --prefix dash --ignore-scripts
 npm run build --prefix dash
-git diff --exit-code -- pages/test/index.html
+git diff --exit-code -- pages/control/index.html
 ```
 
-CI 会重复执行同一构建并拒绝未提交的产物漂移。`pages/test/_page.json` 只用于在宿主 Plugin Pages 中以验证页面打开 Vue 构建；正式控制台仍是 `pages/control/index.html`，迁移完成前不要把验证入口当作生产入口。
+如果界面变化需要同步更新 README 的桌面与手机预览图，在本机装有 Chrome/Chromium 时执行 `npm run build:previews --prefix dash`（或用 `CHROMIUM_PATH` 指定浏览器二进制），并一并提交 `docs/assets/` 下重新生成的 PNG。
+
+CI 会执行 `npm ci --prefix dash --ignore-scripts` 和 `npm run build --prefix dash`，检查 `pages/control/index.html` 无未提交的产物漂移，并校验 `README.md` 引用的两张预览 PNG 存在且 PNG 签名与尺寸有效（CI 不重新生成预览图）。
 
 ## 编写测试时的约束
 

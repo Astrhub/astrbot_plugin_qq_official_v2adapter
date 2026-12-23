@@ -239,8 +239,10 @@ astrbot_plugin_qq_official_v2adapter/
 ## 开发者文档
 
 - [QQ 官方 API V2 文档镜像（198 页，含 20261211 变更增量）](docs/qqbot-wiki-v2/README.md)
+- [qq-v2-sdk 官方文档](https://qq-v2-sdk.astrhub.org/)（SDK 自身的接口、方法与事件功能说明）
 - [开发者文档索引](docs/README.md)
-- [SDK 使用指南](docs/development/sdk.md)
+- [插件服务接入指南](docs/development/sdk.md)
+- [服务覆盖与兼容边界](docs/SDK_COVERAGE.md)
 - [Vue 控制页面与 SDK 集成](docs/development/vue-control-page.md)
 - [从平台 SDK 迁到插件服务](docs/development/sdk-migration.md)
 - [事件模型](docs/development/events.md)

@@ -100,7 +100,7 @@ function findChromium() {
 
   for (const dir of (process.env.PATH || "").split(path.delimiter)) {
     if (!dir) continue;
-    for (const name of ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"]) {
+    for (const name of ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome-headless-shell"]) {
       const candidate = path.join(dir, name);
       if (isExecutable(candidate)) return candidate;
     }
@@ -113,28 +113,42 @@ function findChromium() {
     path.join(home, "AppData/Local/ms-playwright"),
   ].filter(Boolean);
   const relBins = [
-    ["chrome-headless-shell-linux64/chrome-headless-shell", "chromium_headless_shell"],
-    ["chrome-linux64/chrome", "chromium"],
-    ["chrome-linux/chrome", "chromium"],
-    ["chrome-mac/Chromium.app/Contents/MacOS/Chromium", "chromium"],
+    ["chromium_headless_shell", [
+      "chrome-headless-shell-linux64/chrome-headless-shell",
+      "chrome-headless-shell-linux-arm64/chrome-headless-shell",
+      "chrome-headless-shell-mac/chrome-headless-shell",
+      "chrome-headless-shell-mac-arm64/chrome-headless-shell",
+      "chrome-headless-shell-win64/chrome-headless-shell.exe",
+    ]],
+    ["chromium", [
+      "chrome-linux64/chrome",
+      "chrome-linux/chrome",
+      "chrome-linux-arm64/chrome",
+      "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+      "chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium",
+      "chrome-mac/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+      "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+      "chrome-win/chrome.exe",
+      "chrome-win64/chrome.exe",
+    ]],
   ];
 
   const candidates = [];
   for (const root of cacheRoots) {
     if (!fs.existsSync(root)) continue;
     for (const entry of fs.readdirSync(root)) {
-      for (const [rel, prefix] of relBins) {
+      for (const [prefix, rels] of relBins) {
         if (!entry.startsWith(prefix)) continue;
-        const full = path.join(root, entry, rel);
-        if (isExecutable(full)) {
-          const ver = Number(entry.slice(prefix.length).replace(/^-/, "")) || 0;
-          candidates.push({ full, ver, headless: prefix === "chromium_headless_shell" });
+        const ver = Number(entry.slice(prefix.length).replace(/^-/, "")) || 0;
+        for (const rel of rels) {
+          const full = path.join(root, entry, rel);
+          if (isExecutable(full)) candidates.push({ full, ver });
         }
       }
     }
   }
   if (candidates.length) {
-    candidates.sort((a, b) => b.ver - a.ver || Number(a.headless) - Number(b.headless));
+    candidates.sort((a, b) => b.ver - a.ver);
     return candidates[0].full;
   }
 
@@ -227,6 +241,29 @@ async function readPngDimensions(file) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+async function openOverviewPage(cdp) {
+  const targetUrl = pathToFileURL(htmlPath).href;
+  await cdp.send("Emulation.setDeviceMetricsOverride", {
+    width: 1360,
+    height: 760,
+    deviceScaleFactor: 2,
+    mobile: false,
+  });
+  await cdp.send("Page.navigate", { url: targetUrl });
+
+  const deadline = Date.now() + 15000;
+  for (;;) {
+    const r = await cdp.send("Runtime.evaluate", {
+      expression: `location.protocol === "file:" && document.readyState === "complete" && Boolean(document.querySelector("#app") && document.body.innerText.includes("运行与网关状态"))`,
+      returnByValue: true,
+    });
+    if (r.result && r.result.value === true) break;
+    if (Date.now() > deadline) throw new Error("Control page did not finish initial load.");
+    await sleep(100);
+  }
+  await cdp.send("Runtime.evaluate", { expression: "document.fonts.ready", awaitPromise: true });
+}
+
 async function captureViewport(cdp, { width, height, outFile }) {
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width,
@@ -234,22 +271,20 @@ async function captureViewport(cdp, { width, height, outFile }) {
     deviceScaleFactor: 2,
     mobile: false,
   });
-  await cdp.send("Page.navigate", { url: pathToFileURL(htmlPath).href });
 
-  const deadline = Date.now() + 15000;
+  const deadline = Date.now() + 10000;
   for (;;) {
     const r = await cdp.send("Runtime.evaluate", {
-      expression: `Boolean(document.querySelector("#app") && document.body.innerText.includes("运行与网关状态"))`,
+      expression: `window.innerWidth === ${width} && document.documentElement.clientWidth === ${width} && Boolean(document.querySelector("#app") && document.body.innerText.includes("运行与网关状态"))`,
       returnByValue: true,
     });
     if (r.result && r.result.value === true) break;
-    if (Date.now() > deadline) throw new Error(`Page did not render expected overview content for ${outFile}`);
-    await sleep(150);
+    if (Date.now() > deadline) throw new Error(`Viewport ${width}px was not applied with overview content visible for ${outFile}`);
+    await sleep(100);
   }
 
   await cdp.send("Runtime.evaluate", { expression: "document.fonts.ready", awaitPromise: true });
-  await sleep(250);
-
+  await sleep(200);
   const box = await cdp.send("Runtime.evaluate", {
     expression: `(() => {
       const main = document.querySelector("main") || document.querySelector("#app");
@@ -293,6 +328,7 @@ async function main() {
       await cdp.send("Page.enable");
       await cdp.send("Runtime.enable");
       await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: MOCK_HOST_SCRIPT });
+      await openOverviewPage(cdp);
 
       fs.mkdirSync(outDir, { recursive: true });
       await captureViewport(cdp, { width: 1360, height: 760, outFile: path.join(outDir, "vue-control-preview-pc.png") });
