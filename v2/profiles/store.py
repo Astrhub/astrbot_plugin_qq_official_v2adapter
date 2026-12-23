@@ -9,8 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-from ..errors import V2Error
-from ..sdk.identifiers import text_id
+from qq_v2_sdk import V2Error, text_id
 
 
 def key_of(robot):

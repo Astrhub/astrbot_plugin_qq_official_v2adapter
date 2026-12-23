@@ -1,12 +1,12 @@
 """Generic IDs cannot fill missing scene-specific identities."""
 import pytest
 from astrbot.core.message.components import At, Reply
+from qq_v2_sdk import RawEnvelope
 from test_lifecycle import plugin_module as plugin_module
 from test_messaging_delivery import receiver as receiver
 from test_messaging_state import NOW, chat_payload
 
 from v2.messaging.convert import convert_chat
-from v2.protocol import RawEnvelope
 
 
 @pytest.mark.parametrize("event,field", [("GROUP_AT_MESSAGE_CREATE", "member_openid"), ("C2C_MESSAGE_CREATE", "user_openid")])

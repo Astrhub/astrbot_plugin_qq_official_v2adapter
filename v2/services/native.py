@@ -6,10 +6,9 @@ import math
 from functools import wraps
 
 from astrbot.core.message.components import ActionRow, Json
+from qq_v2_sdk import RequestSpec, V2Error, unsupported
 
 from ..client import ACTION_PARAMS, COMPAT_ACTIONS, LOCAL_ACTIONS
-from ..errors import V2Error, unsupported
-from ..protocol import RequestSpec
 from .native_contract import QQNative, QQOneBot
 
 __all__ = ["QQNative", "QQOneBot", "NativeService", "OneBotService"]

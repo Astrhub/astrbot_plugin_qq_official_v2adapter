@@ -4,12 +4,14 @@ import json
 from dataclasses import dataclass
 from urllib.parse import quote
 
-from astrbot.core.platform.button_interaction import BUTTON_CALLBACK_PREFIX, decode_button_callback
+from astrbot.core.platform.button_interaction import (
+    BUTTON_CALLBACK_PREFIX,
+    decode_button_callback,
+)
+from qq_v2_sdk import RequestSpec, V2Error
 
-from ..errors import V2Error
 from ..messaging.store import robot_key
 from ..models import text_id
-from ..protocol import RequestSpec
 from .callbacks import CallbackTickets, PortableButtonEvent
 from .events import ExtensionEvent
 from .keyboard import TicketStore, make_keyboard

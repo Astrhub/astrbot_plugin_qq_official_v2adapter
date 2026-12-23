@@ -32,7 +32,7 @@
 | 入站收件与宿主投递 | `v2/transport/inbox.py`, `v2/messaging/delivery.py`, `v2/messaging/convert.py` |
 | 发送与来源 | `v2/messaging/outbound.py`, `v2/messaging/reply.py`, `v2/messaging/store.py` |
 | 插件间服务与类型声明 | `v2/services/`、`contract/<服务名>/__init__.pyi` |
-| 平台 SDK 与事件 | `v2/sdk/`, `v2/client.py`, `v2/event.py` |
+| 平台原生接口与事件 | `v2/client.py`, `v2/native_policy.py`, `v2/sdk/ingress.py`, `v2/event.py` |
 | 媒体与扩展 | `v2/media/`, `v2/extensions/`, `v2/panels.py` |
 | 管理页面 | `pages/control/`、`dash/`、`v2/web_api.py`、`v2/connections.py`、`v2/settings.py`、`v2/messaging/history.py` |
 | OneBot v11 兼容调用 | `v2/client.py`、`v2/onebot_profiles.py`、本地 `get_msg`/`get_forward_msg` |

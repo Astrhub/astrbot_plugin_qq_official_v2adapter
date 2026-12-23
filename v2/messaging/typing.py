@@ -2,9 +2,9 @@
 import asyncio
 from urllib.parse import quote
 
-from ..errors import V2Error, unsupported
+from qq_v2_sdk import RequestSpec, V2Error, unsupported
+
 from ..extensions.state import digest
-from ..protocol import RequestSpec
 from .outbound import AMBIGUOUS_CODES, EXPIRED_CODES
 from .reply import ACTIVE_FALLBACK_CODES, definite_source_rejection
 

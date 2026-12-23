@@ -1,9 +1,9 @@
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import V2Error
 from test_messaging_state import NOW
 
-from v2.errors import V2Error
 from v2.extensions.events import ExtensionEvent
 from v2.messaging.store import MessageStore
 from v2.models import InstanceKey, SessionRoute

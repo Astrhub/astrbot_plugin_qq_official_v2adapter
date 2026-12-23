@@ -13,11 +13,11 @@ import qrcode
 from astrbot.api import logger
 from astrbot.core.utils.http_ssl import build_ssl_context_with_certifi
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from qq_v2_sdk import V2Error
+from qq_v2_sdk.protocol import openapi_base
 from qq_v2_sdk.transport.http import HTTPTransport, retry_delay
 
-from .errors import V2Error
 from .models import InstanceKey
-from .protocol import openapi_base
 
 PORTAL = "https://q.qq.com"
 ACTIVE = {"creating", "pending", "ready_to_commit"}

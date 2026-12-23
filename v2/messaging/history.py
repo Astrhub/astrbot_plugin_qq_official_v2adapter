@@ -18,8 +18,8 @@ from astrbot.core.message.components import (
     Unknown,
     Video,
 )
+from qq_v2_sdk import V2Error
 
-from ..errors import V2Error
 from ..models import text_id
 from .convert import attachment_component, author_nickname
 

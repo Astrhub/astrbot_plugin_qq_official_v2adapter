@@ -3,9 +3,9 @@
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import V2Error
 
 from v2.client import ClientState, V2Client
-from v2.errors import V2Error
 from v2.extensions.state import ExtensionStore
 from v2.messaging.outbound import SendingCore
 from v2.messaging.store import MessageStore

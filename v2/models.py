@@ -7,11 +7,11 @@ from uuid import uuid4
 
 from astrbot.core.platform.message_session import MessageSession
 from astrbot.core.platform.message_type import MessageType
+from qq_v2_sdk import V2Error
 from qq_v2_sdk.identifiers import text_id
 from qq_v2_sdk.protocol import RobotKey
 
 from .connection_config import normalize_connection
-from .errors import V2Error
 
 __all__ = ("SCENES", "InstanceKey", "RobotKey", "SessionRoute", "text_id")
 

@@ -2,8 +2,9 @@ import copy
 import json
 import time
 
+from qq_v2_sdk import RawEnvelope
+
 from v2.models import InstanceKey
-from v2.protocol import RawEnvelope
 
 
 async def exercise_inbox_recovery(owner, instance, client, prefix, headers, boot, api_key, auth):

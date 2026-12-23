@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import V2Error
 
 from v2.client import (
     ACTION_PARAMS,
@@ -11,8 +12,12 @@ from v2.client import (
     ClientState,
     V2Client,
 )
-from v2.errors import V2Error
-from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, IdentityView, MessageStore, robot_key
+from v2.messaging.store import (
+    MESSAGE_POLICY_DEFAULTS,
+    IdentityView,
+    MessageStore,
+    robot_key,
+)
 from v2.models import InstanceKey, RobotKey
 from v2.profiles.service import Profiles
 from v2.profiles.store import ProfileStore
@@ -169,13 +174,13 @@ def test_scoped_sender_at_and_known_reply_names_do_not_change_original_payload(t
     import copy
 
     from astrbot.core.message.components import At, Reply
+    from qq_v2_sdk import RawEnvelope
     from test_messaging_state import NOW, chat_payload
 
     from v2.messaging.convert import convert_chat
     from v2.models import InstanceKey, RobotKey
     from v2.profiles.display import enrich_chat
     from v2.profiles.store import ProfileStore
-    from v2.protocol import RawEnvelope
 
     for idx, (sender, quoted) in enumerate((("user-one", "quote-one"), ("000123", "000456"))):
         identity = InstanceKey("p", RobotKey("appid"))

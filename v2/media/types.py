@@ -1,8 +1,6 @@
 """Explicit input policy; a chat string alone never authorizes a local read."""
 from astrbot.core.message.components import File, Image, Record, Video
-from qq_v2_sdk import FilePart, MediaInput
-
-from ..errors import V2Error
+from qq_v2_sdk import FilePart, MediaInput, V2Error
 
 __all__ = ("FilePart", "MediaInput", "native_media_input")
 

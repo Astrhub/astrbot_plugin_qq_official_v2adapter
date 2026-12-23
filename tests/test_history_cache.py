@@ -1,14 +1,12 @@
 import sqlite3
-from importlib import import_module
 
 import pytest
+from qq_v2_sdk import RawEnvelope, V2Error
 from test_lifecycle import plugin_module as plugin_module
 from test_messaging_delivery import receiver as receiver
 from test_messaging_state import NOW, chat_payload, observed
 
-from v2.errors import V2Error
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore
-from v2.protocol import RawEnvelope
 
 
 @pytest.fixture
@@ -122,7 +120,7 @@ def test_reference_cache_evicts_oldest_and_misses_fail_explicitly(cache, config)
 
 async def test_cache_admission_failure_does_not_duplicate_queued_event(receiver, plugin_module):
     owner, instance = receiver
-    error_type = import_module(plugin_module.__package__ + ".v2.errors").V2Error
+    error_type = V2Error
     clock = [NOW]
     owner.messages.clock = owner.inbox.clock = lambda: clock[0]
     owner.messages.source_capacity = 1

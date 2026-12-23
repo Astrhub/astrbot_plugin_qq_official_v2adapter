@@ -11,17 +11,17 @@ from astrbot.core.star.filter.platform_adapter_type import (
     PlatformAdapterTypeFilter,
 )
 from astrbot.core.star.star_handler import EventType, StarHandlerMetadata
+from qq_v2_sdk import V2Error
 
 from v2.commands import (
     PANEL_MENU_DESCRIPTION,
     PANEL_MENU_ID,
     collect_catalog,
-    official_length,
     layout_preview,
+    official_length,
     panel_preview,
     validate_panel_payload,
 )
-from v2.errors import V2Error
 from v2.settings import (
     DEFAULTS,
     SettingsStore,

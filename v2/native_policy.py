@@ -3,7 +3,14 @@
 from copy import deepcopy
 from uuid import uuid4
 
-from qq_v2_sdk import media_url, official_tuwen_card, text_id
+from qq_v2_sdk import (
+    RequestSpec,
+    V2Error,
+    media_url,
+    not_ready,
+    official_tuwen_card,
+    text_id,
+)
 from qq_v2_sdk.api.group_admin import ids, partial_blacklist, removal_result, timestamp
 from qq_v2_sdk.api.guild_admin import (
     mute_batch_response,
@@ -19,9 +26,7 @@ from qq_v2_sdk.api.messages import fields, source_fields
 from qq_v2_sdk.api.reads import page_cursor, page_limit, segment
 from qq_v2_sdk.identifiers import child_operation_id
 
-from .errors import V2Error, not_ready
 from .media.upload_handle import NativeUploadHandle
-from .protocol import RequestSpec
 
 __all__ = ("NativeHostPolicy",)
 

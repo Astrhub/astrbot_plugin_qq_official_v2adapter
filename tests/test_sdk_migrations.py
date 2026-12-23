@@ -4,8 +4,8 @@ import asyncio
 import sqlite3
 
 import pytest
+from qq_v2_sdk import V2Error
 
-from v2.errors import V2Error
 from v2.extensions.state import ExtensionStore
 from v2.messaging.store import MessageStore, robot_key
 from v2.models import RobotKey, SessionRoute

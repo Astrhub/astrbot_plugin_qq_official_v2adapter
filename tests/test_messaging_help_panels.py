@@ -4,13 +4,13 @@ from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
+from qq_v2_sdk import V2Error
 from qq_v2_sdk.transport.http import HTTPTransport
 from test_messaging_state import NOW
 from test_settings_commands import fixtures
 from transport_assembly import MappedSession, upstream
 
 from v2.commands import PANEL_MENU_ID, collect_catalog
-from v2.errors import V2Error
 from v2.extensions.state import ExtensionStore
 from v2.help import node_token, render_help, text_link
 from v2.messaging.store import MessageStore, robot_key
@@ -278,10 +278,10 @@ def routed_panels(panel_env, monkeypatch):
     from astrbot.core.platform.message_type import MessageType
     from astrbot.core.star.context import Context
     from astrbot.core.umop_config_router import UmopConfigRouter
+    from qq_v2_sdk import RawEnvelope
     from test_messaging_state import NOW, chat_payload
 
     from v2.messaging.convert import convert_chat
-    from v2.protocol import RawEnvelope
 
     e = panel_env
     default = {"wake_prefix": ["/"], "plugin_set": ["*"]}

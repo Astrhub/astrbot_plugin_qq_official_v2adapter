@@ -3,8 +3,8 @@ import sqlite3
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import V2Error
 
-from v2.errors import V2Error
 from v2.models import InstanceKey, RobotKey
 from v2.profiles.service import Profiles
 from v2.profiles.store import DEFAULT_PROFILE_POLICY, ProfileStore

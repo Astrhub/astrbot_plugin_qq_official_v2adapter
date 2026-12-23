@@ -6,10 +6,10 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import V2Error
 
 from v2.adapter import V2Adapter
 from v2.client import ClientState, V2Client
-from v2.errors import V2Error
 from v2.models import InstanceKey, RobotKey
 from v2.onebot_profiles import OneBotProfiles
 from v2.profiles.service import Profiles

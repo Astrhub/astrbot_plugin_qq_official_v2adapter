@@ -5,9 +5,8 @@ from urllib.parse import urlsplit
 
 from astrbot.core.message.components import ActionRow, Button, Json
 from astrbot.core.platform.button_interaction import encode_button_callback
-from qq_v2_sdk import official_tuwen_card
+from qq_v2_sdk import official_tuwen_card, unsupported
 
-from ..errors import unsupported
 from ..media.types import MediaInput, native_media_input
 from ..models import text_id
 from .outbound import build_body, invalid

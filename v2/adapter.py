@@ -9,7 +9,9 @@ from astrbot.api import logger
 from astrbot.core.platform.platform import Platform, PlatformStatus
 from astrbot.core.platform.platform_metadata import PlatformMetadata
 from astrbot.core.utils.http_ssl import build_ssl_context_with_certifi
+from qq_v2_sdk import EventBus, RequestSpec, V2Error
 from qq_v2_sdk.api.groups import GroupReads
+from qq_v2_sdk.protocol import CHAT_EVENTS
 from qq_v2_sdk.transport.config import TransportConfig
 from qq_v2_sdk.transport.http import HTTPTransport
 from qq_v2_sdk.transport.shards import GatewayGroup, IdentifyBudget
@@ -23,7 +25,6 @@ from .connection_config import (
     normalize_connection,
     receiver_conflict,
 )
-from .errors import V2Error
 from .extensions.interactions import ExtensionDispatcher
 from .extensions.management import Management
 from .media.materials import MaterialLibrary
@@ -38,8 +39,6 @@ from .messaging.typing import TypingCore
 from .models import InstanceKey
 from .profiles.service import Profiles
 from .profiles.session_names import SessionDisplayNames
-from .protocol import CHAT_EVENTS, RequestSpec
-from .sdk.events import EventBus
 from .sdk.ingress import CoreConsumer
 from .transport.inbox import Ingress
 

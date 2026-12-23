@@ -4,13 +4,12 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import RequestSpec, V2Error
 
-from v2.errors import V2Error
 from v2.extensions.interactions import ExtensionDispatcher
 from v2.extensions.state import ExtensionStore, digest
 from v2.messaging.store import MessageStore, robot_key
 from v2.models import InstanceKey, RobotKey
-from v2.protocol import RequestSpec
 
 NOW = 10_000.0
 

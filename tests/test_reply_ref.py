@@ -8,17 +8,16 @@ from types import SimpleNamespace
 import pytest
 from astrbot.core.platform.platform_metadata import PlatformMetadata
 from astrbot.core.star.plugin_service import PluginServiceRegistry
+from qq_v2_sdk import RawEnvelope, V2Error
 from test_messaging_state import NOW, chat_payload
 from test_service_runtime import Instance, bind, publish
 
 from v2 import PLATFORM_TYPE
 from v2.client import V2Client
-from v2.errors import V2Error
 from v2.event import V2MessageEvent
 from v2.extensions.events import EventReplySource
 from v2.messaging.convert import ReplySource, convert_chat
 from v2.models import InstanceKey
-from v2.protocol import RawEnvelope
 from v2.services.runtime import Runtime
 
 

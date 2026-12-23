@@ -4,10 +4,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 from astrbot.core.platform import PlatformMetadata
+from qq_v2_sdk import V2Error
 from test_streaming import streaming as streaming
 
 from v2.client import V2Client
-from v2.errors import V2Error
 from v2.event import V2MessageEvent
 from v2.messaging.typing import TypingCore
 

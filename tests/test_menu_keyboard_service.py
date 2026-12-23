@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 from aiohttp import web
 from astrbot.core.star.star_handler import star_handlers_registry
+from qq_v2_sdk import V2Error
 from test_interactions import interaction
 from test_lifecycle import plugin_module as plugin_module
 from test_messaging_delivery import accept
@@ -19,7 +20,6 @@ from test_service_runtime import bind, publish
 from transport_assembly import MappedSession, upstream
 
 from v2.client import V2Client
-from v2.errors import V2Error
 from v2.extensions.events import EventReplySource
 from v2.messaging.store import robot_key
 from v2.services.extension import ExtensionService, QQExtension
@@ -90,7 +90,7 @@ async def keyboard_api(receiver):
         pkg = runtime.__class__.__module__.rsplit(".", 2)[0]
         modules = sys.modules
         service_cls = modules[pkg + ".services.extension"].ExtensionService
-        error_cls = modules[pkg + ".errors"].V2Error
+        error_cls = V2Error
         event_source_cls = modules[pkg + ".extensions.events"].EventReplySource
         client_cls = modules[pkg + ".client"].V2Client
         help_mod = modules[pkg + ".help"]

@@ -18,16 +18,15 @@ from astrbot.core.utils.quoted_message import (
     extract_quoted_message_images,
     extract_quoted_message_text,
 )
+from qq_v2_sdk import RawEnvelope, V2Error
 from test_host_message_compat import make_event
 from test_lifecycle import plugin_module as plugin_module
 from test_messaging_delivery import receiver as receiver
 from test_messaging_state import NOW, chat_payload
 from transport_assembly import upstream
 
-from v2.errors import V2Error
 from v2.messaging.convert import convert_chat
 from v2.models import InstanceKey
-from v2.protocol import RawEnvelope
 
 IMAGE_BYTES = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/hXcAAAAASUVORK5CYII="

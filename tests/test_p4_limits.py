@@ -2,6 +2,7 @@ import hashlib
 from datetime import UTC, datetime
 
 import pytest
+from qq_v2_sdk import V2Error
 from test_extension_dispatch import dispatch as dispatch
 from test_extension_dispatch import settle
 from test_interactions import interaction
@@ -9,7 +10,6 @@ from test_lifecycle import plugin_module as plugin_module
 from test_management import management as management
 from test_messaging_delivery import receiver as receiver
 
-from v2.errors import V2Error
 from v2.extensions.state import ExtensionStore, digest
 from v2.messaging.store import MessageStore, robot_key
 from v2.models import RobotKey

@@ -8,15 +8,15 @@ from astrbot.api import logger
 from astrbot.core.message.components import At, AtAll
 from astrbot.core.platform.astr_message_event import AstrMessageEvent
 from astrbot.core.platform.astrbot_message import Group
+from qq_v2_sdk import V2Error, unsupported
+from qq_v2_sdk.identifiers import child_operation_id
 
-from .errors import V2Error, unsupported
 from .extensions.events import EventReplySource
 from .media.service import FILE_TYPES
 from .media.types import MediaInput
 from .messaging.convert import ReplySource
 from .messaging.diagnostics import log_send_failure
 from .models import SessionRoute, text_id
-from .sdk.identifiers import child_operation_id
 
 
 def _chat_reply_ref(runtime, identity, route, source, actor):
@@ -144,8 +144,7 @@ class V2MessageEvent(AstrMessageEvent):
     async def send_card(self, text, keyboard):
         from astrbot.core.message.components import Plain
         from astrbot.core.message.message_event_result import MessageChain
-
-        from .errors import V2Error
+        from qq_v2_sdk import V2Error
         chain = MessageChain([Plain(text)]).use_markdown(True)
         try:
             result = await self.bot.send(self.route, chain, keyboard=keyboard)

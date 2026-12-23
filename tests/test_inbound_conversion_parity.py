@@ -10,12 +10,21 @@ import urllib.request
 
 import aiohttp
 import pytest
-from astrbot.core.message.components import At, File, Image, Plain, Record, Reply, Unknown, Video
+from astrbot.core.message.components import (
+    At,
+    File,
+    Image,
+    Plain,
+    Record,
+    Reply,
+    Unknown,
+    Video,
+)
+from qq_v2_sdk import RawEnvelope
 from test_messaging_state import NOW, chat_payload
 
 from v2.messaging.convert import convert_chat, decode_faces
 from v2.models import InstanceKey
-from v2.protocol import RawEnvelope
 
 EVENTS = (
     "GROUP_AT_MESSAGE_CREATE", "GROUP_MESSAGE_CREATE", "C2C_MESSAGE_CREATE",

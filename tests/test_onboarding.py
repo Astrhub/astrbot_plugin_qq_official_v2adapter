@@ -9,11 +9,11 @@ from types import SimpleNamespace
 import pytest
 from aiohttp import web
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from qq_v2_sdk import V2Error
 from qq_v2_sdk.transport.http import HTTPTransport
 from transport_assembly import MappedSession, StepClock, upstream
 
 from v2.connections import Connections
-from v2.errors import V2Error
 from v2.onboarding import Onboarding
 
 

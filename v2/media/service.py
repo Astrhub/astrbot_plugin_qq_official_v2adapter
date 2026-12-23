@@ -8,9 +8,9 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 from uuid import uuid4
 
-from ..errors import V2Error, unsupported
+from qq_v2_sdk import RequestSpec, V2Error, unsupported
+
 from ..extensions.state import digest
-from ..protocol import RequestSpec
 from .io import MAX_BYTES, UploadTransfer, bad, media_url
 from .types import MediaInput
 

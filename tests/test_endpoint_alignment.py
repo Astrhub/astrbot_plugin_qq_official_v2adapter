@@ -2,13 +2,13 @@
 import asyncio
 
 import pytest
+from qq_v2_sdk import avatar_url
 from test_lifecycle import context
 from test_lifecycle import plugin_module as plugin_module
 from test_onboarding import owner as owner
 
 from v2.models import InstanceKey, RobotKey
 from v2.onboarding import PORTAL
-from v2.protocol import avatar_url
 
 
 async def test_legacy_sandbox_fields_are_ignored_and_onboarding_targets_production(owner, config):

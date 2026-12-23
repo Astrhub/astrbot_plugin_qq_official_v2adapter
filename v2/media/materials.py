@@ -7,9 +7,8 @@ import time
 from uuid import uuid4
 
 from astrbot.api import logger
+from qq_v2_sdk import RequestSpec, V2Error, unsupported
 
-from ..errors import V2Error, unsupported
-from ..protocol import RequestSpec
 from .io import UploadTransfer, media_url
 
 MAX_BYTES = 10 * 1024 * 1024

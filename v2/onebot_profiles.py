@@ -2,7 +2,8 @@
 
 from datetime import datetime
 
-from .errors import V2Error, unsupported
+from qq_v2_sdk import V2Error, unsupported
+
 from .models import text_id
 
 SCOPED_IDS = {"group": "member_openid", "c2c": "user_openid", "channel": "channel_user_id", "dm": "channel_user_id"}

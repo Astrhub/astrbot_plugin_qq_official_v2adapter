@@ -6,8 +6,8 @@ import inspect
 from pathlib import Path
 
 from v2.client import ClientState, NativeView, V2Client
+from v2.media.upload_handle import NativeUploadHandle
 from v2.models import InstanceKey, RobotKey
-from v2.sdk import NativeUploadHandle
 
 TARGET_PUBLIC = """
 get_guild get_guild_roles create_guild_role update_guild_role delete_guild_role

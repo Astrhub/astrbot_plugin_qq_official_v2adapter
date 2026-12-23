@@ -7,8 +7,8 @@ from contextlib import asynccontextmanager
 
 import pytest
 from astrbot.core.utils import media_utils as host
+from qq_v2_sdk import V2Error
 
-from v2.errors import V2Error
 from v2.media import io
 
 

@@ -6,11 +6,10 @@ from dataclasses import asdict, dataclass
 from typing import Protocol
 
 from astrbot.api.star import service_contract
+from qq_v2_sdk import Subscription, V2Error, unsupported
+from qq_v2_sdk.protocol import CHAT_EVENTS
 
-from ..errors import V2Error, unsupported
 from ..models import InstanceKey, text_id
-from ..protocol import CHAT_EVENTS
-from ..sdk.events import Subscription
 
 JSONData = str | int | float | bool | list | dict | None
 

@@ -9,16 +9,15 @@ from astrbot.core.pipeline.waking_check import stage as waking
 from astrbot.core.platform.platform_metadata import PlatformMetadata
 from astrbot.core.star.filter.command import CommandFilter
 from astrbot.core.star.star_handler import StarHandlerRegistry
+from qq_v2_sdk import RawEnvelope, V2Error
 from test_messaging_state import NOW, chat_payload
 
 from v2 import PLATFORM_TYPE, PLUGIN_NAME
 from v2.client import V2Client
-from v2.errors import V2Error
 from v2.event import V2MessageEvent
 from v2.messaging.convert import convert_chat
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore
 from v2.models import InstanceKey, SessionRoute
-from v2.protocol import RawEnvelope
 
 READY_ID = "1234567890123456789"
 GROUP_BOT = "0123456789ABCDEF0123456789ABCDEF"

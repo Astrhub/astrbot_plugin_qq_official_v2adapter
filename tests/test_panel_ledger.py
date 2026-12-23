@@ -5,14 +5,13 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import RequestSpec, V2Error
 from test_messaging_help_panels import enable
 from test_messaging_help_panels import panel_env as panel_env
 from test_panel_resilience import worker_ticks
 
-from v2.errors import V2Error
 from v2.extensions.state import digest as ledger_digest
 from v2.messaging.store import robot_key
-from v2.protocol import RequestSpec
 
 
 def arm_pending(e, pending, *, panel_id=None, previous=None):

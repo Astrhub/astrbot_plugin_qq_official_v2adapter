@@ -12,11 +12,11 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
+from qq_v2_sdk import V2Error
 from test_media_boundary import PNG
 from test_media_upload import media as media
 from transport_assembly import upstream
 
-from v2.errors import V2Error
 from v2.media.io import BlobPool, UploadTransfer
 from v2.media.types import MediaInput
 from v2.models import SessionRoute

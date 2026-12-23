@@ -10,9 +10,9 @@ from urllib.parse import urlsplit
 
 import pytest
 from aiohttp import web
+from qq_v2_sdk import V2Error
 from transport_assembly import MappedSession, upstream
 
-from v2.errors import V2Error
 from v2.extensions.management import NATIVE_ACTIONS, NATIVE_READ_ACTIONS, Management
 
 pytest_plugins = ("test_lifecycle", "test_messaging_delivery", "test_sdk_native_writes")
@@ -109,7 +109,7 @@ async def test_named_m6_requests_exact_origin_body_and_raw_result(admin):
 
 async def test_m6_partial_outcomes_and_blacklist_limits(admin):
     m = admin
-    from v2.protocol import RequestSpec
+    from qq_v2_sdk import RequestSpec
     with pytest.raises(V2Error) as read_only:
         await m.client.qq.request(RequestSpec("production", "POST", "/v2/menu", json_body={}))
     assert read_only.value.code == "unsupported" and not m.calls

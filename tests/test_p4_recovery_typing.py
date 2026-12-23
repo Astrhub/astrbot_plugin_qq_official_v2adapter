@@ -6,18 +6,17 @@ import sqlite3
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import RawEnvelope, V2Error
 from test_messaging_state import NOW, chat_payload
 from test_streaming import chains
 from test_streaming import streaming as streaming
 
 from v2.commands import binding_fingerprint
-from v2.errors import V2Error
 from v2.extensions.state import ExtensionStore
 from v2.messaging.convert import convert_chat
 from v2.messaging.store import MessageStore, robot_key
 from v2.messaging.typing import TypingCore
 from v2.models import InstanceKey
-from v2.protocol import RawEnvelope
 from v2.settings import DEFAULTS, SettingsStore
 
 
@@ -212,7 +211,7 @@ def test_extension_lanes_recovery_and_secret_free_fences(tmp_path, config):
 
 
 async def test_extension_disk_error_after_wire_stops_new_mutations(streaming, monkeypatch):
-    from v2.protocol import RequestSpec
+    from qq_v2_sdk import RequestSpec
     s = streaming
     def unavailable(*args, **kwargs):
         raise sqlite3.OperationalError("fixture disk failure")

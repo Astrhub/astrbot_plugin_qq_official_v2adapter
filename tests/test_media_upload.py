@@ -7,12 +7,12 @@ from urllib.parse import urlsplit
 import aiohttp
 import pytest
 from aiohttp import web
+from qq_v2_sdk import RequestSpec, V2Error
 from qq_v2_sdk.transport.http import HTTPTransport
 from test_media_boundary import PNG
 from test_messaging_state import NOW
 from transport_assembly import MappedSession, upstream
 
-from v2.errors import V2Error
 from v2.extensions.state import ExtensionStore
 from v2.media.io import BlobPool, UploadTransfer
 from v2.media.service import MediaService
@@ -20,7 +20,6 @@ from v2.media.types import MediaInput
 from v2.messaging.outbound import _owned_file_part
 from v2.messaging.store import MessageStore
 from v2.models import InstanceKey, SessionRoute
-from v2.protocol import RequestSpec
 
 
 class AssetSession:
@@ -204,11 +203,11 @@ async def test_upload_codes_and_unknown_not_replayed(media, mode, expected):
 
 
 def sending_core(m, event="GROUP_AT_MESSAGE_CREATE"):
+    from qq_v2_sdk import RawEnvelope
     from test_messaging_state import chat_payload
 
     from v2.messaging.convert import convert_chat
     from v2.messaging.outbound import SendingCore
-    from v2.protocol import RawEnvelope
     chat = convert_chat(m.identity, RawEnvelope(chat_payload(event), m.clock[0]))
     m.store.observe(chat)
     core = SendingCore(m.identity, m.http, m.store, media=m.service, is_online=lambda: True, ws_online=lambda: True)

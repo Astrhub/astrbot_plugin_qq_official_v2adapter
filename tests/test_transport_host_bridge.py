@@ -11,6 +11,7 @@ import pytest
 from astrbot.api.web import PluginRequest
 from astrbot.core.utils import http_ssl as host_tls
 from fastapi import Request
+from qq_v2_sdk import RawEnvelope, V2Error
 from qq_v2_sdk.transport.http import HTTPTransport
 from qq_v2_sdk.transport.webhook import signing_key
 from test_lifecycle import context
@@ -19,8 +20,6 @@ from transport_assembly import event
 
 from v2 import PLATFORM_TYPE, WEBHOOK_TYPE
 from v2.connection_config import MAX_AUTO_SHARDS
-from v2.errors import V2Error
-from v2.protocol import RawEnvelope
 from v2.transport.inbox import Ingress, RawInbox
 
 

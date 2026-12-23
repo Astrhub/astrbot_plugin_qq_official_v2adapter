@@ -23,11 +23,11 @@ from astrbot.core.message.components import (
     Video,
 )
 from astrbot.core.message.message_event_result import MessageChain
+from qq_v2_sdk import RequestSpec, V2Error, unsupported
+from qq_v2_sdk.protocol import openapi_base
 
-from ..errors import V2Error, unsupported
 from ..media.types import FilePart, MediaInput, native_media_input
 from ..models import text_id
-from ..protocol import RequestSpec, openapi_base
 from .reply import (
     ACTIVE_FALLBACK_CODES,
     ReplyDelivery,

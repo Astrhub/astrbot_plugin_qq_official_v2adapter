@@ -12,16 +12,15 @@ from astrbot.core.star.plugin_service import (
 )
 from astrbot.core.star.star import StarMetadata
 from astrbot.core.utils.plugin_scope import plugin_scope
+from qq_v2_sdk import RequestSpec, V2Error
 from qq_v2_sdk.api.groups import GroupReads
 from qq_v2_sdk.transport.http import HTTPResult
 from test_media_upload import sending_core
 from test_sdk_public_compat import TARGET_PUBLIC
 
 from v2.client import NativeView, V2Client
-from v2.errors import V2Error
 from v2.extensions.management import NATIVE_ACTIONS
 from v2.models import InstanceKey, RobotKey
-from v2.protocol import RequestSpec
 from v2.services.native import NativeService, OneBotService, QQNative, QQOneBot
 
 pytest_plugins = ("test_management", "test_media_upload", "test_messaging_send")

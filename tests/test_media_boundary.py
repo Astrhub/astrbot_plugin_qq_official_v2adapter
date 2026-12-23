@@ -9,8 +9,8 @@ from io import BytesIO
 
 import pytest
 from PIL import Image
+from qq_v2_sdk import V2Error
 
-from v2.errors import V2Error
 from v2.media.io import Blob, BlobPool
 from v2.media.types import MediaInput
 from v2.models import SessionRoute

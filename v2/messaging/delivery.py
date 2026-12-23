@@ -2,11 +2,12 @@
 import asyncio
 import sqlite3
 
-from ..errors import V2Error
+from qq_v2_sdk import RawEnvelope, V2Error
+from qq_v2_sdk.protocol import CHAT_EVENTS
+
 from ..models import text_id
 from ..profiles.display import enrich_chat
 from ..profiles.session_names import valid_display_name
-from ..protocol import CHAT_EVENTS, RawEnvelope
 from .convert import author_nickname, convert_chat
 from .history import apply_reply_time, record_chat
 

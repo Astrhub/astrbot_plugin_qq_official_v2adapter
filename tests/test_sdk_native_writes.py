@@ -5,9 +5,9 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import V2Error
 
 from v2.client import ClientState, V2Client
-from v2.errors import V2Error
 from v2.extensions.state import ExtensionStore
 from v2.messaging.outbound import SendingCore
 from v2.messaging.store import MessageStore, robot_key
@@ -154,10 +154,10 @@ async def test_native_send_cancellation_after_preflight_retains_unknown(native):
 
 
 async def test_ambiguous_observed_message_id_does_not_select_a_favorable_scope(native):
+    from qq_v2_sdk import RawEnvelope
     from test_messaging_state import chat_payload
 
     from v2.messaging.convert import convert_chat
-    from v2.protocol import RawEnvelope
     m = native
     for target in ("g", "other-group"):
         payload = chat_payload(message_id="same-id", target=target, timestamp=10000.0)
@@ -168,10 +168,10 @@ async def test_ambiguous_observed_message_id_does_not_select_a_favorable_scope(n
 
 
 async def test_observed_chat_outer_event_id_cannot_cross_group(native):
+    from qq_v2_sdk import RawEnvelope
     from test_messaging_state import chat_payload
 
     from v2.messaging.convert import convert_chat
-    from v2.protocol import RawEnvelope
     m = native
     chat = convert_chat(m.client.identity, RawEnvelope(chat_payload(timestamp=10000.0), 10000.0))
     m.store.observe(chat)

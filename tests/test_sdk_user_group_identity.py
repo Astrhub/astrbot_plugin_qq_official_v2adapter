@@ -2,14 +2,13 @@
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import RawEnvelope, V2Error
 from test_messaging_state import NOW, chat_payload
 
 from v2.client import ClientState, V2Client
-from v2.errors import V2Error
 from v2.messaging.convert import convert_chat
 from v2.models import InstanceKey, RobotKey
 from v2.onebot_profiles import OneBotProfiles, official_member
-from v2.protocol import RawEnvelope
 
 
 def identity():

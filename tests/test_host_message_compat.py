@@ -6,6 +6,7 @@ from astrbot.core.event_bus import EventBus
 from astrbot.core.message.components import At, AtAll, Image, Plain, Reply
 from astrbot.core.platform.astr_message_event import AstrMessageEvent
 from astrbot.core.platform.platform_metadata import PlatformMetadata
+from qq_v2_sdk import RawEnvelope
 from test_lifecycle import context as host_context
 from test_lifecycle import plugin_module as plugin_module
 from test_messaging_send import sending as sending
@@ -17,7 +18,6 @@ from v2.client import V2Client
 from v2.event import V2MessageEvent
 from v2.messaging.convert import convert_chat
 from v2.models import InstanceKey
-from v2.protocol import RawEnvelope
 
 
 def make_chat(config, *, own=GROUP_BOT, bot_id=READY_ID, text="hello", sender="user-one"):
@@ -379,8 +379,7 @@ async def test_host_call_handler_emits_one_native_card_for_both_async_styles(sen
 
 async def test_unsupported_group_at_all_remains_explicit(sending):
     from astrbot.core.message.message_event_result import MessageChain
-
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
     chat, client = sending.observe()
     event = make_event(chat, client)
     with pytest.raises(V2Error) as exc:

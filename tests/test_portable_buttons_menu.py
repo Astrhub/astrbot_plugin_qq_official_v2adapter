@@ -4,7 +4,11 @@ import copy
 from types import SimpleNamespace
 
 import pytest
-from astrbot.core.platform.button_interaction import decode_button_callback, encode_button_callback
+from astrbot.core.platform.button_interaction import (
+    decode_button_callback,
+    encode_button_callback,
+)
+from qq_v2_sdk import V2Error
 from test_extension_dispatch import dispatch as dispatch
 from test_interactions import interaction
 from test_lifecycle import plugin_module as plugin_module
@@ -13,7 +17,6 @@ from test_messaging_delivery import receiver as receiver
 from test_messaging_state import NOW
 
 from v2.commands import panel_menu_identity
-from v2.errors import V2Error
 from v2.extensions.interactions import OWNED_CLICK_REJECTED
 from v2.extensions.keyboard import OwnedKeyboard, make_keyboard
 

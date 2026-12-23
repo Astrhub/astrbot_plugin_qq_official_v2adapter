@@ -2,10 +2,10 @@ import json
 import sqlite3
 
 import pytest
+from qq_v2_sdk import V2Error
 from test_messaging_send import sending as sending
 from test_messaging_state import NOW, observed
 
-from v2.errors import V2Error
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore, robot_key
 
 

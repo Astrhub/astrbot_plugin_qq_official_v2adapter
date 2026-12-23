@@ -3,9 +3,8 @@ import asyncio
 import json
 import sqlite3
 
-from qq_v2_sdk import digest
+from qq_v2_sdk import V2Error, digest
 
-from ..errors import V2Error
 from ..messaging.store import robot_key
 from ..models import text_id
 
