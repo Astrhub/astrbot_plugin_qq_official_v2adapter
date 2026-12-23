@@ -106,6 +106,17 @@ async def test_local_media_path_policy_capacity_revocation_and_scope_ownership(m
     route = SessionRoute(media.identity.robot, "group", "target-revoke")
     assert not media.pool.blobs and media.pool.used == 0
 
+    media.service.settings = lambda: {}
+    media.puts.clear()
+    prepared = await media.service.prepare(route, MediaInput.from_path(path, kind="file"))
+    try:
+        assert b"".join([chunk async for chunk in prepared.blob.chunks()]) == PNG
+        receipt = await media.service.upload(route, prepared)
+        assert receipt["kind"] == "file" and b"".join(media.puts) == PNG
+    finally:
+        prepared.close()
+    assert not media.pool.blobs and media.pool.used == 0
+
     original_append = Blob.append
     for change in ("roots", "capacity"):
         media.puts.clear()

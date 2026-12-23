@@ -153,6 +153,8 @@ class BlobPool:
 
     async def load(self, value, *, max_bytes, roots=None):
         """Copy bounded bytes; the deprecated roots argument is ignored."""
+        if isinstance(value, Path):
+            value = str(value)
         blob = self.create(max_bytes)
         try:
             if isinstance(value, (bytes, bytearray, memoryview)):
