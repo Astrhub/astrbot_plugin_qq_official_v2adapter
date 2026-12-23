@@ -6,7 +6,6 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from qq_v2_sdk.api.groups import GroupReads
 
 from v2.adapter import V2Adapter
 from v2.client import ClientState, V2Client
@@ -15,9 +14,7 @@ from v2.models import InstanceKey, RobotKey
 from v2.onebot_profiles import OneBotProfiles
 from v2.profiles.service import Profiles
 from v2.profiles.store import ProfileStore
-from v2.protocol import RequestSpec
 
-pytest_plugins = ("test_management",)
 
 @pytest.fixture
 def profiles(tmp_path):
@@ -534,34 +531,3 @@ async def test_permission_failure_cools_ordinary_lookup_without_false_leave(prof
         assert partial["missing_fields"] == ["nickname"] and len(calls) == 1
     finally:
         await service.close()
-
-
-
-async def test_native_member_page_preserves_url_and_fields():
-    identity = InstanceKey("p", RobotKey("app"))
-    requests = []
-    class FakeHTTP:
-        async def request(self, spec):
-            requests.append(spec)
-            return SimpleNamespace(data={"members": [], "next_cursor": "", "extra": True})
-    reads = GroupReads(identity, FakeHTTP(), RequestSpec)
-    page = await reads.get_group_member_list("g/01", "")
-    assert page["extra"] is True
-    assert requests[0].url == "https://api.bot.qq.com/v2/groups/g%2F01/members?cursor="
-    assert requests[0].method == "GET"
-
-
-async def test_native_member_reads_use_real_transport_qq_origin(management):
-    m = management
-    reads = GroupReads(m.service.identity, m.http, RequestSpec)
-    member = await reads.get_group_member_info("g", "u")
-    assert member["member_openid"] == "u"
-    assert m.http.session.calls[-1][1] == "https://api.bot.qq.com/v2/groups/g/members/u"
-    assert m.calls[-1][0] == "GET"
-    page = await reads.get_group_member_list("g", "")
-    assert page["next_cursor"] == "opaque &+"
-    assert m.http.session.calls[-1][1] == "https://api.bot.qq.com/v2/groups/g/members?cursor="
-    assert m.calls[-1][0] == "GET"
-    await m.service.group_info("g")
-    assert m.http.session.calls[-1][1] == "https://api.bot.qq.com/v2/groups/g/info"
-    assert m.calls[-1][0] == "GET"

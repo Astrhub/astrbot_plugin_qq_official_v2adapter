@@ -21,7 +21,7 @@ bash scripts/test-isolated.sh -q
 | 装配与生命周期 | `test_assembly.py`, `test_lifecycle.py`, `test_connection_settings.py` |
 | 网关与收件箱 | `test_transport_receive.py`, `test_gateway_shards.py`, `test_shard_supervision.py`, `test_inbox_capacity.py` |
 | 插件服务与独立消费方 | `test_service_runtime.py`、`test_service_native.py`、`test_service_events.py`、`test_service_transfers.py`；`test_assembly.py` 通过 `services_assembly.py` 装配消费插件 |
-| 平台事件与 SDK | `test_sdk_event_shapes.py`, `test_sdk_events.py`, `test_sdk_ingress.py`, `test_sdk_public_compat.py` |
+| 平台事件与 SDK | `test_sdk_events.py`, `test_sdk_ingress.py`, `test_sdk_public_compat.py` |
 | 消息与来源 | `test_messaging_delivery.py`, `test_messaging_faults.py`, `test_reply_fallback.py`, `test_streaming.py` |
 | 媒体 | `test_media_contract.py`, `test_media_boundary.py`, `test_media_faults.py`, `test_media_upload.py` |
 | 互动与管理 | `test_button_callbacks.py`, `test_extension_dispatch.py`, `test_management.py`, `test_group_tools_boundary.py` |

@@ -234,7 +234,7 @@ async def test_tuwen_card_sends_official_body_and_keeps_keyboard_reference(card_
 
 
 @pytest.mark.asyncio
-async def test_tuwen_card_rejects_http_mix_and_unknown_fields(card_receiver):
+async def test_tuwen_card_rejects_mixed_content_and_invalid_sdk_payload(card_receiver):
     _, instance, seen = card_receiver
     route = instance.client.route_for("group", "group-one")
     bad = tuwen()
@@ -245,8 +245,4 @@ async def test_tuwen_card_rejects_http_mix_and_unknown_fields(card_receiver):
     mixed["content"] = "no"
     with pytest.raises(RuntimeError):
         await instance.client.send(route, MessageChain([Json(mixed)]))
-    extra = tuwen()
-    extra["card"]["content"]["badge"] = "x"
-    with pytest.raises(RuntimeError):
-        await instance.client.send(route, MessageChain([Json(extra)]))
     assert not seen

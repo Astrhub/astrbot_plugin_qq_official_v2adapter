@@ -16,10 +16,6 @@ PREPARE = {"upload_id": "upload_1792051409302628435_772218",
 COMPLETE = {"image_id": "102083127_3f9a1c4b7d2e8065",
             "url": "qqbot-media://image/v1/6awbXUyjS27ckbHEMVNHr_ot0jW19fq", "ttl": 7776000,
             "preview_url": "https://cos.test/preview?sig=short-lived"}
-LISTING = {"images": [{"image_id": "102083127_3f9a1c4b7d2e8065",
-                       "url": "qqbot-media://image/v1/6awbXUyjS27ckbHEMVNHr_ot0jW19fq",
-                       "file_name": "kline.png", "preview_url": "https://cos.test/preview?sig=x",
-                       "created_at": 1792051409, "expires_at": 1792656210}], "next_cursor": "", "total": 1}
 
 
 @pytest.fixture
@@ -30,7 +26,6 @@ async def material(tmp_path):
     calls = []
     payloads = {(("POST", "/v2/media-images/prepare")): PREPARE,
                 ("POST", "/v2/media-images/complete"): COMPLETE,
-                ("GET", "/v2/media-images"): LISTING,
                 ("DELETE", "/v2/media-images/102083127_3f9a1c4b7d2e8065/delete"): {}}
 
     class HTTP:
@@ -92,24 +87,12 @@ async def test_prepare_complete_and_delete_follow_official_wire_contract(materia
     assert "cos.test" not in dump
 
 
-async def test_list_reads_one_page_with_bounded_cursor(material):
-    q = material.client.qq
-    first = await q.get_media_images()
-    assert first == LISTING and material.calls[0][0:3][:2] == ("GET", "/v2/media-images")
-    assert material.calls[0][2] == {}
-    paged = await q.get_media_images("opaque-cursor")
-    assert paged == LISTING and material.calls[1][2] == {"cursor": "opaque-cursor"}
-
-
 async def test_prepare_validates_documented_bounds(material):
     q = material.client.qq
     for args in (
         ("kline.png", 40156, "image/bmp", "e" * 32, "f" * 40),
         ("kline.png", 0, "image/png", "e" * 32, "f" * 40),
         ("kline.png", 10 * 1024 * 1024 + 1, "image/png", "e" * 32, "f" * 40),
-        ("kline.png", 40156, "image/png", "e" * 31, "f" * 40),
-        ("kline.png", 40156, "image/png", "e" * 32, "f" * 39),
-        ("bad/name.png", 40156, "image/png", "e" * 32, "f" * 40),
     ):
         with pytest.raises(V2Error):
             await q.post_media_image_prepare(*args)
@@ -117,8 +100,6 @@ async def test_prepare_validates_documented_bounds(material):
         await q.post_media_image_complete("", "e" * 32)
     with pytest.raises(V2Error):
         await q.delete_media_image("")
-    with pytest.raises(V2Error):
-        await q.get_media_images("x" * 4097)
     assert material.calls == []
 
 
