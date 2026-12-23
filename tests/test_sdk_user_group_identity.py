@@ -2,6 +2,7 @@
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk.api.reads import native_user_info
 from test_messaging_state import NOW, chat_payload
 from test_sdk_event_shapes import make_event
 
@@ -11,7 +12,6 @@ from v2.messaging.convert import convert_chat
 from v2.models import InstanceKey, RobotKey
 from v2.onebot_profiles import OneBotProfiles, official_member
 from v2.protocol import RawEnvelope
-from v2.sdk.api.reads import native_user_info
 from v2.sdk.event_types import invalid_fields
 
 

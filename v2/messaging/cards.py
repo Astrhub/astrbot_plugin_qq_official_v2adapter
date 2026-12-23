@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from astrbot.core.message.components import ActionRow, Button, Json
 from astrbot.core.platform.button_interaction import encode_button_callback
+from qq_v2_sdk import official_tuwen_card
 
 from ..errors import unsupported
 from ..media.types import MediaInput, native_media_input
@@ -21,33 +22,6 @@ def _text(value, limit=512):
     if not isinstance(value, str) or not 1 <= len(value) <= limit or any(ord(c) < 32 or ord(c) == 127 for c in value):
         invalid("Card field must be bounded nonempty text.")
     return value
-
-
-def _https_url(value):
-    if not isinstance(value, str) or not 1 <= len(value) <= 1024:
-        invalid("Card URL must be HTTPS and at most 1024 characters.")
-    try:
-        parsed = urlsplit(value)
-    except ValueError:
-        invalid("Card URL is malformed.")
-    if parsed.scheme != "https" or not parsed.netloc:
-        invalid("Card URL must be HTTPS.")
-    return value
-
-
-def official_tuwen_card(value):
-    _fields(value, {"type", "content"})
-    if value["type"] != "tuwen":
-        invalid("Card type must be tuwen.")
-    content = value["content"]
-    _fields(content, {"title", "description", "url", "pic_url"})
-    title, description = content["title"], content["description"]
-    if not isinstance(title, str) or not 1 <= len(title) <= 50:
-        invalid("Card title must be 1..50 characters.")
-    if not isinstance(description, str) or not 1 <= len(description) <= 200:
-        invalid("Card description must be 1..200 characters.")
-    return {"type": "tuwen", "content": {"title": title, "description": description,
-                                         "url": _https_url(content["url"]), "pic_url": _https_url(content["pic_url"])}}
 
 
 def keyboard_body(route, keyboard, callbacks=None):

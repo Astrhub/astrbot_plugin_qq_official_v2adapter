@@ -6,6 +6,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk.api.groups import GroupReads
 
 from v2.adapter import V2Adapter
 from v2.client import ClientState, V2Client
@@ -15,7 +16,6 @@ from v2.onebot_profiles import OneBotProfiles
 from v2.profiles.service import Profiles
 from v2.profiles.store import ProfileStore
 from v2.protocol import RequestSpec
-from v2.sdk.api.groups import GroupReads
 
 pytest_plugins = ("test_management",)
 

@@ -11,6 +11,7 @@ from astrbot.api.star import Star, service_contract
 from astrbot.core.star.plugin_service import PluginServiceRegistry
 from astrbot.core.star.star import StarMetadata
 from astrbot.core.utils.plugin_scope import current_plugin_id, plugin_scope
+from qq_v2_sdk.api.groups import GroupReads
 from qq_v2_sdk.transport.http import HTTPResult
 from test_messaging_send import sending as sending
 
@@ -26,7 +27,6 @@ from v2.models import InstanceKey, RobotKey, SessionRoute
 from v2.profiles.service import Profiles
 from v2.profiles.store import ProfileStore
 from v2.protocol import RequestSpec
-from v2.sdk.api.groups import GroupReads
 from v2.services.runtime import Runtime
 from v2.services.transfers import TransferService
 
