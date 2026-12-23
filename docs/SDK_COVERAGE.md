@@ -7,7 +7,7 @@
 - 目录登记 104 个官方 HTTP target，其中 102 个已实现/可用、2 个明确 excluded；
 - `qq-native` 覆盖全部 64 个旧 SDK 具名方法，并提供管理别名、资料与状态查询；签名见 [`qq-native` 类型声明](../contract/qq-native/__init__.pyi)；
 - 60 个业务事件，加上 READY/RESUMED 等连接通知（事件目录共 62 个名称）；
-- 主要实现位于 `v2/sdk/api/{reads,messages,media,material,group_admin,guild_admin,menus}.py`。
+- 进程内 `NativeView`（`v2/client.py`）组合 `qq_v2_sdk` 公开 API mixin 与宿主策略桥 `v2/native_policy.py`（账本、权限与面板协调），`NativeUploadHandle` 位于 `v2/media/upload_handle.py`；跨插件 `qq-native` 服务位于 `v2/services/native.py`。
 
 ## 方法分组
 
@@ -29,4 +29,4 @@
 
 `qq-onebot.call_action(ref, action, params)` 只映射所支持的 OneBot action 和 `_qq_` 扩展；原生具名方法通过 `qq-native` 调用。按方法名转发到原生视图是旧平台客户端的兼容行为，不是 `qq-onebot` 的服务契约。`get_msg` / `get_forward_msg` 在历史库已挂载时条件支持，查询实例 `settings_key` 下的本地消息历史（默认 unlimited，与 delivery/operation 账本隔离）；无记录时明确失败。完整好友列表、合并转发发送、跨实例路由、数字 ID 语义和业务重放仍明确 `unsupported`。频道原生 `get_message` 不是 OneBot `get_msg`。
 
-需要逐条核对路径、参数或事件形状时，直接查看 `v2/sdk/http_catalog.py`、`v2/sdk/event_types.py` 和对应测试；不要从方法名猜测 QQ API 行为。
+需要逐条核对路径、参数或事件形状时，直接查看 `qq_v2_sdk` 的 `HTTP_TARGETS`（`qq_v2_sdk.http_catalog` 与 `qq_v2_sdk` 顶层导出）、`qq_v2_sdk.event_types` 中的事件形状、[`qq-native` 类型声明](../contract/qq-native/__init__.pyi) 和对应测试；不要从方法名猜测 QQ API 行为。

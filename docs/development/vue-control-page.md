@@ -50,7 +50,7 @@ appid, use_markdown, reply_markdown, markdown_image_material, type, intents, sha
 
 `type` 表示 WebSocket 或 Webhook 平台类型，`shard_mode` 表示自动或手动分片。旧配置中的 `transport`、`environment`、`is_sandbox` 和 `onebot` 由服务端忽略或剥离，Vue 页面不应把它们作为当前表单字段发送。
 
-「配置事件订阅」和 AstrBot 原生平台表单都提供 `v2/sdk/catalog.py` 中的 14 个 Intent 开关。新平台默认只开启公域频道消息、互动、群聊与单聊消息、频道私信。要接收成员入群、退群和入群申请，请打开「群成员事件」（`GROUP_MEMBER_EVENT`，bit 24），保存后重载平台。可选 Intent 是否可订阅取决于 QQ 侧权限；需要审批的事件应先申请权限。
+「配置事件订阅」和 AstrBot 原生平台表单都提供 `qq_v2_sdk.EVENT_FAMILIES` 对应的 14 个 Intent 开关。新平台默认只开启公域频道消息、互动、群聊与单聊消息、频道私信。要接收成员入群、退群和入群申请，请打开「群成员事件」（`GROUP_MEMBER_EVENT`，bit 24），保存后重载平台。可选 Intent 是否可订阅取决于 QQ 侧权限；需要审批的事件应先申请权限。
 
 控制页弹窗支持逐位切换和十进制编辑。取消会丢弃草稿，「应用」只把掩码写回表单，保存连接时才提交。服务端返回并保存与掩码一致的 14 个 `intent_*` 布尔值。原生表单隐藏整数掩码，加载时只用显式开关覆盖对应位；旧配置未声明的位保持不变。控制页保存时保留旧掩码中的未知位；这种掩码发生变化时，日志只记录平台 ID 和新旧掩码。
 
@@ -74,7 +74,7 @@ appid, use_markdown, reply_markdown, markdown_image_material, type, intents, sha
 
 页面不直接调度 QQ 请求。ControlAPI 把操作交给当前服务：
 
-- QQ 原生读取和写入以 `V2Client`、`NativeView` 以及 `v2/sdk/api/` 中的具名 API 为基础。
+- QQ 原生读取和写入以 `V2Client`、`NativeView`（组合 `qq_v2_sdk` 公开 API mixin 与 `v2/native_policy.py` 宿主策略桥）中的具名方法为基础。
 - 管理、菜单、媒体和按钮等需要确认结果的原生写操作使用 `ExtensionStore.execute` 的操作账本。账本绑定 `operation_id`、请求 binding、代次和诊断上下文，并记录 `not_sent`、`rejected`、`unknown`、`partial` 和 `succeeded` 等状态。
 - `PanelService` 负责机器人级锁、目录稳定性、托管范围、pending 状态和远端漂移核对。启用托管必须经过 `plan`，发送前再次验证 plan fingerprint。托管写（POST/PUT `/v2/panels`）与手动原生写共用 `ExtensionStore.execute` 账本（kind 为 `panel_sync`）：pending 记录 `op_id` 并先落盘再发送，恢复时先查账本，`succeeded` 仍要读回远端核对，`not_sent`/`rejected` 按失败语义重试或锁定，`unknown` 保持锁定且不自动重放，账本缺行或旧格式 pending 才走远端唯一候选核对。页面不能自行实现第二套重试调度。
 - 消息发送继续由 `SendingCore`、`MessageStore` 和 `DeliverySlots` 处理，因为消息还需要回复来源、序号、媒体、主动或被动发送策略以及宿主投递状态。
