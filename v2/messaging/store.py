@@ -8,8 +8,8 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from astrbot.core.platform.message_type import MessageType
+from qq_v2_sdk import V2Error
 
-from ..errors import V2Error
 from ..models import SessionRoute, text_id
 from .reply import ACTIVE_FALLBACK_CODES
 

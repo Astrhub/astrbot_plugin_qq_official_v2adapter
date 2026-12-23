@@ -13,6 +13,7 @@ from astrbot.core.platform.register import (
     unregister_platform_adapters_by_module,
 )
 from host_display import display_service
+from qq_v2_sdk import EVENT_FAMILIES, V2Error
 from test_lifecycle import context
 from test_lifecycle import plugin_module as plugin_module
 from test_onboarding import HostConfig
@@ -27,9 +28,7 @@ from v2.connection_config import (
     receiver_conflict,
     saved_connection,
 )
-from v2.errors import V2Error
 from v2.models import InstanceKey, RobotKey
-from v2.sdk.catalog import EVENT_FAMILIES
 
 
 def assert_intent_projection(fields, mask):

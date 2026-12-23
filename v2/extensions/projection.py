@@ -4,8 +4,8 @@ import copy
 from astrbot.core.message.components import Plain
 from astrbot.core.platform.astrbot_message import AstrBotMessage, MessageMember
 from astrbot.core.platform.message_type import MessageType
+from qq_v2_sdk import V2Error
 
-from ..errors import V2Error
 from ..event import V2MessageEvent
 from .events import EventReplySource
 

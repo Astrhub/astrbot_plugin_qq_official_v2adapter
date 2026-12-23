@@ -8,11 +8,11 @@ from uuid import uuid4
 
 from astrbot.api.star import service_contract
 from astrbot.core.message.message_event_result import MessageChain
+from qq_v2_sdk import V2Error, text_id
+from qq_v2_sdk.identifiers import child_operation_id
 
-from ..errors import V2Error
 from ..media.upload_handle import NativeUploadHandle
 from ..models import InstanceKey
-from ..sdk.identifiers import child_operation_id, text_id
 
 _IDLE_SECONDS = 120
 _MAX_TRANSFERS = 32

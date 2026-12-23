@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
+from qq_v2_sdk import RawEnvelope
 from qq_v2_sdk.transport.http import HTTPTransport
 from qq_v2_sdk.transport.shards import GatewayGroup, IdentifyBudget, ShardIngress
 from qq_v2_sdk.transport.websocket import Gateway
@@ -24,7 +25,6 @@ from transport_assembly import (
 
 from v2.connection_config import saved_connection
 from v2.models import InstanceKey
-from v2.protocol import RawEnvelope
 from v2.transport.inbox import Ingress, RawInbox
 
 

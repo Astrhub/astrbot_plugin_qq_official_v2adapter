@@ -19,6 +19,7 @@ from astrbot.core.star.base import Star
 from astrbot.core.star.star import star_map, star_registry
 from astrbot.core.star.star_handler import star_handlers_registry
 from astrbot.core.utils.plugin_scope import plugin_scope
+from qq_v2_sdk import V2Error
 from test_extension_dispatch import dispatch as dispatch
 from test_interactions import interaction
 from test_lifecycle import plugin_module as plugin_module
@@ -189,7 +190,7 @@ async def test_callback_rejects_credential_in_consumer_data_without_persisting_i
 
 async def test_consumer_failure_does_not_leak_its_token_to_the_click_ledger(callback_case, plugin_module):
     s, event, star, seen = callback_case
-    v2_error = importlib.import_module(plugin_module.__package__ + ".v2.errors").V2Error
+    v2_error = V2Error
     star.failure = v2_error("consumer_error", star.token, details={"ref": star.token})
     button = await star.button(event, label="确认", data="once")
     await event.send(MessageChain([Json(card(button))]))

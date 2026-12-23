@@ -13,11 +13,14 @@ from astrbot.core.platform.astrbot_message import AstrBotMessage, MessageMember
 from astrbot.core.platform.message_type import MessageType
 from astrbot.core.star.filter.command import CommandFilter
 from astrbot.core.star.filter.command_group import CommandGroupFilter
-from astrbot.core.star.filter.permission import COMMAND_PERMISSION_TYPES, PermissionTypeFilter
+from astrbot.core.star.filter.permission import (
+    COMMAND_PERMISSION_TYPES,
+    PermissionTypeFilter,
+)
 from astrbot.core.star.star_handler import EventType, star_handlers_registry
+from qq_v2_sdk import V2Error, unsupported
 
 from ..commands import binding_fingerprint
-from ..errors import V2Error, unsupported
 from ..event import V2MessageEvent
 from ..messaging.store import robot_key
 from ..models import SessionRoute, text_id

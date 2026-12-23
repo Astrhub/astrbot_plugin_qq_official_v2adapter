@@ -7,9 +7,9 @@ from dataclasses import dataclass
 
 from astrbot.core.message.components import ActionRow, Button
 from astrbot.core.platform.button_interaction import decode_button_callback
+from qq_v2_sdk import V2Error, unsupported
 
 from ..commands import collect_catalog
-from ..errors import V2Error, unsupported
 from ..help import menu_command, permitted
 from ..messaging.cards import portable_keyboard
 from ..messaging.store import robot_key

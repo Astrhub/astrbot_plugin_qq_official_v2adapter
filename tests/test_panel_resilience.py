@@ -3,19 +3,18 @@ import copy
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import RawEnvelope, V2Error
 from test_messaging_help_panels import enable
 from test_messaging_help_panels import panel_env as panel_env
 from test_messaging_state import NOW, chat_payload
 
 from v2.client import ClientState, V2Client
-from v2.errors import V2Error
 from v2.extensions.management import Management
 from v2.extensions.state import ExtensionStore
 from v2.messaging.convert import convert_chat
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, robot_key
 from v2.models import InstanceKey, RobotKey
 from v2.panels import PanelService
-from v2.protocol import RawEnvelope
 
 
 def native_panel_client(env):

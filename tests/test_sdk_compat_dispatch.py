@@ -2,9 +2,9 @@
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import V2Error
 
 from v2.client import ClientState, V2Client, public_native_method
-from v2.errors import V2Error
 from v2.models import InstanceKey, RobotKey, SessionRoute
 
 pytest_plugins = ("test_management",)

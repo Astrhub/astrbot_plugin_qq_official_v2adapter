@@ -10,10 +10,10 @@ from astrbot.api.star import Star, service_contract
 from astrbot.core.star.plugin_service import PluginServiceRegistry
 from astrbot.core.star.star import StarMetadata
 from astrbot.core.utils.plugin_scope import plugin_scope
+from qq_v2_sdk import V2Error
 
 from v2.client import V2Client
 from v2.commands import collect_catalog
-from v2.errors import V2Error
 from v2.messaging.convert import ReplySource
 from v2.messaging.store import robot_key
 from v2.models import InstanceKey, RobotKey, SessionRoute
@@ -220,10 +220,11 @@ async def test_routed_catalogs_deduplicates_variants_and_validates_caller(monkey
 
 
 async def test_observed_targets_checks_robot_scene_retention_and_bounds(tmp_path):
+    from qq_v2_sdk import RawEnvelope
     from test_messaging_state import NOW, chat_payload
+
     from v2.messaging.convert import convert_chat
     from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore
-    from v2.protocol import RawEnvelope
 
     now = [NOW]
     store = MessageStore(tmp_path / "targets.db", clock=lambda: now[0])

@@ -5,8 +5,9 @@ import os
 import subprocess
 from pathlib import Path
 
+from qq_v2_sdk import EVENT_FAMILIES
+
 from v2.connection_config import DEFAULT_INTENTS
-from v2.sdk.catalog import EVENT_FAMILIES
 from v2.settings import DEFAULTS
 
 ROOT = Path(__file__).parents[1]

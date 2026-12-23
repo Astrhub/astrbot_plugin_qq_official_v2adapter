@@ -1,9 +1,9 @@
 """Normalize owned platform configuration without writing the host configuration."""
 import copy
 
+from qq_v2_sdk import EVENT_FAMILIES, V2Error
+
 from . import PLATFORM_TYPE, PLATFORM_TYPES, WEBHOOK_TYPE
-from .errors import V2Error
-from .sdk.catalog import EVENT_FAMILIES
 
 DEFAULT_INTENTS = 1174409216
 INTENT_BOOL_FIELDS = {f"intent_{family.lower()}": bit for family, (bit, _) in EVENT_FAMILIES.items()}

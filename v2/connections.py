@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 
 from astrbot.api import logger
+from qq_v2_sdk import V2Error
 
 from . import PLATFORM_TYPE, PLATFORM_TYPES, WEBHOOK_TYPE
 from .connection_config import (
@@ -18,7 +19,6 @@ from .connection_config import (
     receiver_conflict,
     saved_connection,
 )
-from .errors import V2Error
 from .models import InstanceKey, RobotKey, text_id
 
 EDITABLE = {"appid", "use_markdown", "reply_markdown", "markdown_image_material", "type", "intents", "shard_mode", "shard", "enable"}

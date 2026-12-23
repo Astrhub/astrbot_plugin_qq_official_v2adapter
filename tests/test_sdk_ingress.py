@@ -7,11 +7,10 @@ import weakref
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import EventBus, RawEnvelope
 from test_messaging_state import NOW, chat_payload
 
 from v2.client import ClientState
-from v2.protocol import RawEnvelope
-from v2.sdk.events import EventBus
 from v2.transport.inbox import RawInbox
 
 pytest_plugins = ("test_lifecycle", "test_messaging_delivery")

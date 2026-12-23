@@ -7,13 +7,13 @@ import pytest
 from astrbot.core.provider.register import llm_tools
 from astrbot.core.star.filter.button_action import ButtonActionFilter
 from astrbot.core.star.star_handler import star_handlers_registry
+from qq_v2_sdk import V2Error
 from test_lifecycle import plugin_module as plugin_module
 from test_service_extension import bind, publish, runtime
 from test_settings_commands import fixtures
 
 from v2 import PLUGIN_NAME
 from v2.commands import collect_catalog
-from v2.errors import V2Error
 from v2.help import render_help
 from v2.messaging.convert import ReplySource
 from v2.models import SessionRoute

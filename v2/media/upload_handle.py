@@ -3,11 +3,9 @@
 import hashlib
 import math
 
-from qq_v2_sdk import text_id
+from qq_v2_sdk import V2Error, text_id
 from qq_v2_sdk.api.media import file_type
 from qq_v2_sdk.identifiers import child_operation_id
-
-from ..errors import V2Error
 
 __all__ = ("NativeUploadHandle",)
 

@@ -3,9 +3,9 @@
 import jwt
 from astrbot.api.web import request
 from astrbot.dashboard.plugin_page_auth import PluginPageAuth
+from qq_v2_sdk import V2Error
 
 from . import PLUGIN_NAME
-from .errors import V2Error
 
 
 def _is_plugin_page_asset_token(raw):

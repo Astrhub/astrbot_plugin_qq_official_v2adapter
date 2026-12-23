@@ -1,6 +1,6 @@
 """Whitelisted, length-bounded send-failure summaries for host-facing boundaries."""
 
-from ..errors import V2Error
+from qq_v2_sdk import V2Error
 
 _SAFE_TEXT = 128
 

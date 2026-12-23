@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from astrbot.api import logger
 from astrbot.api.web import json_response, request
+from qq_v2_sdk import V2Error, unsupported
 from qq_v2_sdk.transport.webhook import bounded_body
 
 from . import PLATFORM_TYPES, PLUGIN_NAME
@@ -22,7 +23,6 @@ from .commands import (
     routed_configs,
 )
 from .connection_config import normalize_connection
-from .errors import V2Error, unsupported
 from .host_auth import require_admin
 from .models import SCENES, InstanceKey
 from .panels import export_panel_snapshot

@@ -45,8 +45,8 @@ sys.addaudithook(no_external_network)
 def load_host_modules():
     import astrbot
     from astrbot.core.utils import media_utils as host_media
+    from qq_v2_sdk import V2Error
 
-    from v2.errors import V2Error
     from v2.media import io
     from v2.settings import DEFAULTS, validate_settings
 

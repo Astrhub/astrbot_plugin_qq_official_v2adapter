@@ -3,14 +3,20 @@
 import asyncio
 import sqlite3
 
-from ..errors import V2Error
+from qq_v2_sdk import (
+    EVENT_NAMES,
+    EventContext,
+    NativeEvent,
+    RawEnvelope,
+    V2Error,
+    text_id,
+)
+from qq_v2_sdk.events import validate_event
+from qq_v2_sdk.protocol import CHAT_EVENTS
+
 from ..messaging.convert import convert_chat
 from ..messaging.history import apply_reply_time, record_chat
 from ..profiles.observations import merge_chat
-from ..protocol import CHAT_EVENTS, RawEnvelope
-from .catalog import EVENT_NAMES
-from .events import EventContext, NativeEvent, validate_event
-from .identifiers import text_id
 
 
 class CoreConsumer:

@@ -1,10 +1,9 @@
 import json
 
 import pytest
+from qq_v2_sdk import RawEnvelope, V2Error
 from transport_assembly import event
 
-from v2.errors import V2Error
-from v2.protocol import RawEnvelope
 from v2.transport.inbox import RawInbox
 
 

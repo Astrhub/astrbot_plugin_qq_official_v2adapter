@@ -10,11 +10,11 @@ import pytest
 from astrbot.api.star import Star, service_contract
 from astrbot.core.star.star import StarMetadata, star_registry
 from astrbot.core.utils.plugin_scope import current_plugin_id, plugin_scope
+from qq_v2_sdk import RawEnvelope
 from test_lifecycle import plugin_module as plugin_module
 from test_messaging_delivery import receiver as receiver
 from test_messaging_state import NOW, chat_payload
 
-from v2.protocol import RawEnvelope
 from v2.sdk.ingress import CoreConsumer
 
 

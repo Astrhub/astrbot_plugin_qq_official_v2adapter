@@ -5,7 +5,8 @@ import json
 import sqlite3
 from pathlib import Path
 
-from .errors import V2Error
+from qq_v2_sdk import V2Error
+
 from .models import SCENES
 
 LAYERS = ("home", "plugin", "group", "detail")

@@ -5,12 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
+from qq_v2_sdk import RequestSpec, V2Error
 from transport_assembly import MappedSession, upstream
 
 from v2.client import ClientState, V2Client
-from v2.errors import V2Error
 from v2.models import InstanceKey, RobotKey
-from v2.protocol import RequestSpec
 
 pytest_plugins = ("test_lifecycle", "test_messaging_delivery")
 

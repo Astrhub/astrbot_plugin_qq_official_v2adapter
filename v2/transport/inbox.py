@@ -8,8 +8,8 @@ import sqlite3
 import time
 from pathlib import Path
 
-from ..errors import V2Error
-from ..protocol import CHAT_EVENTS
+from qq_v2_sdk import V2Error
+from qq_v2_sdk.protocol import CHAT_EVENTS
 
 
 class RawInbox:

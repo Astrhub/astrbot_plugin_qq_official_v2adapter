@@ -11,20 +11,25 @@ from types import SimpleNamespace
 from urllib.parse import quote
 from uuid import uuid4
 
+from qq_v2_sdk import RequestSpec, V2Error
+from qq_v2_sdk.protocol import ONCE_RETRY_CODES
+
 from .commands import (
     PANEL_MENU_ID,
-    capture_bindings as capture_command_bindings,
     collect_catalog,
-    filter_pins as filter_command_pins,
     panel_preview,
     routed_configs,
     validate_panel_payload,
 )
-from .errors import V2Error
+from .commands import (
+    capture_bindings as capture_command_bindings,
+)
+from .commands import (
+    filter_pins as filter_command_pins,
+)
 from .extensions.state import digest as ledger_digest
 from .messaging.store import robot_key
 from .models import SCENES, SessionRoute, text_id
-from .protocol import ONCE_RETRY_CODES, RequestSpec
 
 
 def legacy_panel_rows(owner, platform_id, identity, *, require_messages=False):

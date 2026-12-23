@@ -11,10 +11,10 @@ from datetime import UTC, datetime
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
-from ..errors import V2Error, unsupported
+from qq_v2_sdk import RequestSpec, V2Error, unsupported
+
 from ..messaging.store import robot_key
 from ..models import text_id
-from ..protocol import RequestSpec
 from .state import digest
 
 MANAGEMENT_ACTIONS = {"get_group_info", "get_group_member_info", "get_group_member_list", "get_login_info",

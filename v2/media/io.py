@@ -14,9 +14,7 @@ from uuid import uuid4
 import aiohttp
 from astrbot.core.utils.http_ssl import build_ssl_context_with_certifi
 from astrbot.core.utils.media_utils import MediaResolver, file_uri_to_path
-from qq_v2_sdk import media_url
-
-from ..errors import V2Error
+from qq_v2_sdk import V2Error, media_url
 
 CHUNK = 65536
 MD5_PREFIX = 10002432

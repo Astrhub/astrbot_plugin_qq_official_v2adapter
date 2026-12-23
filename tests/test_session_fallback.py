@@ -7,13 +7,13 @@ from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.platform.message_session import MessageSession
 from astrbot.core.platform.message_type import MessageType
+from qq_v2_sdk import RawEnvelope, V2Error
 from test_interactions import interaction
 from test_media_upload import media as media
 from test_messaging_send import sending as sending
 from test_messaging_state import NOW, chat_payload
 from test_session_compat import adapter as adapter
 
-from v2.errors import V2Error
 from v2.media.types import MediaInput
 from v2.messaging.convert import convert_chat
 from v2.messaging.outbound import SendingCore
@@ -23,7 +23,6 @@ from v2.messaging.session_sources import (
     SessionSourceIndex,
 )
 from v2.models import InstanceKey
-from v2.protocol import RawEnvelope
 
 
 def group_session(session_id="group-one"):

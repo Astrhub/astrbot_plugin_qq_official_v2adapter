@@ -2,7 +2,8 @@
 import copy
 from dataclasses import dataclass
 
-from ..errors import V2Error
+from qq_v2_sdk import V2Error
+
 from ..messaging.convert import bounded_structure
 from ..models import SessionRoute, text_id
 from .management import timestamp

@@ -23,8 +23,8 @@ from astrbot.core.star.filter.platform_adapter_type import (
     PlatformAdapterTypeFilter,
 )
 from astrbot.core.star.star_handler import EventType, star_handlers_registry
+from qq_v2_sdk import V2Error
 
-from .errors import V2Error
 from .models import SCENES, SessionRoute
 from .settings import effective_layout
 

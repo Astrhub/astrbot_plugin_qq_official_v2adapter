@@ -2,8 +2,8 @@
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import V2Error
 
-from v2.errors import V2Error
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore, robot_key
 from v2.models import RobotKey
 from v2.web_api import ControlAPI

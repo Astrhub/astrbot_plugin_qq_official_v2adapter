@@ -2,12 +2,11 @@
 from datetime import UTC, datetime
 
 import pytest
+from qq_v2_sdk import RawEnvelope, V2Error
 
-from v2.errors import V2Error
 from v2.messaging.convert import convert_chat
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore
 from v2.models import InstanceKey, RobotKey, SessionRoute
-from v2.protocol import RawEnvelope
 
 NOW = 1800000000.0
 

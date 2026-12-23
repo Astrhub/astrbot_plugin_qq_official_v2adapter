@@ -5,11 +5,11 @@ from urllib.parse import quote
 
 from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
+from qq_v2_sdk import V2Error, unsupported
 
 from .commands import collect_catalog, filter_pins
-from .errors import V2Error, unsupported
-from .messaging.outbound import MARKDOWN_DENIED
 from .messaging.convert import ReplySource
+from .messaging.outbound import MARKDOWN_DENIED
 from .models import text_id
 from .settings import effective_layout
 

@@ -8,7 +8,8 @@ events never enter this index, and candidates are never rebuilt from disk.
 """
 from dataclasses import dataclass
 
-from ..errors import V2Error
+from qq_v2_sdk import V2Error
+
 from .convert import ReplySource
 
 # QQ business code: the group/C2C target rejected a proactive message.

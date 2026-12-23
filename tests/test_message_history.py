@@ -5,17 +5,16 @@ from types import SimpleNamespace
 
 import pytest
 from astrbot.core.message.components import Reply
+from qq_v2_sdk import RawEnvelope, V2Error
 from test_messaging_delivery import accept
 from test_messaging_delivery import receiver as receiver
 from test_messaging_state import NOW, chat_payload, observed
 
 from v2.client import ClientState, V2Client
-from v2.errors import V2Error
 from v2.messaging.convert import convert_chat
 from v2.messaging.history import HistoryStore, apply_reply_time, resolve_reply_time
 from v2.messaging.store import MessageStore
 from v2.models import InstanceKey, RobotKey, SessionRoute
-from v2.protocol import RawEnvelope
 from v2.web_api import ControlAPI
 
 

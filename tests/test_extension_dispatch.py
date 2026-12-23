@@ -6,14 +6,13 @@ import pytest
 from aiohttp import web
 from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
+from qq_v2_sdk import RawEnvelope
 from test_interactions import authorization_notice, interaction
 from test_lifecycle import plugin_module as plugin_module
 from test_messaging_delivery import accept
 from test_messaging_delivery import receiver as receiver
 from test_messaging_state import NOW
 from transport_assembly import MappedSession, upstream
-
-from v2.protocol import RawEnvelope
 
 
 @pytest.fixture
@@ -359,7 +358,8 @@ async def test_retained_rows_without_button_identity_keep_the_original_scope_che
 
 
 def test_extension_recovery_fences_robot_isolation_and_compaction(tmp_path):
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
+
     from v2.extensions.state import ExtensionStore, digest
     from v2.messaging.store import MessageStore
     from v2.models import RobotKey

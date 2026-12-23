@@ -3,10 +3,8 @@
 import asyncio
 import json
 
+from qq_v2_sdk import V2Error, text_id
 from qq_v2_sdk.api.groups import GroupReads
-
-from ..errors import V2Error
-from ..sdk.identifiers import text_id
 
 
 class Profiles:

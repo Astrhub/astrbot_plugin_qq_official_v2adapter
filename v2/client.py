@@ -4,6 +4,14 @@ import inspect
 import sqlite3
 import weakref
 
+from qq_v2_sdk import (
+    EVENT_INTENTS,
+    HTTP_TARGETS,
+    V2Error,
+    avatar_url,
+    not_ready,
+    unsupported,
+)
 from qq_v2_sdk.api.group_admin import NativeGroupAdminMixin
 from qq_v2_sdk.api.guild_admin import NativeGuildAdminMixin
 from qq_v2_sdk.api.material import NativeMaterialMixin
@@ -13,7 +21,6 @@ from qq_v2_sdk.api.messages import NativeMessageMixin
 from qq_v2_sdk.api.reads import NativeReadMixin, segment
 
 from . import PLATFORM_TYPE, VERSION
-from .errors import V2Error, not_ready, unsupported
 from .extensions.management import (
     MANAGEMENT_ACTIONS,
     NATIVE_ACTIONS,
@@ -22,9 +29,6 @@ from .extensions.management import (
 from .messaging.reply import ACTIVE_FALLBACK_CODES
 from .models import SessionRoute, text_id
 from .native_policy import NativeHostPolicy
-from .protocol import avatar_url
-from .sdk.catalog import EVENT_INTENTS
-from .sdk.http_catalog import HTTP_TARGETS
 
 COMPAT_ACTIONS = {
     "send_group_msg", "send_private_msg", "send_msg", "delete_msg",
@@ -170,7 +174,7 @@ class ClientState:
 
 class NativeView(NativeHostPolicy, NativeMenuMixin, NativeGuildAdminMixin, NativeGroupAdminMixin, NativeMaterialMixin, NativeMediaMixin, NativeMessageMixin, NativeReadMixin):
     def __init__(self, client, *, actor=None, options=None):
-        from .sdk.types import CallOptions
+        from qq_v2_sdk import CallOptions
         self._client = client
         self._actor = actor
         self._options = options or CallOptions()
@@ -183,7 +187,7 @@ class NativeView(NativeHostPolicy, NativeMenuMixin, NativeGuildAdminMixin, Nativ
 
     def with_options(self, *, operation_id=None, owner=None):
         """Return a per-call view without changing the shared client state."""
-        from .sdk.types import CallOptions
+        from qq_v2_sdk import CallOptions
         if operation_id is not None:
             text_id(operation_id)
         self._check()

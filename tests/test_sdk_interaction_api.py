@@ -2,10 +2,10 @@
 
 import asyncio
 from datetime import UTC, datetime
-from importlib import import_module
 from types import SimpleNamespace
 
 import pytest
+from qq_v2_sdk import V2Error
 from test_messaging_state import NOW
 
 pytest_plugins = ("test_lifecycle", "test_messaging_delivery")
@@ -36,7 +36,7 @@ async def ack_fixture(receiver):
         async def close(self):
             pass
     instance.extensions.ack_http = ACK()
-    Error = import_module(instance.identity.__class__.__module__.split(".v2.")[0] + ".v2.errors").V2Error
+    Error = V2Error
     yield SimpleNamespace(instance=instance, owner=owner, calls=calls, failure=failure, Error=Error)
 
 

@@ -5,9 +5,9 @@ from typing import Protocol
 from astrbot.api.star import service_contract
 from astrbot.core.platform.message_session import MessageSession
 from astrbot.core.platform.message_type import MessageType
+from qq_v2_sdk import V2Error
 
 from ..commands import collect_catalog, routed_configs
-from ..errors import V2Error
 from ..models import SCENES, SessionRoute, text_id
 from ..panels import legacy_panel_rows, unresolved_panel_sync
 from .native import _arguments, _result

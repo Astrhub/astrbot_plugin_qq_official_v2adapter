@@ -6,10 +6,9 @@ from collections import OrderedDict
 from urllib.parse import quote
 
 from astrbot.api import logger
+from qq_v2_sdk import RequestSpec, V2Error
 
-from ..errors import V2Error
 from ..models import text_id
-from ..protocol import RequestSpec
 
 SESSION_NAME_CACHE_TTL = 3600
 SESSION_NAME_FAILURE_TTL = 300

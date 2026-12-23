@@ -78,7 +78,7 @@ async def test_explicit_time_errors_use_same_target_and_one_active_attempt(sendi
 
 
 async def test_non_time_or_uncertain_failure_never_falls_back(sending):
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
     s = sending
     for idx, (mode, outcome) in enumerate([
         (40034024, "rejected"), (40034025, "rejected"), (40034027, "rejected"),
@@ -104,7 +104,7 @@ async def test_non_time_or_uncertain_failure_never_falls_back(sending):
 
 
 async def test_active_failure_is_final_and_operation_never_replayed(sending):
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
     s = sending
     for idx, (active_failure, outcome) in enumerate([
         (304036, "rejected"), (40034128, "rejected"), ("401", "rejected"),
@@ -129,7 +129,8 @@ async def test_active_failure_is_final_and_operation_never_replayed(sending):
 async def test_expiry_does_not_turn_unobserved_or_foreign_sources_into_active_sends(sending):
     from dataclasses import replace
 
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
+
     from v2.models import RobotKey
     s = sending
     for scope in ("unknown_source", "target", "scene", "robot", "environment", "generation", "expired_target", "evicted_evidence"):
@@ -157,7 +158,8 @@ async def test_expiry_does_not_turn_unobserved_or_foreign_sources_into_active_se
 async def test_concurrent_same_operation_and_unrelated_charge_survive_fallback(sending):
     import asyncio
 
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
+
     from v2.messaging.store import robot_key
     s = sending
     chat, client = s.observe()
@@ -183,14 +185,13 @@ async def test_concurrent_same_operation_and_unrelated_charge_survive_fallback(s
 
 @pytest.mark.parametrize("wire_started,expected", [(False, "not_sent"), (True, "unknown")])
 def test_restart_during_mode_conversion_preserves_fence_and_diagnostics(config, tmp_path, wire_started, expected):
+    from qq_v2_sdk import RawEnvelope, V2Error
     from test_messaging_state import NOW, chat_payload
 
-    from v2.errors import V2Error
     from v2.messaging.convert import convert_chat
     from v2.messaging.reply import ReplyDelivery
     from v2.messaging.store import MessageStore
     from v2.models import InstanceKey
-    from v2.protocol import RawEnvelope
     path = tmp_path / "restart-state"
     store = MessageStore(path, clock=lambda: NOW)
     chat = convert_chat(InstanceKey.from_config(config), RawEnvelope(chat_payload(), NOW))
@@ -231,7 +232,7 @@ async def test_stream_uses_active_for_initial_expiry_and_aggregation(streaming, 
 
 @pytest.mark.parametrize("converted", [False, True])
 async def test_stream_rejection_after_visible_output_never_restarts(streaming, converted):
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
     s = streaming
     chat = s.observe()
     s.modes[:] = (["event_expired"] if converted else []) + ["ok", "event_expired"]
@@ -249,7 +250,7 @@ async def test_stream_rejection_after_visible_output_never_restarts(streaming, c
 
 @pytest.mark.parametrize("phase,status,allowed", [("rejected", 400, True), ("result_unknown", 500, False)])
 async def test_legacy_block_requires_retained_definite_rejection_and_old_failure_stays_final(sending, phase, status, allowed):
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
     s = sending
     chat, client = s.observe()
     s.store.reserve(chat.route, chat.source, "old-digest", "legacy-failure")
@@ -270,7 +271,7 @@ async def test_legacy_block_requires_retained_definite_rejection_and_old_failure
 async def test_untrusted_earlier_source_timestamp_cannot_force_active_mode(sending):
     from dataclasses import replace
 
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
     s = sending
     chat, _ = s.observe()
     source = replace(chat.source, sent_at=chat.source.sent_at - 3601)
@@ -280,7 +281,7 @@ async def test_untrusted_earlier_source_timestamp_cannot_force_active_mode(sendi
 
 
 async def test_active_preflight_failure_is_not_unknown_and_keeps_two_attempt_diagnostics(sending, monkeypatch):
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
     s = sending
     chat, client = s.observe()
     original = s.store.switch_active
@@ -303,7 +304,7 @@ async def test_active_preflight_failure_is_not_unknown_and_keeps_two_attempt_dia
 async def test_timeout_or_cancellation_after_wire_never_replays(sending, stage, cancel):
     import asyncio
 
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
     s = sending
     chat, client = s.observe()
     s.modes[:] = ([40034128] if stage == "active" else []) + ["wait"]
@@ -341,7 +342,8 @@ async def test_event_source_drops_event_id_and_sequence_on_active_conversion(sen
 
 @pytest.mark.parametrize("stage", ["valid", "blocked", "expired"])
 async def test_typing_never_uses_active_fallback(sending, stage):
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
+
     from v2.messaging.typing import TypingCore
     s = sending
     chat, _ = s.observe("C2C_MESSAGE_CREATE")
@@ -378,7 +380,7 @@ async def test_time_error_first_frame_fences_are_mode_specific_and_rate_retry_re
 
 @pytest.mark.parametrize("mode,state", [((500, 40034128), "unknown"), ((408, 40034005), "unknown"), ((400, 40034024), "rejected"), ("missing", "unknown")])
 async def test_native_first_frame_uncertain_or_invalid_never_converts(streaming, mode, state):
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
     s = streaming
     chat = s.observe()
     s.modes.append(mode)
@@ -426,7 +428,7 @@ async def test_aggregate_handles_source_blocked_by_another_operation(streaming, 
 
 @pytest.mark.parametrize("event,code", [("GROUP_AT_MESSAGE_CREATE", "transport_not_ready"), ("AT_MESSAGE_CREATE", "channel_ws_required"), ("DIRECT_MESSAGE_CREATE", "channel_ws_required")])
 async def test_active_fallback_does_not_bypass_transport_readiness(sending, event, code):
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
     s = sending
     chat, client = s.observe(event)
     s.store.block_source(chat.source, 40034128, allow_active=True)
@@ -437,7 +439,7 @@ async def test_active_fallback_does_not_bypass_transport_readiness(sending, even
 
 
 async def test_compacted_fallback_result_cannot_restart_operation(sending):
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
     s = sending
     chat, client = s.observe()
     s.store.operation_capacity = 1
@@ -457,7 +459,8 @@ async def test_compacted_fallback_result_cannot_restart_operation(sending):
 async def test_owned_keyboard_is_preserved_and_rechecked_before_active_attempt(sending, monkeypatch, revoked):
     from types import SimpleNamespace
 
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
+
     from v2.extensions.keyboard import OwnedKeyboard
     s = sending
     chat, client = s.observe()
@@ -486,7 +489,7 @@ async def test_owned_keyboard_is_preserved_and_rechecked_before_active_attempt(s
 
 @pytest.mark.parametrize("release_first", [False, True])
 async def test_existing_live_delivery_pin_is_bounded_expiry_evidence_without_holding_source_capacity(sending, release_first):
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
     s = sending
     chat, client = s.observe()
     release = s.store.pin_delivery(chat)
@@ -509,7 +512,7 @@ async def test_existing_live_delivery_pin_is_bounded_expiry_evidence_without_hol
 
 
 async def test_live_pin_does_not_forget_invalid_source_when_history_expires(sending):
-    from v2.errors import V2Error
+    from qq_v2_sdk import V2Error
     s = sending
     chat, client = s.observe()
     release = s.store.pin_delivery(chat)
@@ -536,11 +539,11 @@ pytest_plugins = ("test_media_upload",)
 
 
 def _observed_media_sender(m, event, message_id="msg-one"):
+    from qq_v2_sdk import RawEnvelope
     from test_messaging_state import chat_payload
 
     from v2.messaging.convert import convert_chat
     from v2.messaging.outbound import SendingCore
-    from v2.protocol import RawEnvelope
 
     chat = convert_chat(m.identity, RawEnvelope(chat_payload(event, message_id=message_id, timestamp=m.clock[0]), m.clock[0]))
     m.store.observe(chat)
@@ -578,9 +581,9 @@ async def test_media_conversion_reuses_receipt_and_reference_with_fresh_body(med
 async def test_media_fallback_expiry_unknown_upload_and_expired_receipt_boundaries(media, monkeypatch):
     import base64
 
+    from qq_v2_sdk import V2Error
     from test_media_boundary import PNG
 
-    from v2.errors import V2Error
     from v2.media.types import MediaInput
 
     m = media

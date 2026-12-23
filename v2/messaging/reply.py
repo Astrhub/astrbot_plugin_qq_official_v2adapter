@@ -1,7 +1,7 @@
 """One bounded passive-to-active conversion, retaining the logical source binding."""
 import copy
 
-from ..errors import V2Error
+from qq_v2_sdk import V2Error
 
 ACTIVE_FALLBACK_CODES = {304103, 40034005, 40034026, 40034128}
 

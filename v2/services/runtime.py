@@ -10,9 +10,9 @@ from dataclasses import dataclass, field
 from astrbot.api import logger
 from astrbot.api.star import ServiceUnavailableError, Star
 from astrbot.core.star.star import StarMetadata
+from qq_v2_sdk import V2Error
 
 from ..client import V2Client
-from ..errors import V2Error
 from ..extensions.events import EventReplySource
 from ..messaging.convert import ReplySource
 from ..models import InstanceKey, SessionRoute, text_id

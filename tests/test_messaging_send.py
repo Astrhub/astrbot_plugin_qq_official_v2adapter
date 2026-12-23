@@ -5,17 +5,16 @@ import pytest
 from aiohttp import web
 from astrbot.core.message.components import At, Plain, Reply
 from astrbot.core.message.message_event_result import MessageChain
+from qq_v2_sdk import RawEnvelope, RequestSpec, V2Error
 from qq_v2_sdk.transport.http import HTTPTransport
 from test_messaging_state import NOW, chat_payload
 from transport_assembly import MappedSession, upstream
 
 from v2.client import V2Client
-from v2.errors import V2Error
 from v2.messaging.convert import convert_chat
 from v2.messaging.outbound import SendingCore, parse_message
 from v2.messaging.store import IdentityView, MessageStore
 from v2.models import InstanceKey
-from v2.protocol import RawEnvelope, RequestSpec
 
 
 @pytest.fixture

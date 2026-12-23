@@ -21,10 +21,10 @@ from astrbot.core.message.components import (
 )
 from astrbot.core.platform.astrbot_message import AstrBotMessage, MessageMember
 from astrbot.core.platform.message_type import MessageType
+from qq_v2_sdk import V2Error
+from qq_v2_sdk.protocol import CHAT_EVENTS
 
-from ..errors import V2Error
 from ..models import SessionRoute, text_id
-from ..protocol import CHAT_EVENTS
 
 
 @dataclass(frozen=True)

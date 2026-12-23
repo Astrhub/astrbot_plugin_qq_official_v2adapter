@@ -4,20 +4,19 @@ from dataclasses import replace
 
 import pytest
 from aiohttp import web
+from qq_v2_sdk import RawEnvelope, V2Error
 from test_media_boundary import PNG
 from test_media_upload import AssetSession
 from test_media_upload import media as media
 from test_messaging_state import NOW, chat_payload
 from transport_assembly import upstream
 
-from v2.errors import V2Error
 from v2.media.io import BlobPool, UploadTransfer
 from v2.media.service import MediaService
 from v2.media.types import MediaInput
 from v2.messaging.convert import convert_chat
 from v2.messaging.outbound import SendingCore
 from v2.models import SessionRoute
-from v2.protocol import RawEnvelope
 
 
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])

@@ -3,11 +3,11 @@ import asyncio
 import base64
 
 import pytest
+from qq_v2_sdk import V2Error
 from test_media_boundary import PNG
 from test_media_upload import media as media
 from test_media_upload import sending_core
 
-from v2.errors import V2Error
 from v2.media.types import MediaInput
 from v2.messaging.outbound import parse_message
 from v2.messaging.store import robot_key

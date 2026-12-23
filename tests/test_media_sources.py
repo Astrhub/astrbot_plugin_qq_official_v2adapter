@@ -3,10 +3,10 @@ import asyncio
 import hashlib
 
 import pytest
+from qq_v2_sdk import V2Error
 from test_media_upload import media as media
 from test_media_upload import sending_core
 
-from v2.errors import V2Error
 from v2.media.service import PreparedMedia
 from v2.media.types import MediaInput
 
