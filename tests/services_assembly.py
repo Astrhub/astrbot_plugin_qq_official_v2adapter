@@ -12,7 +12,7 @@ import pytest
 from test_interactions import interaction
 from test_media_boundary import PNG
 from test_messaging_state import chat_payload
-from test_transport_receive import signed
+from transport_assembly import signed
 
 PROVIDER = "astrhub/astrbot_plugin_qq_official_v2adapter"
 CONSUMERS = ("service_alpha", "service_beta")

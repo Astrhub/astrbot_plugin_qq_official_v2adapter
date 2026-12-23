@@ -7,7 +7,7 @@ from astrbot.core.message.components import At
 from astrbot.core.provider.entities import ProviderRequest
 from test_messaging_state import chat_payload
 from test_messaging_wakeup import GROUP_BOT, READY_ID
-from test_transport_receive import signed
+from transport_assembly import signed
 
 
 async def host_message_roundtrip(lifecycle, client, owner, instance, callback, replies, completed):

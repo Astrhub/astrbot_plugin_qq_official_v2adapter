@@ -6,9 +6,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from astrbot.core.star.plugin_service import PluginServiceRegistry, ServiceUnavailableError
+from astrbot.core.star.plugin_service import (
+    PluginServiceRegistry,
+    ServiceUnavailableError,
+)
 from astrbot.core.star.star import StarMetadata
 from astrbot.core.utils.plugin_scope import plugin_scope
+from qq_v2_sdk.transport.http import HTTPResult
 from test_media_upload import sending_core
 from test_sdk_public_compat import TARGET_PUBLIC
 
@@ -19,7 +23,6 @@ from v2.models import InstanceKey, RobotKey
 from v2.protocol import RequestSpec
 from v2.sdk.api.groups import GroupReads
 from v2.services.native import NativeService, OneBotService, QQNative, QQOneBot
-from v2.transport.http import HTTPResult
 
 pytest_plugins = ("test_management", "test_media_upload", "test_messaging_send")
 

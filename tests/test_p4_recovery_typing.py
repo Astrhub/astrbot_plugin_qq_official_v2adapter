@@ -116,7 +116,7 @@ async def test_typing_checks_fixed_deadline_after_token_wait(streaming, monkeypa
     original = s.http.token
     async def slow_token(**kwargs):
         token = await original(**kwargs)
-        s.clock[0] += 11
+        s.clock[0] += 10
         return token
     monkeypatch.setattr(s.http, "token", slow_token)
     try:
@@ -124,6 +124,23 @@ async def test_typing_checks_fixed_deadline_after_token_wait(streaming, monkeypa
             await typing.start(chat.route, chat.source, seconds=10)
         assert error.value.code == "typing_expired" and error.value.phase == "not_sent" and not s.calls
         assert s.store.db.execute("SELECT used FROM sources").fetchone()[0] == 0
+        from v2.extensions.state import digest
+        op_id = "typing-" + digest([chat.route.encode(), chat.source.message_id, None])
+        assert s.store.operation(chat.route.robot, op_id)["state"] == "not_sent"
+        async def failing_token(**kwargs):
+            raise V2Error("network_failure", "token unreachable", status=503, phase="result_unknown")
+
+        monkeypatch.setattr(s.http, "token", failing_token)
+        chat2 = convert_chat(s.sender.identity, RawEnvelope(chat_payload("C2C_MESSAGE_CREATE", message_id="msg-two"), s.clock[0]))
+        s.store.observe(chat2)
+        with pytest.raises(V2Error) as token_error:
+            await typing.start(chat2.route, chat2.source, seconds=10)
+        assert token_error.value.code == "network_failure" and token_error.value.phase == "not_sent"
+        assert not s.calls
+        op_id2 = "typing-" + digest([chat2.route.encode(), chat2.source.message_id, None])
+        assert s.store.operation(chat2.route.robot, op_id2)["state"] == "not_sent"
+        assert s.store.db.execute("SELECT coalesce(sum(used),0) FROM sources").fetchone()[0] == 0
+        assert s.store.db.execute("SELECT count(*) FROM attempts").fetchone()[0] == 0
     finally:
         await typing.close()
 

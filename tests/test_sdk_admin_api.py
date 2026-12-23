@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from aiohttp import web
-from test_transport_http import MappedSession, upstream
+from transport_assembly import MappedSession, upstream
 
 from v2.errors import V2Error
 from v2.extensions.management import NATIVE_ACTIONS, NATIVE_READ_ACTIONS, Management

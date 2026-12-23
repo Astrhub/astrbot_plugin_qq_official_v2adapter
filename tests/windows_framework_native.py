@@ -14,12 +14,12 @@ from native_tests import CORE, NativeMedia, astrbot, io
 def load_framework_modules():
     from astrbot.core.utils import http_ssl as host_tls
     from PIL import Image
+    from qq_v2_sdk.transport.http import HTTPTransport
 
     from v2.media.service import MediaService
     from v2.media.types import MediaInput
     from v2.models import InstanceKey, SessionRoute
     from v2.onboarding import Onboarding
-    from v2.transport.http import HTTPTransport
     return host_tls, Image, MediaService, MediaInput, InstanceKey, SessionRoute, Onboarding, HTTPTransport
 
 
@@ -73,16 +73,14 @@ class NativeFramework(unittest.IsolatedAsyncioTestCase):
 
     async def test_actual_host_tls_context_is_shared_but_sessions_are_not(self):
         from v2 import onboarding
-        from v2.transport import http
         self.assertIs(io.build_ssl_context_with_certifi, host_tls.build_ssl_context_with_certifi)
-        self.assertIs(http.build_ssl_context_with_certifi, host_tls.build_ssl_context_with_certifi)
         self.assertIs(onboarding.build_ssl_context_with_certifi, host_tls.build_ssl_context_with_certifi)
         context = host_tls.build_ssl_context_with_certifi()
         self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
         self.assertTrue(context.check_hostname)
         self.assertGreater(context.cert_store_stats()["x509_ca"], 0)
         identity = InstanceKey.from_config({"id": "native-test", "appid": "synthetic", "secret": "synthetic-only"})
-        sessions = [HTTPTransport(identity, "synthetic-only")._make_session(), Onboarding(None)._make_session(), io.UploadTransfer._session()]
+        sessions = [HTTPTransport(identity, "synthetic-only", ssl_context=host_tls.build_ssl_context_with_certifi())._make_session(), Onboarding(None)._make_session(), io.UploadTransfer._session()]
         try:
             self.assertEqual(len({id(s) for s in sessions}), 3)
             self.assertEqual([s.connector.limit for s in sessions], [8, 4, 1])

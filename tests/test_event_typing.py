@@ -228,3 +228,72 @@ async def test_owned_typing_keeps_valid_and_unowned_shared_work_when_another_own
         t.wire.http.request = original
         work.cancel()
         await asyncio.gather(work, return_exceptions=True)
+
+
+async def test_typing_wire_duration_uses_remaining_after_partial_token_wait(typing_events, monkeypatch):
+    t = typing_events
+    t.settings["typing_enabled"] = True
+    chat = t.wire.observe()
+    original = t.wire.http.token
+    advanced = False
+
+    async def slow_token(*, rejected=None):
+        nonlocal advanced
+        token = await original(rejected=rejected)
+        if not advanced:
+            advanced = True
+            t.wire.clock[0] += 4
+        return token
+
+    monkeypatch.setattr(t.wire.http, "token", slow_token)
+    result = await t.core.start(chat.route, chat.source, seconds=10)
+    assert result["state"] == "notified"
+    body = t.wire.calls[-1][1]
+    assert body["input_notify"] == {"input_type": 1, "input_second": 6}
+
+
+async def test_typing_reencodes_duration_when_lease_ticks_before_send(typing_events, monkeypatch):
+    t = typing_events
+    t.settings["typing_enabled"] = True
+    chat = t.wire.observe()
+    original_connected = t.core.sender.connected
+    calls = [0]
+
+    def tick_connected(route):
+        calls[0] += 1
+        if calls[0] == 1:
+            t.wire.clock[0] += 1
+        return original_connected(route)
+
+    monkeypatch.setattr(t.core.sender, "connected", tick_connected)
+    result = await t.core.start(chat.route, chat.source, seconds=10)
+    assert result["state"] == "notified" and calls[0] == 2
+    assert [body["input_notify"]["input_second"] for _, body in t.wire.calls] == [9]
+    assert t.wire.store.operation(chat.route.robot, result["operation_id"])["state"] == "sent"
+
+
+async def test_typing_wire_401_refresh_sends_once_and_succeeds(typing_events, monkeypatch):
+    from v2.extensions.state import digest
+
+    t = typing_events
+    t.settings["typing_enabled"] = True
+    chat = t.wire.observe()
+    t.wire.modes[:] = ["401"]
+    original_attempt = t.wire.store.prepare_attempt
+
+    def tick_on_first_attempt(*args, **kwargs):
+        result = original_attempt(*args, **kwargs)
+        if len(t.wire.calls) == 0:
+            t.wire.clock[0] += 3
+        return result
+
+    monkeypatch.setattr(t.wire.store, "prepare_attempt", tick_on_first_attempt)
+    result = await t.core.start(chat.route, chat.source, seconds=10)
+    assert result["state"] == "notified"
+    assert len(t.wire.calls) == 2
+    bodies = [body for _, body in t.wire.calls]
+    assert [b["input_notify"]["input_second"] for b in bodies] == [10, 7]
+    assert bodies[0]["msg_id"] == bodies[1]["msg_id"] == "msg-one"
+    op_id = "typing-" + digest([chat.route.encode(), chat.source.message_id, None])
+    assert t.wire.store.operation(chat.route.robot, op_id)["state"] == "sent"
+    assert t.wire.store.db.execute("SELECT count(*) FROM attempts").fetchone()[0] == 2

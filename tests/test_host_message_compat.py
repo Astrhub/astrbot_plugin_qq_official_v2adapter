@@ -397,7 +397,7 @@ async def test_default_unique_session_passes_through_real_platform_manager(plugi
     ctx = host_context()
     saved = ctx.get_config()
     saved["platform_settings"]["unique_session"] = isolated
-    http = importlib.import_module(plugin_module.__package__ + ".v2.transport.http")
+    http = importlib.import_module("qq_v2_sdk.transport.http")
     monkeypatch.setattr(http.HTTPTransport, "_make_session", lambda self: sending.http._factory())
     owner = plugin_module.QQOfficialV2(ctx, {})
     await owner.initialize()

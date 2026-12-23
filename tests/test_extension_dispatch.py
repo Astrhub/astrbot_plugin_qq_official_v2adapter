@@ -11,7 +11,7 @@ from test_lifecycle import plugin_module as plugin_module
 from test_messaging_delivery import accept
 from test_messaging_delivery import receiver as receiver
 from test_messaging_state import NOW
-from test_transport_http import MappedSession, upstream
+from transport_assembly import MappedSession, upstream
 
 from v2.protocol import RawEnvelope
 

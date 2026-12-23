@@ -27,7 +27,7 @@ from test_media_upload import media as media
 from test_messaging_delivery import accept
 from test_messaging_delivery import receiver as receiver
 from test_messaging_state import NOW
-from test_transport_http import MappedSession, upstream
+from transport_assembly import MappedSession, upstream
 
 
 @service_contract("test-buttons")

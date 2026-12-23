@@ -12,8 +12,7 @@ from test_interactions import interaction
 from test_media_boundary import PNG
 from test_media_upload import AssetSession
 from test_messaging_state import chat_payload
-from test_transport_http import MappedSession
-from test_transport_receive import signed
+from transport_assembly import MappedSession, signed
 
 
 class ExtensionProbe:

@@ -11,6 +11,7 @@ from astrbot.api.star import Star, service_contract
 from astrbot.core.star.plugin_service import PluginServiceRegistry
 from astrbot.core.star.star import StarMetadata
 from astrbot.core.utils.plugin_scope import current_plugin_id, plugin_scope
+from qq_v2_sdk.transport.http import HTTPResult
 from test_messaging_send import sending as sending
 
 from v2.client import V2Client
@@ -28,7 +29,6 @@ from v2.protocol import RequestSpec
 from v2.sdk.api.groups import GroupReads
 from v2.services.runtime import Runtime
 from v2.services.transfers import TransferService
-from v2.transport.http import HTTPResult
 
 
 @service_contract("receiver")

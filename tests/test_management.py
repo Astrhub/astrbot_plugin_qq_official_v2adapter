@@ -3,14 +3,14 @@ from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
+from qq_v2_sdk.transport.http import HTTPTransport
 from test_messaging_state import NOW
-from test_transport_http import MappedSession, upstream
+from transport_assembly import MappedSession, upstream
 
 from v2.errors import V2Error
 from v2.extensions.state import ExtensionStore
 from v2.messaging.store import MessageStore, robot_key
 from v2.models import InstanceKey
-from v2.transport.http import HTTPTransport
 
 
 @pytest.fixture
@@ -159,13 +159,13 @@ async def test_actual_profile_and_share_results_and_permission_error(management)
 
 async def test_onebot_entries_application_expiry_guild_crud_and_unknown_recovery(management):
     from aiohttp import web
+    from qq_v2_sdk.transport.http import HTTPTransport
 
     from v2.client import V2Client
     from v2.extensions.management import Management
     from v2.extensions.state import ExtensionStore
     from v2.messaging.store import MessageStore
     from v2.models import InstanceKey
-    from v2.transport.http import HTTPTransport
 
     m = management
     client = V2Client(m.http.identity)

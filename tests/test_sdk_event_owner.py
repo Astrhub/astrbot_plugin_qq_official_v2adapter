@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from aiohttp import web
 from test_messaging_state import NOW, chat_payload
-from test_transport_http import MappedSession, upstream
+from transport_assembly import MappedSession, upstream
 
 from v2.protocol import RawEnvelope
 from v2.sdk.events import EventBus, EventContext, NativeEvent

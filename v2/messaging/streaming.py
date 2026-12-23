@@ -5,12 +5,12 @@ from uuid import uuid4
 
 from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
+from qq_v2_sdk.transport.http import retry_delay
 
 from ..errors import V2Error, unsupported
 from ..extensions.state import digest
 from ..models import text_id
 from ..protocol import RequestSpec
-from ..transport.http import retry_delay
 from .outbound import AMBIGUOUS_CODES, EXPIRED_CODES, build_body, parse_message
 from .reply import ACTIVE_FALLBACK_CODES, ReplyDelivery, definite_source_rejection
 

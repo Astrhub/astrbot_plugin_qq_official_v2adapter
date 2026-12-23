@@ -3,14 +3,25 @@
 import asyncio
 import sqlite3
 import uuid
+from dataclasses import replace
 
 from astrbot.api import logger
 from astrbot.core.platform.platform import Platform, PlatformStatus
 from astrbot.core.platform.platform_metadata import PlatformMetadata
+from astrbot.core.utils.http_ssl import build_ssl_context_with_certifi
+from qq_v2_sdk.transport.config import TransportConfig
+from qq_v2_sdk.transport.http import HTTPTransport
+from qq_v2_sdk.transport.shards import GatewayGroup, IdentifyBudget
+from qq_v2_sdk.transport.webhook import Webhook
 
 from . import PLATFORM_TYPE, WEBHOOK_TYPE
 from .client import V2Client
-from .connection_config import DEFAULT_INTENTS, normalize_connection, receiver_conflict
+from .connection_config import (
+    DEFAULT_INTENTS,
+    MAX_AUTO_SHARDS,
+    normalize_connection,
+    receiver_conflict,
+)
 from .errors import V2Error
 from .extensions.interactions import ExtensionDispatcher
 from .extensions.management import Management
@@ -30,10 +41,7 @@ from .protocol import CHAT_EVENTS, RequestSpec
 from .sdk.api.groups import GroupReads
 from .sdk.events import EventBus
 from .sdk.ingress import CoreConsumer
-from .transport.http import HTTPTransport
 from .transport.inbox import Ingress
-from .transport.shards import GatewayGroup, IdentifyBudget
-from .transport.webhook import Webhook
 
 DEFAULT_PLATFORM_CONFIG = {
     "id": "qq_v2", "type": PLATFORM_TYPE, "enable": False,
@@ -41,6 +49,17 @@ DEFAULT_PLATFORM_CONFIG = {
     "appid": "", "secret": "", "use_markdown": True, "reply_markdown": True, "markdown_image_material": True,
     "intents": DEFAULT_INTENTS, "shard_mode": "auto", "webhook_uuid": "",
 }
+
+
+class _WebhookReceiver:
+    """Bind received Webhook envelopes to this adapter's connection generation."""
+
+    def __init__(self, ingress, identity):
+        self.ingress, self.identity = ingress, identity
+
+    async def accept(self, envelope):
+        return await self.ingress.accept(replace(envelope, generation=self.identity.generation))
+
 
 class V2Adapter(Platform):
     owner = None
@@ -120,7 +139,8 @@ class V2Adapter(Platform):
         self.consumer = ChatConsumer(self)
         self.client._state.guard = self.check_generation
         self.client._state.status = self.runtime_status
-        self.http = HTTPTransport(identity, platform_config["secret"], guard=self.check_generation)
+        self.http = HTTPTransport(identity, platform_config["secret"], guard=self.check_generation,
+                                  ssl_context=build_ssl_context_with_certifi(), transport_config=TransportConfig())
         self.client._state.http = self.http
         self.session_names = SessionDisplayNames(identity, self.http, guard=self.check_generation)
         self.client._state.session_names = self.session_names
@@ -134,8 +154,11 @@ class V2Adapter(Platform):
         self.ingress = Ingress(self.owner.inbox, identity.settings_key, guard=self.check_generation, identity=identity)
         if budget is not None:
             self.gateway = GatewayGroup(self.http, self.ingress, budget, guard=self.check_generation,
-                                        on_fresh=self._profile_fresh)
-        self.webhook = Webhook(identity.robot.appid, platform_config["secret"], self.ingress, guard=self.check_generation) if identity.transport == "webhook" else None
+                                        on_fresh=self._profile_fresh, ssl_context=build_ssl_context_with_certifi(),
+                                        max_auto_shards=MAX_AUTO_SHARDS)
+        self.webhook = (Webhook(identity.robot.appid, platform_config["secret"], _WebhookReceiver(self.ingress, identity),
+                                guard=self.check_generation, transport_config=TransportConfig())
+                        if identity.transport == "webhook" else None)
         self.media = MediaService(identity, self.http, self.owner.extension_state, self.owner.media_pool,
             settings=lambda: self.owner.store.get(identity.settings_key)["applied"].get("extensions", {}), guard=self.check_generation)
         self.materials = MaterialLibrary(identity, self.http, self.owner.extension_state, self.owner.media_pool,
@@ -152,7 +175,8 @@ class V2Adapter(Platform):
         self.management = Management(identity, self.http, self.owner.extension_state, self.owner.messages, settings=self.media.settings)
         self.client._state.management = self.management
         self.client._state.extension_state = self.owner.extension_state
-        self.ack_http = HTTPTransport(identity, platform_config["secret"], guard=self.check_generation, token_provider=self.http.token)
+        self.ack_http = HTTPTransport(identity, platform_config["secret"], guard=self.check_generation, token_provider=self.http.token,
+                                      ssl_context=build_ssl_context_with_certifi())
         self.extensions = ExtensionDispatcher(self, self.ack_http)
         self.client._state.extensions = self.extensions
         self.client._state.panels = self.owner.panels
@@ -450,4 +474,14 @@ class V2Adapter(Platform):
     async def webhook_callback(self, request):
         if not self.webhook or self._terminated or self._revoked or self.state != "webhook_ready":
             return {"code": "webhook_not_ready"}, 503
-        return await self.webhook.handle(request)
+        inbox = self.owner.inbox
+        if inbox.callback_active >= 32:
+            return {"code": "callback_capacity"}, 503
+        raw = getattr(request, "_request", request)
+        if not hasattr(raw, "stream"):
+            return {"code": "host_contract_mismatch"}, 503
+        inbox.callback_active += 1
+        try:
+            return await self.webhook.handle(raw)
+        finally:
+            inbox.callback_active -= 1

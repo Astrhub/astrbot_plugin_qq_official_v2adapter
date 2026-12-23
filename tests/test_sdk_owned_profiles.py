@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
-from test_transport_http import MappedSession, upstream
+from transport_assembly import MappedSession, upstream
 
 pytest_plugins = ("test_lifecycle", "test_messaging_delivery")
 

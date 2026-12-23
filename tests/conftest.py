@@ -59,7 +59,7 @@ def forbid_real_qq(monkeypatch):
 @pytest.fixture
 async def qq_reject_server():
     from aiohttp import web
-    from test_transport_http import upstream
+    from transport_assembly import upstream
     calls = []
 
     async def handler(request):
@@ -74,7 +74,7 @@ async def qq_reject_server():
 @pytest.fixture
 async def qq_portal_server():
     from test_onboarding import Portal
-    from test_transport_http import upstream
+    from transport_assembly import upstream
     portal = Portal()
     async with upstream(portal.handle) as base:
         yield base, portal
