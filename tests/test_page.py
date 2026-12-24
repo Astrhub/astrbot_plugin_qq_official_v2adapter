@@ -58,12 +58,7 @@ def test_control_view_singlefile_artifact_and_i18n_metadata():
             assert key not in data["config"]
         assert "display_name" in data["metadata"]
 
-def test_connection_panel_intents_dialog_cancel_and_apply_contract():
-    """The dialog drafts locally: canceling must not touch the form, applying must write an integer mask."""
-    import re
-
-    src = (ROOT / "dash" / "src" / "ConnectionPanel.vue").read_text(encoding="utf-8")
-    script = r"""
+CONNECTION_PANEL_SETUP = r"""
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -77,6 +72,52 @@ registerHooks({ load(url, context, nextLoad) {
   return { format: 'module', shortCircuit: true, source: compileScript(descriptor, { id: url }).content };
 } });
 const { default: panel } = await import('./src/ConnectionPanel.vue');
+"""
+
+
+def test_scan_renews_while_busy_and_ignores_late_status_after_cancel():
+    script = CONNECTION_PANEL_SETUP + r"""
+const pending = { state: "pending", ticket: "test", qr_matrix: [[true]] };
+const state = reactive({ scan: pending });
+let controls, timer, count = 0, release;
+globalThis.window = {
+  setTimeout(fn) { timer = fn; return ++count; },
+  clearTimeout() { timer = null; },
+};
+const api = {
+  async refreshScan() {
+    if (count === 1) return { ...pending, renewed: true };
+    return new Promise(resolve => { release = resolve; });
+  },
+  async cancelScan() { state.scan = { state: "cancelled" }; },
+};
+await renderToString(createSSRApp({
+  ...panel,
+  setup(props, ctx) {
+    controls = panel.setup(props, ctx);
+    return () => null;
+  },
+}, { state, api, busy: true, confirm: () => true, reload: () => {} }));
+controls.later();
+await timer();
+assert.equal(state.scan.renewed, true);
+assert.equal(count, 2);
+const inflight = timer();
+await controls.cancel();
+release(pending);
+await inflight;
+assert.equal(state.scan.state, "cancelled");
+assert.equal(timer, null);
+"""
+    subprocess.run([os.environ["V2_NODE"], "--input-type=module", "-e", script], cwd=ROOT / "dash", check=True, timeout=15)
+
+
+def test_connection_panel_intents_dialog_cancel_and_apply_contract():
+    """The dialog drafts locally: canceling must not touch the form, applying must write an integer mask."""
+    import re
+
+    src = (ROOT / "dash" / "src" / "ConnectionPanel.vue").read_text(encoding="utf-8")
+    script = CONNECTION_PANEL_SETUP + r"""
 const original = 2 ** 31 + 2 ** 25;
 const state = reactive({ form: { intents: original } });
 await renderToString(createSSRApp({
@@ -358,7 +399,9 @@ assert.equal(calls[1][1], "onboarding/start");
 assert.equal(calls[1][2].confirm, true);
 
 state.scan = { state: "pending", platform_id: "qq_v2", ticket: "new-ticket", commit_handle: "h2" };
+const requestedScan = state.scan;
 await api.refreshScan();
+assert.equal(state.scan, requestedScan);
 const statusCall = calls.at(-1);
 assert.equal(statusCall[0], "POST");
 assert.equal(statusCall[1], "onboarding/status");
