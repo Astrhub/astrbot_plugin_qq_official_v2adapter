@@ -371,6 +371,26 @@ async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbo
             assert stats["qq_v2"]["qrcode_img_content"].startswith("https://q.qq.com/qqbot/openclaw/connect.html?")
             assert pending.get_client() is None and pending not in new_owner.instances
             assert not {"ticket", "key", "secret", "commit_handle"} & stats["qq_v2"].keys()
+            # Saving with QR off must cancel the first task and leave a reloadable bot.
+            unbound = bot_service.get_bot(scan["id"])["bot"]
+            unbound["qq_v2_scan_login"] = False
+            await bot_service.update_bot(scan["id"], unbound)
+            waiting = lifecycle.star_context.get_platform_inst(scan["id"])
+            await asyncio.wait_for(waiting.started.wait(), 2)
+            assert resume.cancelled() and not new_owner.onboarding.bindings
+            assert waiting.get_client() is None and not waiting.unified_webhook()
+            assert waiting in new_owner.pending_logins and pending not in new_owner.pending_logins
+            stats = next(s for s in bot_service.get_bot_stats()["platforms"] if s["id"] == scan["id"])
+            assert stats["status"] == "pending" and stats["error_count"] == 0
+            assert stats["qq_v2"]["state"] == "awaiting_credentials" and "qrcode_img_content" not in stats["qq_v2"]
+            retry = bot_service.get_bot(scan["id"])["bot"]
+            assert retry["enable"] and not retry["qq_v2_scan_login"] and not retry["appid"] and not retry["secret"]
+            retry["qq_v2_scan_login"] = True
+            await bot_service.update_bot(scan["id"], retry)
+            pending = lifecycle.star_context.get_platform_inst(scan["id"])
+            _, resume = await asyncio.wait_for(clock.waits.get(), 2)
+            assert waiting not in new_owner.pending_logins
+            assert pending.get_stats()["qq_v2"]["qrcode_img_content"]
             clock.now += 35
             resume.set_result(None)
             await asyncio.wait_for(pending.ready.wait(), 3)

@@ -352,7 +352,37 @@ async def test_new_webhook_first_load_persists_uuid_without_legacy_switch(plugin
         await owner.terminate()
 
 
-@pytest.mark.parametrize("outcome", ["disable", "expired", "edited"])
+async def test_unbound_bot_can_reload_with_manual_credentials(plugin_module, qq_portal_server, monkeypatch):
+    from qq_v2_sdk.transport.http import HTTPTransport
+
+    ctx = context()
+    owner = plugin_module.QQOfficialV2(ctx, {})
+    await owner.initialize()
+    try:
+        monkeypatch.setattr(HTTPTransport, "_make_session", lambda self: MappedSession(qq_portal_server[0]))
+        host = ctx.get_config()
+        config = dict(plugin_module.DEFAULT_PLATFORM_CONFIG, enable=True, type=WEBHOOK_TYPE)
+        host["platform"].append(config)
+        host.save_config()
+        await ctx.platform_manager.load_platform(config)
+        waiting = next(iter(owner.pending_logins))
+        await asyncio.wait_for(waiting.started.wait(), 2)
+        assert not owner.instances and not owner.onboarding.bindings and not qq_portal_server[1].calls
+        with pytest.raises(V2Error) as error:
+            await waiting.send_by_session(None, None)
+        assert error.value.code == "transport_not_ready"
+        config.update(appid="new-fixture-app", secret="new-fixture-secret")
+        host.save_config()
+        await ctx.platform_manager.reload(config)
+        bound = next(iter(owner.instances))
+        await asyncio.wait_for(bound.ready.wait(), 2)
+        assert not owner.pending_logins and bound.unified_webhook()
+        assert bound.get_client() and bound.identity.robot.appid == config["appid"]
+    finally:
+        await owner.terminate()
+
+
+@pytest.mark.parametrize("outcome", ["disable", "expired", "edited", "scan_off"])
 async def test_native_scan_cannot_write_after_stop_expiry_or_edit(plugin_module, qq_portal_server, outcome):
     ctx = context()
     owner = plugin_module.QQOfficialV2(ctx, {})
@@ -372,6 +402,14 @@ async def test_native_scan_cannot_write_after_stop_expiry_or_edit(plugin_module,
         if outcome == "disable":
             await ctx.platform_manager.terminate_platform(config["id"])
             assert resume.cancelled()
+        elif outcome == "scan_off":
+            config["qq_v2_scan_login"] = False
+            ctx.get_config().save_config()
+            await ctx.platform_manager.reload(config)
+            waiting = next(iter(owner.pending_logins))
+            await asyncio.wait_for(waiting.started.wait(), 2)
+            assert resume.cancelled() and waiting.get_stats()["status"] == "pending"
+            assert not owner.identify_budgets and not waiting.ready.is_set()
         else:
             if outcome == "expired":
                 clock.now = 181
