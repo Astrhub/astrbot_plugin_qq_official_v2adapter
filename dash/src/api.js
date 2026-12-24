@@ -219,11 +219,17 @@ export function createApi(state) {
     },
     async saveConnection(payload) {
       needView();
-      return post("connection/save", {
+      const result = await post("connection/save", {
         platform_id: state.view.platform_id,
         fingerprint: state.view.fingerprint,
         ...payload,
       });
+      // A combined runtime-policy save does not reload the form.
+      state.secret = "";
+      state.secretAction = "keep";
+      state.confirmSecret = false;
+      state.confirmIdentity = false;
+      return result;
     },
     async reloadConnection() {
       needView();
@@ -247,12 +253,11 @@ export function createApi(state) {
     },
     async refreshScan() {
       if (!state.scan?.ticket) return null;
-      state.scan = await post("onboarding/status", {
+      return post("onboarding/status", {
         platform_id: state.scan.platform_id,
         ticket: state.scan.ticket,
         renew: true,
       });
-      return state.scan;
     },
     async cancelScan() {
       if (!state.scan?.ticket) return null;

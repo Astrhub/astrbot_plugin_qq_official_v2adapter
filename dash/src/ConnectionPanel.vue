@@ -87,20 +87,53 @@ async function show(value) {
   await nextTick();
   paint(value?.qr_matrix);
 }
-function later() {
+function stopPolling() {
   window.clearTimeout(timer);
-  if (!active.value) return;
-  const delay = props.state.scan.state === "creating" || !props.state.scan.qr_matrix ? 400 : 3000;
-  timer = window.setTimeout(() => emit("run", async () => {
-    try { await props.api.refreshScan(); await show(props.state.scan); later(); }
-    catch (error) { props.state.scan = null; emit("status", tError(error)); }
-  }), delay);
+  timer = 0;
 }
-async function start() { await props.api.startScan(); await show(props.state.scan); later(); }
-async function cancel() { window.clearTimeout(timer); await props.api.cancelScan(); await show(props.state.scan); }
+function later() {
+  stopPolling();
+  if (!active.value) return;
+  const scan = props.state.scan;
+  const delay = scan.state === "creating" || !scan.qr_matrix ? 400 : 3000;
+  // The lease must renew even while a foreground confirmation is open.
+  const id = window.setTimeout(async () => {
+    if (timer !== id || props.state.scan !== scan) return;
+    try {
+      const next = await props.api.refreshScan();
+      if (timer !== id || props.state.scan !== scan) return;
+      await show(next);
+      if (timer === id) later();
+    } catch (error) {
+      if (timer !== id || props.state.scan !== scan) return;
+      props.state.scan = null;
+      emit("status", tError(error));
+    }
+  }, delay);
+  timer = id;
+}
+async function changeScan(action) {
+  stopPolling();
+  try {
+    await action();
+    await show(props.state.scan);
+  } finally {
+    later();
+  }
+}
+async function start() { await changeScan(props.api.startScan); }
+async function cancel() { await changeScan(props.api.cancelScan); }
 async function saveScan() {
   if (props.otherDirty && !(await props.confirm(t("msg.confirmRefresh")))) return;
-  await props.api.commitScan();
+  if (!ready.value) return;
+  stopPolling();
+  try {
+    await props.api.commitScan();
+  } catch (error) {
+    later();
+    throw error;
+  }
+  props.state.scan = null;
   await props.reload();
 }
 
@@ -152,7 +185,6 @@ function save() {
     } else {
       await props.reload();
     }
-    props.state.secret = "";
     emit("status", t("conn.savedStatus"));
   });
 }
@@ -173,7 +205,7 @@ watch(
 );
 
 function leave() {
-  window.clearTimeout(timer);
+  stopPolling();
   if (!active.value || !props.state.scan?.ticket || !props.state.boot) return;
   props.state.bridge.apiPost("onboarding/cancel", {
     csrf: props.state.boot.csrf,

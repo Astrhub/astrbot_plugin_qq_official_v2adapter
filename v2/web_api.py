@@ -258,7 +258,9 @@ class ControlAPI:
             for instance in self.owner.instances:
                 if instance.identity.settings_key == previous_identity.settings_key:
                     instance.local_settings = settings["applied"]
-            return {**result, "settings": settings}
+            # The console uses this as its next config snapshot. Its fingerprint
+            # belongs to the menu API, not the connection editor.
+            return {**result, "settings": self.view(platform_id)}
         if operation == "connection_reload":
             return await connections.reload(platform_id, body.get("fingerprint"), confirm=body.get("confirm"))
         if operation == "onboarding_start":
