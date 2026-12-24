@@ -67,6 +67,29 @@ def test_draft_apply_conflict_recovery(tmp_path):
 
 
 
+@pytest.mark.parametrize("operation", ["defaults", "restore"])
+def test_menu_recovery_keeps_applied_runtime_policy(tmp_path, operation):
+    store = SettingsStore(tmp_path / "config.db")
+    try:
+        store.apply_runtime_policy("a", 0, "alice", {"panel_writes": True})
+        store.mutate("a", 1, "alice", operation="save",
+                     patch={"title": "old menu", "extensions": {"ticket_ttl": 45}})
+        policy = {"typing_enabled": True, "media_max_bytes": 8000000, "stream_timeout": 75,
+                  "panel_writes": False}
+        store.apply_runtime_policy("a", 2, "alice", policy)
+        store.mutate("a", 3, "alice", operation="save",
+                     patch={"title": "current menu", "extensions": {"ticket_ttl": 200}})
+        restored = store.mutate("a", 4, "alice", operation=operation, restore_revision=2)
+        draft = restored["draft"]
+        assert draft["title"] == ("old menu" if operation == "restore" else DEFAULTS["title"])
+        assert draft["extensions"]["ticket_ttl"] == (45 if operation == "restore" else DEFAULTS["extensions"]["ticket_ttl"])
+        assert policy.items() <= draft["extensions"].items()
+        active = store.mutate("a", restored["revision"], "alice", operation="apply")
+        assert policy.items() <= active["applied"]["extensions"].items()
+    finally:
+        store.close()
+
+
 def test_runtime_policy_applies_without_applying_command_draft(tmp_path):
     store = SettingsStore(tmp_path / "config.db")
     try:

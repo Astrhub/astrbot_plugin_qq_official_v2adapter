@@ -230,6 +230,11 @@ class SettingsStore:
                     body = validate_settings(json.loads(row[0]))
                 else:
                     invalid("Unknown settings operation.")
+                if operation in {"defaults", "restore"}:
+                    # Menu snapshots also contain connection settings. Restoring a menu
+                    # must not roll back limits or re-enable panel writes.
+                    for field in RUNTIME_EXTENSION_KEYS:
+                        body["extensions"][field] = current["applied"]["extensions"][field]
                 new_rev = revision + 1
                 applied_rev, applied = current["applied_revision"], current["applied"]
             self.db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?, ?, ?, ?, ?)",
