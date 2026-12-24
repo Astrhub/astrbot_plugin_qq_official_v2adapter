@@ -1,5 +1,6 @@
 """A bounded C2C typing notification; no renewal or undocumented remote clear."""
 import asyncio
+import math
 from urllib.parse import quote
 
 from qq_v2_sdk import RequestSpec, V2Error, unsupported
@@ -55,15 +56,14 @@ class TypingCore:
         attempted = False
         deadline = min(source.expires, store.now() + seconds)
         try:
-            duration = min(seconds, int(deadline - store.now()))
-            if duration < 1:
+            if deadline <= store.now():
                 raise V2Error("reply_expired", "Typing source has expired.")
             def prepare():
                 nonlocal attempted
                 guard()
                 self.sender.check(route, source)
                 self.sender.connected(route)
-                fresh = int(deadline - store.now())
+                fresh = math.ceil(deadline - store.now())
                 if fresh < 1:
                     raise V2Error("typing_expired", "The typing lease expired before its wire attempt.", phase="not_sent")
                 if fresh < body["input_notify"]["input_second"]:
@@ -77,7 +77,9 @@ class TypingCore:
                     raise V2Error(exc.code, str(exc), retcode=exc.retcode, status=exc.status, business_code=exc.business_code,
                         trace_id=exc.trace_id, retry_after=exc.retry_after, http_status=exc.http_status, phase="not_sent") from None
                 while True:
-                    remaining = int(deadline - store.now())
+                    # QQ accepts whole seconds. Keep the final fractional second
+                    # without moving the deadline used by the pre-send guard.
+                    remaining = math.ceil(deadline - store.now())
                     if remaining < 1:
                         raise V2Error("typing_expired", "The typing lease expired before its wire attempt.", phase="not_sent")
                     body = {"msg_type": 6, "input_notify": {"input_type": 1, "input_second": remaining}, "msg_seq": operation["seq"]}

@@ -230,6 +230,23 @@ async def test_owned_typing_keeps_valid_and_unowned_shared_work_when_another_own
         await asyncio.gather(work, return_exceptions=True)
 
 
+async def test_one_second_typing_survives_fractional_setup_delay(typing_events, monkeypatch):
+    t = typing_events
+    t.settings["typing_enabled"] = True
+    chat = t.wire.observe()
+    original = t.wire.http.token
+
+    async def token(*, rejected=None):
+        value = await original(rejected=rejected)
+        t.wire.clock[0] += 0.05
+        return value
+
+    monkeypatch.setattr(t.wire.http, "token", token)
+    result = await t.core.start(chat.route, chat.source, seconds=1)
+    assert result["state"] == "notified"
+    assert [body["input_notify"]["input_second"] for _, body in t.wire.calls] == [1]
+
+
 async def test_typing_wire_duration_uses_remaining_after_partial_token_wait(typing_events, monkeypatch):
     t = typing_events
     t.settings["typing_enabled"] = True
