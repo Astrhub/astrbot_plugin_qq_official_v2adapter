@@ -372,6 +372,16 @@ assert.equal(commitCall[2].confirm, true);
 assert.equal(commitCall[2].confirm_secret, true);
 assert.equal(commitCall[2].confirm_identity, true);
 
+Object.assign(state, { secret: "fixture", secretAction: "replace", confirmSecret: true, confirmIdentity: true });
+await api.saveConnection({ secret_action: state.secretAction, secret: state.secret, runtime_policy: { typing_enabled: true } });
+assert.equal(calls.at(-1)[2].secret_action, "replace");
+assert.equal(state.secret, "");
+assert.equal(state.secretAction, "keep");
+assert.equal(state.confirmSecret, false);
+assert.equal(state.confirmIdentity, false);
+await api.saveConnection({ secret_action: state.secretAction, runtime_policy: { typing_enabled: false } });
+assert.equal(calls.at(-1)[2].secret_action, "keep");
+
 await api.mutate("apply", { title: "Updated" }, 2);
 const mutateCall = calls.at(-1);
 assert.equal(mutateCall[1], "config/mutate");
@@ -456,12 +466,16 @@ const failState = csrfState({
     throw err;
   },
 }, "stale-csrf");
+Object.assign(failState, { secret: "fixture", secretAction: "replace", confirmSecret: true });
 await assert.rejects(() => createApi(failState).saveConnection({ confirm: true }), (err) => {
   assert.equal(err.code, "csrf_refresh_failed");
   assert.equal(err.message, t("msg.csrfRefreshFailed"));
   return true;
 });
 assert.equal(failState.boot.csrf, "stale-csrf");
+assert.equal(failState.secret, "fixture");
+assert.equal(failState.secretAction, "replace");
+assert.equal(failState.confirmSecret, true);
 assert.deepEqual(failCalls, ["POST", "GET"]);
 """
     result = subprocess.run(
