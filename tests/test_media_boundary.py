@@ -218,13 +218,15 @@ def test_unknown_fields_normalize_and_settings_store_compatibility(tmp_path):
         assert current["applied"]["extensions"].keys() == DEFAULTS["extensions"].keys()
         assert current["draft"].keys() == DEFAULTS.keys()
         assert current["applied"].keys() == DEFAULTS.keys()
-        saved = store.mutate("key", 4, "new", operation="save", patch={"extensions": {"media_roots": {"obsolete": True}, "media_max_bytes": 23456}})
+        assert current["applied"]["extensions"]["media_max_bytes"] == 12345
+        saved = store.mutate("key", 4, "new", operation="save", patch={"title": "updated", "extensions": {"media_roots": {"obsolete": True}, "media_max_bytes": 23456}})
         assert saved["draft"]["extensions"]["media_max_bytes"] == 23456
         applied = store.mutate("key", 5, "new", operation="apply")
         assert applied["applied"] == saved["draft"]
         restored = store.mutate("key", 5, "new", operation="restore", restore_revision=2)
         assert restored["draft"]["extensions"].keys() == DEFAULTS["extensions"].keys()
-        assert restored["draft"]["extensions"]["media_max_bytes"] == 12345
+        assert restored["draft"]["title"] == "retained"
+        assert restored["draft"]["extensions"]["media_max_bytes"] == 23456
     finally:
         store.close()
 
