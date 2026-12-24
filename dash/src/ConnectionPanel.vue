@@ -152,7 +152,6 @@ function save() {
     } else {
       await props.reload();
     }
-    props.state.secret = "";
     emit("status", t("conn.savedStatus"));
   });
 }

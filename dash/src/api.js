@@ -219,11 +219,17 @@ export function createApi(state) {
     },
     async saveConnection(payload) {
       needView();
-      return post("connection/save", {
+      const result = await post("connection/save", {
         platform_id: state.view.platform_id,
         fingerprint: state.view.fingerprint,
         ...payload,
       });
+      // A combined runtime-policy save does not reload the form.
+      state.secret = "";
+      state.secretAction = "keep";
+      state.confirmSecret = false;
+      state.confirmIdentity = false;
+      return result;
     },
     async reloadConnection() {
       needView();
