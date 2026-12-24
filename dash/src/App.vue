@@ -224,7 +224,8 @@ function fillConfig(value, catalog) {
 
 async function fetchTarget(id) {
   const view = await bridge.apiGet("connection", { platform_id: id });
-  if (!view.exists) return { view, current: null, catalog: null };
+  // Unbound bots have a host configuration but no QQ identity for settings or history.
+  if (!view.exists || !view.fields?.appid) return { view, current: null, catalog: null };
   const [current, catalog] = await Promise.all([
     bridge.apiGet("config", { platform_id: id }),
     tab.value === "commands" ? bridge.apiGet("commands", { platform_id: id, scene: state.scene }) : null,
@@ -249,16 +250,18 @@ async function read(force = false) {
   fillConnection(result.view);
   if (result.current) fillConfig(result.current, result.catalog);
   else {
-    if (["commands", "remote", "recovery", "messages", "cleanup"].includes(tab.value)) tab.value = "overview";
+    if (["commands", "remote", "recovery", "messages", "storage", "cleanup"].includes(tab.value)) tab.value = "overview";
     state.current = null;
     state.catalog = null;
     state.draft = null;
+    state.extensions = {};
   }
   status.value = result.view.exists ? "" : t("msg.loadedNewTarget");
   scheduleRuntimePoll();
 }
 
 async function navigate(next) {
+  if (next === "storage" && !state.current) next = "database";
   if (next === "commands" && !state.catalog) {
     state.catalog = await bridge.apiGet("commands", { platform_id: state.platformId, scene: state.scene });
   }
@@ -385,7 +388,7 @@ onBeforeUnmount(() => {
           </label>
         </div>
         <div v-if="section === 'storage'" class="subnav">
-          <button :aria-pressed="tab === 'storage'" @click="run(() => navigate('storage'))">{{ t("storage.history") }}</button>
+          <button :aria-pressed="tab === 'storage'" :disabled="!state.current" @click="run(() => navigate('storage'))">{{ t("storage.history") }}</button>
           <button :aria-pressed="tab === 'database'" @click="run(() => navigate('database'))">{{ t("storage.database") }}</button>
           <button :aria-pressed="tab === 'cleanup'" :disabled="!state.current" @click="run(() => navigate('cleanup'))">{{ t("storage.cleanup") }}</button>
           <button :aria-pressed="tab === 'recovery'" :disabled="!state.current" @click="run(() => navigate('recovery'))">{{ t("nav.recovery") }}</button>
