@@ -253,12 +253,11 @@ export function createApi(state) {
     },
     async refreshScan() {
       if (!state.scan?.ticket) return null;
-      state.scan = await post("onboarding/status", {
+      return post("onboarding/status", {
         platform_id: state.scan.platform_id,
         ticket: state.scan.ticket,
         renew: true,
       });
-      return state.scan;
     },
     async cancelScan() {
       if (!state.scan?.ticket) return null;
