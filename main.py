@@ -38,7 +38,7 @@ _HOST_READY_MARKER = "_qq_official_v2_host_ready"
 
 INTENT_I18N_RESOURCES = {
     "zh-CN": {
-        "qq_v2_scan_login": {"description": "扫码接入", "hint": "同时打开「启用」，留空 AppID 和 AppSecret。保存后点右上角「查看二维码」（手机端在机器人名称下方）。扫码确认后刷新页面。"},
+        "qq_v2_scan_login": {"description": "扫码接入", "hint": "请填写 QQ AppID 和 AppSecret，或留空两项并开启扫码接入。启用机器人并保存后，点右上角「查看二维码」（手机端在机器人名称下方）。扫码确认后刷新页面。"},
         "appid": {"description": "QQ AppID"},
         "secret": {"description": "QQ AppSecret"},
         "use_markdown": {"description": "主动消息使用 Markdown",
@@ -67,7 +67,7 @@ INTENT_I18N_RESOURCES = {
                                   "hint": "接收频道私信消息。"},
     },
     "en-US": {
-        "qq_v2_scan_login": {"description": "Bind by QR code", "hint": "Enable the bot and leave both credentials blank. Save, then open the QR code at the top right or below the bot name on mobile. Refresh after confirming on your phone."},
+        "qq_v2_scan_login": {"description": "Bind by QR code", "hint": "Enter both QQ AppID and AppSecret, or leave both blank and enable QR login. Enable the bot, save, then open the QR code at the top right or below the bot name on mobile. Refresh after confirming on your phone."},
         "appid": {"description": "QQ AppID"},
         "secret": {"description": "QQ AppSecret"},
         "use_markdown": {"description": "Markdown proactive messages by default",

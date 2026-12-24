@@ -83,10 +83,13 @@ class V2Adapter(Platform):
         self.state = "configured"
         self.failure = None
         self.failure_details = None
-        if (platform_config.get("qq_v2_scan_login") is True
-                and platform_config.get("appid", "") == "" and platform_config.get("secret", "") == ""):
-            self.state = "awaiting_scan"
-            self._scan_fingerprint = self.owner.connections.fingerprint(platform_config["id"], platform_config)
+        if platform_config.get("appid", "") == "" and platform_config.get("secret", "") == "":
+            # The host persists edits before reloading. Keep an unbound bot editable
+            # without registering a receiver or starting a scan without consent.
+            self.state = "awaiting_credentials"
+            if platform_config.get("qq_v2_scan_login") is True:
+                self.state = "awaiting_scan"
+                self._scan_fingerprint = self.owner.connections.fingerprint(platform_config["id"], platform_config)
             self.owner.pending_logins.add(self)
             return
         self._configure(platform_config)
@@ -270,6 +273,12 @@ class V2Adapter(Platform):
         self._run_task = asyncio.current_task()
         tasks = set()
         try:
+            if self.state == "awaiting_credentials":
+                self.status = PlatformStatus.PENDING
+                self.started.set()
+                # Saving credentials or enabling QR replaces this instance via terminate().
+                await asyncio.Future()
+                return
             if self.state == "awaiting_scan":
                 await self._login_by_qr()
             self.check_generation()
@@ -370,7 +379,7 @@ class V2Adapter(Platform):
 
     async def terminate(self):
         self._terminated = True
-        if self._scan_fingerprint and self not in self.owner.instances:
+        if self.identity is None or (self._scan_fingerprint and self not in self.owner.instances):
             if self._run_task and self._run_task is not asyncio.current_task() and not self._run_task.done():
                 self._run_task.cancel()
                 await asyncio.gather(self._run_task, return_exceptions=True)
@@ -407,6 +416,9 @@ class V2Adapter(Platform):
     def get_stats(self):
         """Expose the pending QR target to AstrBot's native bot editor."""
         stats = super().get_stats()
+        if self.state == "awaiting_credentials" and not self._terminated:
+            stats["status"] = PlatformStatus.PENDING.value
+            stats["qq_v2"] = {"state": self.state, "hint": "请填写 QQ AppID 和 AppSecret，或开启扫码接入。"}
         if self._scan_fingerprint:
             url = self._binding.qr_url if self._binding and not self._terminated else None
             if self.state == "awaiting_scan" and not self._terminated:
@@ -433,6 +445,8 @@ class V2Adapter(Platform):
 
     def create_event(self, message):
         from .event import V2MessageEvent
+        if self.identity is None:
+            raise V2Error("transport_not_ready", "Configure QQ credentials or finish QR login first.", status=503)
         source = getattr(message, "v2_source", None)
         route = source.route if source is not None else self.owner.messages.resolve_session(self.identity.robot, message.type, message.session_id)
         observed, raw = self.owner.messages.source_for_message(route, self.identity.generation, getattr(message, "message_id", None))
@@ -452,7 +466,7 @@ class V2Adapter(Platform):
 
     async def send_by_session(self, session, message_chain):
         if self.identity is None:
-            raise V2Error("transport_not_ready", "Finish QQ QR login before sending.", status=503)
+            raise V2Error("transport_not_ready", "Configure QQ credentials or finish QR login first.", status=503)
         if session.platform_id != self.identity.platform_id:
             raise V2Error("identity_mismatch", "Session belongs to another platform.", status=409)
         self.client.check()
