@@ -367,6 +367,7 @@ async def test_unbound_bot_can_reload_with_manual_credentials(plugin_module, qq_
         await ctx.platform_manager.load_platform(config)
         waiting = next(iter(owner.pending_logins))
         await asyncio.wait_for(waiting.started.wait(), 2)
+        assert owner.connections.view(config["id"])["runtime"]["state"] == "awaiting_credentials"
         assert not owner.instances and not owner.onboarding.bindings and not qq_portal_server[1].calls
         with pytest.raises(V2Error) as error:
             await waiting.send_by_session(None, None)

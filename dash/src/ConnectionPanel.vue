@@ -374,7 +374,7 @@ onBeforeUnmount(() => { window.removeEventListener("pagehide", leave); leave(); 
       </details>
       <div class="actions" style="margin-top: 16px;">
         <button type="submit" :disabled="busy || !state.view">{{ t("conn.saveBtn") }}</button>
-        <button type="button" class="secondary" :disabled="busy || !state.view" @click="emit('run', reloadConnection)">{{ t("conn.reloadInstanceBtn") }}</button>
+        <button type="button" class="secondary" :disabled="busy || !state.view?.exists || (state.view.fields?.enable && !state.view.credentials_configured)" @click="emit('run', reloadConnection)">{{ t("conn.reloadInstanceBtn") }}</button>
       </div>
     </form>
 

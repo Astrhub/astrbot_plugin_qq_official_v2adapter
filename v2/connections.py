@@ -54,7 +54,12 @@ class Connections:
         self.reload_results = {k: v for k, v in self.reload_results.items() if k in existing_ids}
         value = normalize_connection(config if config is not None else {**DEFAULT_CONNECTION, "id": platform_id})
         instance = next((i for i in self.owner.instances if i.identity.platform_id == platform_id), None)
-        runtime = instance.runtime_status() if instance else {"state": "configured" if config else "not_configured", "online": False}
+        if instance:
+            runtime = instance.runtime_status()
+        elif config and value.get("enable") and not value.get("appid") and not value.get("secret"):
+            runtime = {"state": "awaiting_credentials", "online": False, "message_ready": False}
+        else:
+            runtime = {"state": "configured" if config else "not_configured", "online": False}
         reload_state = self.reload_results.get(platform_id, "not_requested")
         if reload_state == "connecting":
             if runtime.get("failure"):
