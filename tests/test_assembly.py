@@ -427,6 +427,15 @@ async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbo
             assert response.status_code == 200, response.text
             connection = response.json()
             assert connection["settings"]["applied"]["extensions"]["typing_enabled"] is True
+            # The UI must be able to preview immediately, without refreshing config.
+            snapshot = connection["settings"]
+            preview = await client.post(prefix + "/preview", headers=headers, json={
+                "csrf": boot2["csrf"], "platform_id": snapshot["platform_id"],
+                "fingerprint": snapshot["fingerprint"], "revision": snapshot["revision"],
+                "scene": "group", "layer": "home", "patch": {},
+            })
+            assert preview.status_code == 200, preview.text
+            assert snapshot["revision"] in snapshot["versions"]
             assert "onebot" not in connection["fields"]
             assert "onebot" not in next(p for p in astrbot_config["platform"] if p["id"] == target)
             response = await client.post(prefix + "/connection/reload", json={"csrf": boot2["csrf"], "platform_id": target, "fingerprint": connection["fingerprint"], "confirm": True}, headers=headers)
