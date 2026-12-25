@@ -1507,7 +1507,8 @@ details > summary {
 }
 
 @media (min-width: 1081px) {
-  .command-grid > article {
+  /* Let the version dropdown extend beyond its short card into the scrollable grid. */
+  .command-grid > article:not(.version-card) {
     max-height: 100%;
     overflow: auto;
   }

@@ -300,7 +300,7 @@ async function selectText() {
           <label class="check-row"><input v-model="state.extensions.keyboard_execute" type="checkbox"> {{ t("cmd.keyboardExecute") }}</label>
       </article>
 
-      <article v-else class="card">
+      <article v-else class="card version-card">
         <h2>{{ t("cmd.history") }}</h2>
         <DraftActions history :api="api" :state="state" :busy="busy" :confirm="confirm" :reload="reload"
           @run="emit('run', $event)" @status="emit('status', $event)" />
