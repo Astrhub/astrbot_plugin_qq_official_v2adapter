@@ -103,9 +103,9 @@ def keyboard_body(route, keyboard, callbacks=None):
             if kind == 1:
                 if callbacks is None:
                     raise unsupported("Callback buttons require an attached, enabled callback service.")
-                if any(token == data for token, _ in tokens):
+                if any(token == data for token, _, _ in tokens):
                     invalid("A callback ticket cannot be repeated in one card.")
-                tokens.append((data, copy.deepcopy(permission)))
+                tokens.append((data, copy.deepcopy(permission), button.get("group_id")))
     try:
         body = copy.deepcopy(keyboard)
         if len(json.dumps(body, ensure_ascii=False).encode()) > 32 * 1024:

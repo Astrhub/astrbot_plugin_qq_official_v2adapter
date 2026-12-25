@@ -16,7 +16,7 @@ card = {
     "markdown": {"content": "## 功能菜单\n请选择操作"},
     "keyboard": {"content": {"rows": [{"buttons": [{
         "id": "help",
-        "render_data": {"label": "查看帮助", "style": 1},
+        "render_data": {"label": "查看帮助", "visited_label": "查看帮助", "style": 1},
         "action": {"type": 2, "permission": {"type": 2},
                    "data": "/帮助", "enter": False}
     }]}]}}
@@ -33,5 +33,7 @@ yield event.chain_result([Json(card)])
 点击通过检查后，消费方的 `on_button(notice)` 收到 `ref`、`interaction` 和签发时的 `data`。用 `notice["ref"]` 可沿这次点击回复。默认 `audience="actor"` 只允许原事件操作者点击；`audience="all"` 放宽点击者范围，但不会跳过会话、插件和 `permission` 检查。可选 `filter_handler` 是消费插件自己已启用的非命令消息处理器全名：点击时只运行它的过滤器，不调用其处理方法。
 
 票据绑定消费服务、会话、平台代次和设置版本，单次使用，默认有效期 120 秒。插件卸载、服务绑定失效或平台换代后，请重新签发。互动先 ACK 再处理业务，失败不会自动重放。v1.0.0 已移除私有 `@button_callback` 和 `event.qq.callback_button(处理函数, ...)`；升级前签发的私有回调票据不能迁移，需发布新卡片。
+
+多个选项只能选一次时，给同一张卡片上每个相关的私有回调按钮设置相同的顶层 `group_id`，例如 `button["group_id"] = "choice"`。首次核销票据时，适配器会在同一事务中核销同组所有票据。即便客户端仍允许点击其他选项，也只会派发一次回调。处理失败后若要重试，请重新发卡。不同卡片可复用组名，未分组的按钮各自独立。新规则仅对更新后发送的卡片生效。
 
 媒体卡片可使用 AstrBot 的 `Image`、`Record`、`Video`、`File` 或 `media_card` 辅助。流式消息不能包含按钮；需要在流结束后另发卡片。发送 `unknown` 时先查询 operation ID，不要重新发布旧票据。

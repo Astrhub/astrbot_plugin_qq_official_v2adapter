@@ -128,6 +128,7 @@ async def settle(s):
 async def test_callback_ack_precedes_handler_and_response_uses_outer_event(callback_case):
     s, event, star, seen = callback_case
     button = await star.button(event, label="确认", data={"item_id": "42"})
+    assert button["render_data"]["visited_label"] == "确认"
     assert button["action"]["permission"] == {"type": 0, "specify_user_ids": ["user-one"]}
     await event.send(MessageChain([Json(card(button))]))
     token = button["action"]["data"]
@@ -151,6 +152,29 @@ async def test_callback_ack_precedes_handler_and_response_uses_outer_event(callb
     assert s.service.accept(frame, NOW)
     await settle(s)
     assert len(seen) == 1 and len(s.calls) == 3
+
+
+async def test_callback_group_is_exclusive_only_within_one_card(callback_case):
+    s, event, star, seen = callback_case
+    buttons = [await star.button(event, label=label, data=label) for label in "ABCDE"]
+    for index in (0, 1, 4):
+        buttons[index]["group_id"] = "choice"
+    buttons[2]["group_id"] = "other"
+    first = card(buttons[0])
+    first["keyboard"]["content"]["rows"].append({"buttons": buttons[1:4]})
+    await event.send(MessageChain([Json(first)]))
+    await event.send(MessageChain([Json(card(buttons[4]))]))
+
+    for index, button in enumerate(buttons):
+        frame = interaction(s.config, token=button["action"]["data"],
+                            interaction_id=f"click-{index}", event_id=f"event-{index}")
+        assert s.service.accept(frame, NOW)
+        await settle(s)
+        if index == 0:
+            s.service.callbacks = type(s.service.callbacks)(s.instance)
+        if index == 1:
+            assert s.service.records()[0]["business"] == "rejected"
+    assert seen == ["A", "C", "D", "E"]
 
 
 async def test_callback_rejects_actor_tampering_and_unpublished_ticket(callback_case):

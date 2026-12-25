@@ -308,7 +308,7 @@ class SendingCore:
                 invalid("A card already contains its keyboard.")
             from .cards import card_body
             body, card_media, callback_actions = card_body(route, cards[0], self.store, self.callbacks)
-            callback_tokens = [token for token, _ in callback_actions]
+            callback_tokens = [token for token, _, _ in callback_actions]
             media = [card_media] if card_media else []
             if media and self.media is None:
                 raise unsupported("This client has no owned media service.")
@@ -388,7 +388,7 @@ class SendingCore:
                 if retained is not None:
                     return retained["result"]
             try:
-                for token, permission in callback_actions:
+                for token, permission, _ in callback_actions:
                     self.callbacks.validate(route, token, permission, operation_id=op_id)
             except V2Error:
                 callback_tokens = []  # Validation never published a ticket; do not revoke another valid issuance.
@@ -433,7 +433,7 @@ class SendingCore:
                         if callback_tokens:
                             for token in callback_tokens:
                                 self.callbacks.validate(route, token, allow_published=True, operation_id=op_id)
-                        if callback_tokens and self.callbacks.publish(callback_tokens, op_id):
+                        if callback_tokens and self.callbacks.publish(callback_actions, op_id):
                             published_here = True
                         delivery.before_send(retried_auth=retried_auth)
                         attempted = True
