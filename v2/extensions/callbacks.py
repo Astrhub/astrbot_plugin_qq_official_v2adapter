@@ -259,14 +259,19 @@ class CallbackTickets:
                     else (hashlib.sha256(t.encode()).hexdigest(),) for t in tokens)
             self.store.db.executemany("DELETE FROM callback_tickets WHERE token=? AND used=0" + clause, args)
 
-    def redeem(self, token, event):
+    def _check_click(self, token, event):
+        _, row, body = self._lookup(token)
+        route, _, _ = self._contract(body)
+        if (route.scene, route.target) != (event.scene, event.target) or body["audience"] == "actor" and event.actor != body["actor"]:
+            raise V2Error("ticket_scope_mismatch", "Callback actor or destination changed.", status=403)
+        if not row["published"]:
+            raise V2Error("ticket_unpublished", "Button was not submitted for delivery.", status=409)
+        return body
+
+    def _consume(self, token):
         with self.store.transaction():
+            # Another click may have won, or the ticket expired, during async admission.
             key, row, body = self._lookup(token)
-            route, _, _ = self._contract(body)
-            if (route.scene, route.target) != (event.scene, event.target) or body["audience"] == "actor" and event.actor != body["actor"]:
-                raise V2Error("ticket_scope_mismatch", "Callback actor or destination changed.", status=403)
-            if not row["published"]:
-                raise V2Error("ticket_unpublished", "Button was not submitted for delivery.", status=409)
             if group_id := body.get("group_id"):
                 # Clients can submit both choices. Consume the whole group before dispatch.
                 self.store.db.execute(
@@ -275,10 +280,9 @@ class CallbackTickets:
                     (row["robot"], row["operation_id"], group_id))
             else:
                 self.store.db.execute("UPDATE callback_tickets SET used=1 WHERE token=? AND used=0", (key,))
-        return body
 
     async def dispatch(self, event, token):
-        body = self.redeem(token, event)
+        body = self._check_click(token, event)
         projected = CallbackEvent(self.adapter, event)
         source = projected.bot._source
         try:
@@ -304,6 +308,7 @@ class CallbackTickets:
                 raise V2Error("callback_filtered", "The click did not pass its host permission or filter.", status=403)
             if filters:
                 self._contract(body, session_route=source.route)
+            self._consume(token)
             self.store.register_event_source(source)
             await self.adapter.owner.plugin_services.events._dispatch_button(
                 self.adapter, binding, event, source, body["data"])
