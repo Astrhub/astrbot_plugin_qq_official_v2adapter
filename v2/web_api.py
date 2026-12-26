@@ -138,14 +138,20 @@ class ControlAPI:
         state = self.owner.store.get(identity.settings_key)
         instance = next((i for i in self.owner.instances if i.identity.platform_id == platform_id), None)
         remote = {scene: self.owner.panels.state(SimpleNamespace(identity=identity), scene) for scene in SCENES} if self.owner.panels else {}
+        runtime = ({**instance.runtime_status(), "delivery_audit": self.owner.messages.delivery_audit(identity.robot)}
+                   if instance else {"state": "not_loaded"})
+        audit = runtime.get("delivery_audit", {"summary": {}, "operations": [], "debug_log": []})
+        extension_operations = self.owner.extension_state.safe_recent(identity.robot) if instance else []
         return {**state, "platform_id": platform_id, "fingerprint": fingerprint,
                 "identity": {"appid": identity.robot.appid, "environment": identity.robot.environment},
                 "credentials_configured": bool(config.get("secret")), "enabled": bool(config.get("enable")),
                 "connection": {"transport": identity.transport, "intents": identity.intents, "shard": identity.shard},
-                "runtime_state": instance.runtime_status()["state"] if instance else "not_loaded",
+                "runtime": runtime, "runtime_state": runtime.get("state", "not_loaded"),
                 "remote_state": remote, "panel_worker_error": self.owner.panels.last_error if self.owner.panels else None,
                 "extension_state": {"events": instance.extensions.records(10), "last_error": instance.extensions.last_error,
-                    "operations": self.owner.extension_state.recent(identity.robot),
+                    "operations": extension_operations,
+                    "audit_summary": audit["summary"],
+                    "debug_log": audit["debug_log"],
                     "stream_cleanup_error": getattr(instance.streaming, "last_cleanup_error", None),
                     "media_pending": len(instance.media.tasks), "stream_pending": len(instance.streaming.tasks)} if instance else {"state": "not_loaded"},
                 "versions": self.owner.store.versions(identity.settings_key)}

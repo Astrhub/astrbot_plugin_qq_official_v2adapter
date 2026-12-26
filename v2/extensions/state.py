@@ -3,6 +3,7 @@ import asyncio
 import json
 import sqlite3
 
+
 from qq_v2_sdk import V2Error, digest
 
 from ..messaging.store import robot_key
@@ -36,7 +37,8 @@ class ExtensionStore:
                 ack TEXT,business TEXT,error TEXT,updated REAL,PRIMARY KEY(robot,event_key));
         """)
         with self.db:
-            if "context" not in {row[1] for row in self.db.execute("PRAGMA table_info(extension_ops)")}:
+            columns = {row[1] for row in self.db.execute("PRAGMA table_info(extension_ops)")}
+            if "context" not in columns:
                 self.db.execute("ALTER TABLE extension_ops ADD COLUMN context TEXT")
             if self.db.execute("SELECT version FROM extension_schema").fetchone()[0] < 4:
                 self.db.execute("""CREATE TABLE IF NOT EXISTS tool_ops(
@@ -83,7 +85,11 @@ class ExtensionStore:
             if count >= (128 if ack else self.capacity):
                 raise V2Error("extension_state_full", "Unknown or unfinished operations hold this lane's capacity.", status=503)
             # Compact replay fences retain their TTL; the database byte limit bounds them.
-            self.db.execute("INSERT INTO extension_ops VALUES(?,?,?,?,?,?,NULL,NULL,?)", (*key, kind, binding, "reserved", self.messages.now(), context))
+            self.db.execute(
+                "INSERT INTO extension_ops(robot,op_id,kind,binding,state,updated,result,error,context) VALUES(?,?,?,?,?,?,?,?,?)",
+                (*key, kind, binding, "reserved", self.messages.now(), None, None, context),
+            )
+            self.messages.record_delivery_audit(robot, op_id, lane="extension", stage="reserved", state="reserved")
         return True, None
 
     def attempt(self, robot, op_id):
@@ -91,6 +97,11 @@ class ExtensionStore:
             row = self.db.execute("UPDATE extension_ops SET state='in_flight',updated=? WHERE robot=? AND op_id=? AND state IN ('reserved','in_flight')", (self.messages.now(), robot_key(robot), op_id))
             if row.rowcount != 1:
                 raise V2Error("operation_already_attempted", "This extension operation is no longer writable.", status=409)
+            attempt = self.db.execute(
+                "SELECT coalesce(max(attempt),0)+1 FROM delivery_audit WHERE robot=? AND op_id=? AND lane='extension'",
+                (robot_key(robot), op_id),
+            ).fetchone()[0]
+            self.messages.record_delivery_audit(robot, op_id, lane="extension", stage="attempt", state="in_flight", attempt=attempt)
 
     def finish(self, robot, op_id, state, *, result=None, error=None):
         if state not in {"succeeded", "partial", "unknown", "not_sent", "rejected"}:
@@ -99,7 +110,16 @@ class ExtensionStore:
         if encoded and len(encoded.encode()) > 65536:
             raise V2Error("extension_result_too_large", "Extension result exceeds its retained limit.", status=502, phase="result_unknown")
         with self.messages.transaction():
-            self.db.execute("UPDATE extension_ops SET state=?,updated=?,result=?,error=? WHERE robot=? AND op_id=? AND state IN ('reserved','in_flight')", (state, self.messages.now(), encoded, json.dumps(error) if error else None, robot_key(robot), op_id))
+            row = self.db.execute(
+                "UPDATE extension_ops SET state=?,updated=?,result=?,error=? WHERE robot=? AND op_id=? AND state IN ('reserved','in_flight')",
+                (state, self.messages.now(), encoded, json.dumps(error) if error else None, robot_key(robot), op_id),
+            )
+            if row.rowcount:
+                attempt = self.db.execute(
+                    "SELECT coalesce(max(attempt),0) FROM delivery_audit WHERE robot=? AND op_id=? AND lane='extension'",
+                    (robot_key(robot), op_id),
+                ).fetchone()[0]
+                self.messages.record_delivery_audit(robot, op_id, lane="extension", stage="finished", state=state, attempt=attempt, error=error)
             if state == "not_sent":
                 self.db.execute("DELETE FROM sdk_sequences WHERE robot=? AND op_id=?", (robot_key(robot), op_id))
             self.prune()
@@ -110,6 +130,26 @@ class ExtensionStore:
         return [{**dict(row), "context": json.loads(row["context"]) if row["context"] else None} for row in self.db.execute(
             "SELECT op_id,kind,state,updated,context FROM extension_ops WHERE robot=? ORDER BY (state='unknown') DESC,updated DESC,rowid DESC LIMIT ?", (robot_key(robot), limit))]
 
+    def safe_recent(self, robot, limit=10):
+        if type(limit) is not int or not 1 <= limit <= 32:
+            raise V2Error("invalid_limit", "Read at most 32 operation summaries.")
+        key = robot_key(robot)
+        rows = self.db.execute(
+            "SELECT op_id,kind,state,updated,error FROM extension_ops "
+            "WHERE robot=? ORDER BY (state='unknown') DESC,updated DESC,rowid DESC LIMIT ?", (key, limit)
+        )
+        result = []
+        for row in rows:
+            attempts = self.db.execute(
+                "SELECT coalesce(max(attempt),0) FROM delivery_audit WHERE robot=? AND op_id=? AND lane='extension'",
+                (key, row["op_id"]),
+            ).fetchone()[0]
+            error = json.loads(row["error"]) if row["error"] else None
+            result.append({"op_id": row["op_id"], "kind": row["kind"], "state": row["state"],
+                           "updated": row["updated"], "attempts": attempts,
+                           "retry_count": max(0, attempts - 1),
+                           "error": self.messages._safe_delivery_error(error)})
+        return result
     def operation(self, robot, op_id):
         row = self.db.execute("SELECT op_id,kind,state,updated,result,error,context FROM extension_ops WHERE robot=? AND op_id=?", (robot_key(robot), text_id(op_id))).fetchone()
         if not row:

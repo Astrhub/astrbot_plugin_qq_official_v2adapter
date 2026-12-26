@@ -10,6 +10,7 @@ from astrbot.api import logger
 from astrbot.core.platform.platform import Platform, PlatformStatus
 from astrbot.core.platform.platform_metadata import PlatformMetadata
 from astrbot.core.utils.http_ssl import build_ssl_context_with_certifi
+import qq_v2_sdk
 from qq_v2_sdk import EventBus, RequestSpec, V2Error
 from qq_v2_sdk.api.groups import GroupReads
 from qq_v2_sdk.protocol import CHAT_EVENTS
@@ -18,7 +19,7 @@ from qq_v2_sdk.transport.http import HTTPTransport
 from qq_v2_sdk.transport.shards import GatewayGroup, IdentifyBudget
 from qq_v2_sdk.transport.webhook import Webhook
 
-from . import PLATFORM_TYPE, WEBHOOK_TYPE
+from . import PLATFORM_TYPE, VERSION, WEBHOOK_TYPE
 from .client import V2Client
 from .connection_config import (
     DEFAULT_INTENTS,
@@ -229,6 +230,7 @@ class V2Adapter(Platform):
             state = "reload_required"
         if self._terminated:
             state = "stopped"
+
         return {"online": online, "good": online and self.consumer.state != "backpressured" and self.core.state != "backpressured" and not self.consumer.last_error and not self.sender.storage_failed, "state": state, "failure": self.failure,
                 "message_ready": message_ready, "ws_available": ws_available,
                 "send_storage_failed": self.sender.storage_failed,
@@ -247,7 +249,8 @@ class V2Adapter(Platform):
                 "pending_raw": self.owner.inbox.count(self.identity.settings_key) if not self.owner.inbox.closed else None,
                 "challenge_answered": bool(self.webhook and self.webhook.challenge_answered),
                 "last_transport_error": self.gateway.last_error if self.gateway else None,
-                "webhook_evidence": "recent_authenticated_callback" if self.webhook and online else "not_proven"}
+                "webhook_evidence": "recent_authenticated_callback" if self.webhook and online else "not_proven",
+                "versions": {"adapter": VERSION, "qq_v2_sdk": qq_v2_sdk.__version__}}
 
     def revoke(self):
         self._revoked = True

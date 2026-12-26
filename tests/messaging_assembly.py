@@ -178,9 +178,14 @@ async def messaging_roundtrip(lifecycle, client, headers, owner, instance, callb
             assert not owner.delivery_slots.events
             assert instance.consumer.task and not instance.consumer.task.done()
             await asyncio.wait_for(asyncio.gather(*lifecycle.event_bus._pending_tasks), 5)
+
             diagnostic = (await client.get(prefix + "/config", params={"platform_id": instance.identity.platform_id}, headers=headers)).json()
-            assert diagnostic["extension_state"]["operations"]
-            assert all("result" not in row and "context" in row for row in diagnostic["extension_state"]["operations"])
+            audit = diagnostic["extension_state"]
+            assert audit["operations"] and audit["debug_log"]
+            assert all("result" not in row and "context" not in row for row in audit["operations"])
+            assert all(set(row) <= {"op_id", "kind", "state", "updated", "attempts", "retry_count", "error"}
+                       for row in audit["operations"])
+            assert "versions" in diagnostic["runtime"] and diagnostic["runtime"]["versions"]["qq_v2_sdk"]
     finally:
         dispatcher.cancel()
         await asyncio.gather(dispatcher, return_exceptions=True)

@@ -291,6 +291,24 @@ async def panel_status_env(tmp_path):
         messages.close()
 
 
+@pytest.mark.asyncio
+async def test_extension_delivery_audit_tracks_attempts_without_context(panel_status_env):
+    env = panel_status_env
+    robot = env.client.identity.robot
+    env.ledger.begin(robot, "extension-audit", "panel_sync", "binding", context={"openid": "private"})
+    env.ledger.attempt(robot, "extension-audit")
+    env.ledger.finish(robot, "extension-audit", "rejected", error={
+        "code": "qq_api_error", "phase": "rejected", "business_code": 40034105,
+        "details": {"openid": "private"},
+    })
+
+    audit = env.messages.delivery_audit(robot)
+    operation = next(row for row in audit["operations"] if row["operation_id"] == "extension-audit")
+    assert operation["lane"] == "extension" and operation["attempts"] == 1
+    assert operation["error"] == {"code": "qq_api_error", "phase": "rejected", "business_code": 40034105}
+    assert "private" not in json.dumps(audit)
+
+
 async def test_panel_status_reports_applied_switches_and_clean_legacy_state(panel_status_env):
     env = panel_status_env
     assert await env.service.panel_status(env.ref, "group") == {

@@ -8,6 +8,7 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import NoReturn
 
+from astrbot.api import logger
 from astrbot.core.platform.message_type import MessageType
 from qq_v2_sdk import V2Error
 
@@ -149,6 +150,11 @@ class MessageStore:
                 CREATE INDEX IF NOT EXISTS charge_budget ON charges(robot,bucket,subject,until);
                 CREATE TABLE IF NOT EXISTS attempts (robot TEXT, op_id TEXT, number INTEGER, scene TEXT, target TEXT, active INTEGER, stamp REAL NOT NULL, PRIMARY KEY(robot,op_id,number));
                 CREATE INDEX IF NOT EXISTS attempt_rate ON attempts(robot,stamp);
+                CREATE TABLE IF NOT EXISTS delivery_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, robot TEXT NOT NULL, op_id TEXT NOT NULL,
+                    lane TEXT NOT NULL, scene TEXT, stage TEXT NOT NULL, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0,
+                    stamp REAL NOT NULL, error TEXT);
+                CREATE INDEX IF NOT EXISTS delivery_audit_robot_time ON delivery_audit(robot,stamp);
+                CREATE INDEX IF NOT EXISTS delivery_audit_operation ON delivery_audit(robot,op_id,lane,id);
                 CREATE TABLE IF NOT EXISTS sdk_bindings (robot TEXT NOT NULL, op_id TEXT NOT NULL,
                     lane TEXT NOT NULL, binding TEXT NOT NULL, created REAL NOT NULL,
                     PRIMARY KEY(robot,op_id));
@@ -270,6 +276,8 @@ class MessageStore:
 
     def _prune(self, now, *, keep_source=None):
         self.db.execute("DELETE FROM attempts WHERE stamp<=?", (now - 60,))
+        self.db.execute("DELETE FROM delivery_audit WHERE stamp<=?", (now - self.retention_seconds,))
+        self.db.execute("DELETE FROM delivery_audit WHERE id IN (SELECT id FROM delivery_audit ORDER BY id DESC LIMIT -1 OFFSET 4096)")
         self.db.execute("DELETE FROM identities WHERE last<=?", (now - self.retention_seconds,))
         self.db.execute("DELETE FROM targets WHERE last<=?", (now - self.retention_seconds,))
         self.db.execute("DELETE FROM charges WHERE until<=?", (now,))
@@ -654,6 +662,92 @@ class MessageStore:
         result["error"] = json.loads(result["error"]) if result["error"] else None
         return result
 
+    @staticmethod
+    def _safe_delivery_error(error):
+        if not error:
+            return None
+        if hasattr(error, "as_dict"):
+            error = error.as_dict()
+        if not isinstance(error, dict):
+            return {"code": type(error).__name__}
+        fields = ("code", "status", "http_status", "business_code", "phase", "trace_id", "retry_after")
+        return {key: error[key] for key in fields if error.get(key) is not None}
+
+    def record_delivery_audit(self, robot, op_id, *, lane, scene=None, stage, state, attempt=0, error=None):
+        safe_error = self._safe_delivery_error(error)
+        robot_value = robot if isinstance(robot, str) else robot_key(robot)
+        stamp = self.now()
+        self.db.execute("DELETE FROM delivery_audit WHERE stamp<=?", (stamp - self.retention_seconds,))
+        self.db.execute("DELETE FROM delivery_audit WHERE id IN (SELECT id FROM delivery_audit ORDER BY id DESC LIMIT -1 OFFSET 4096)")
+        self.db.execute(
+            "INSERT INTO delivery_audit(robot,op_id,lane,scene,stage,state,attempt,stamp,error) VALUES(?,?,?,?,?,?,?,?,?)",
+            (robot_value, text_id(op_id), lane, scene, stage, state, attempt, stamp,
+             json.dumps(safe_error, ensure_ascii=False) if safe_error else None),
+        )
+        logger.debug(
+            "QQ V2 delivery audit op=%s lane=%s scene=%s stage=%s state=%s attempt=%s error=%s",
+            text_id(op_id), lane, scene or "", stage, state, attempt,
+            safe_error or {},
+        )
+
+    def delivery_audit(self, robot, *, limit=32):
+        if type(limit) is not int or not 1 <= limit <= 100:
+            failure("invalid_limit", "Read at most 100 delivery audit entries.")
+        key = robot_key(robot)
+        states = {"sent": 0, "rejected": 0, "unknown": 0, "not_sent": 0, "in_flight": 0, "reserved": 0}
+        rows = self.db.execute(
+            "SELECT state,count(*) AS count FROM operations WHERE robot=? GROUP BY state", (key,)
+        ).fetchall()
+        for row in rows:
+            if row["state"] in states:
+                states[row["state"]] += row["count"]
+        if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone():
+            rows = self.db.execute(
+                "SELECT state,count(*) AS count FROM extension_ops WHERE robot=? GROUP BY state", (key,)
+            ).fetchall()
+            for row in rows:
+                if row["state"] in states:
+                    states[row["state"]] += row["count"]
+        operations = []
+        for row in self.db.execute(
+            "SELECT op_id,scene,state,started,updated,error FROM operations WHERE robot=? ORDER BY updated DESC LIMIT ?",
+            (key, limit),
+        ):
+            attempts = self.db.execute(
+                "SELECT coalesce(max(attempt),0) FROM delivery_audit WHERE robot=? AND op_id=? AND lane='send'",
+                (key, row["op_id"]),
+            ).fetchone()[0]
+            error = json.loads(row["error"]) if row["error"] else None
+            operations.append({"operation_id": row["op_id"], "lane": "send", "scene": row["scene"],
+                               "state": row["state"], "started": row["started"], "updated": row["updated"],
+                               "attempts": attempts, "retry_count": max(0, attempts - 1),
+                               "error": self._safe_delivery_error(error)})
+        if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone():
+            for row in self.db.execute(
+                "SELECT op_id,kind,state,updated,error FROM extension_ops WHERE robot=? ORDER BY updated DESC LIMIT ?",
+                (key, limit),
+            ):
+                error = json.loads(row["error"]) if row["error"] else None
+                attempts = self.db.execute(
+                    "SELECT coalesce(max(attempt),0) FROM delivery_audit WHERE robot=? AND op_id=? AND lane='extension'",
+                    (key, row["op_id"]),
+                ).fetchone()[0]
+                operations.append({"operation_id": row["op_id"], "lane": "extension", "kind": row["kind"],
+                                   "state": row["state"], "updated": row["updated"],
+                                   "attempts": attempts, "retry_count": max(0, attempts - 1),
+                                   "error": self._safe_delivery_error(error)})
+        operations.sort(key=lambda item: item.get("updated", item.get("started", 0)), reverse=True)
+        debug_log = []
+        for row in self.db.execute(
+            "SELECT op_id,lane,scene,stage,state,attempt,stamp,error FROM delivery_audit "
+            "WHERE robot=? ORDER BY id DESC LIMIT ?", (key, limit)
+        ):
+            debug_log.append({"operation_id": row["op_id"], "lane": row["lane"], "scene": row["scene"],
+                              "stage": row["stage"], "state": row["state"], "attempt": row["attempt"],
+                              "timestamp": row["stamp"],
+                              "error": json.loads(row["error"]) if row["error"] else None})
+        return {"summary": states, "operations": operations[:limit], "debug_log": debug_log}
+
     def _bind_operation(self, robot, op_id, lane, binding):
         """Fence one logical write across send, extension and native aliases."""
         key = robot_key(robot)
@@ -792,6 +886,7 @@ class MessageStore:
                                           "attempts": [{"mode": mode, "state": "not_sent", "wire_attempts": 0}]}}
             self.db.execute("INSERT INTO operations VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                             (key[0], op_id, route.scene, route.target, binding, digest, seq, "reserved", now, now, json.dumps(delivery) if delivery else None, None))
+            self.record_delivery_audit(route.robot, op_id, lane="send", scene=route.scene, stage="reserved", state="reserved")
             return self.operation(route.robot, op_id)
 
     def switch_passive(self, route, source, op_id, delivery):
@@ -890,6 +985,7 @@ class MessageStore:
                 result["native_stream"] = {"index": stream["index"], "id": stream.get("id"), "finished": False}
             self.db.execute("INSERT INTO operations VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                             (*key[:1], op_id, *key[1:], source, digest, seq, "reserved", now, now, json.dumps(result), None))
+            self.record_delivery_audit(route.robot, op_id, lane="send", scene=route.scene, stage="reserved", state="reserved")
             return seq
 
 
@@ -927,10 +1023,21 @@ class MessageStore:
             number = self.db.execute("SELECT coalesce(max(number),0)+1 FROM attempts WHERE robot=? AND op_id=?", (robot, op_id)).fetchone()[0]
             self.db.execute("INSERT INTO attempts VALUES(?,?,?,?,?,?,?)", (robot, op_id, number, route.scene, route.target, int(source is None and not continuation), now))
             self.db.execute("UPDATE operations SET state='in_flight',updated=? WHERE robot=? AND op_id=?", (now, robot, op_id))
+            self.record_delivery_audit(route.robot, op_id, lane="send", scene=route.scene, stage="attempt", state="in_flight", attempt=number)
 
     def mark_in_flight(self, robot, op_id):
         with self.transaction():
-            self.db.execute("UPDATE operations SET state='in_flight',updated=? WHERE robot=? AND op_id=? AND state IN ('reserved','in_flight')", (self.now(), robot_key(robot), op_id))
+            now = self.now()
+            row = self.db.execute(
+                "UPDATE operations SET state='in_flight',updated=? WHERE robot=? AND op_id=? AND state IN ('reserved','in_flight')",
+                (now, robot_key(robot), op_id),
+            )
+            if row.rowcount:
+                attempt = self.db.execute(
+                    "SELECT coalesce(max(attempt),0)+1 FROM delivery_audit WHERE robot=? AND op_id=? AND lane='send'",
+                    (robot_key(robot), op_id),
+                ).fetchone()[0]
+                self.record_delivery_audit(robot, op_id, lane="send", stage="in_flight", state="in_flight", attempt=attempt)
 
     def _finish(self, robot, op_id, state, now, result=None, error=None):
         row = self.db.execute("SELECT * FROM operations WHERE robot=? AND op_id=?", (robot, op_id)).fetchone()
@@ -956,6 +1063,8 @@ class MessageStore:
                 error = {**(error or {}), "details": {**((error or {}).get("details") or {}), "delivery": delivery}}
         self.db.execute("UPDATE operations SET state=?,updated=?,result=?,error=? WHERE robot=? AND op_id=?",
                         (state, now, json.dumps(result) if result else None, json.dumps(error) if error else None, robot, op_id))
+        attempt = self.db.execute("SELECT coalesce(max(number),0) FROM attempts WHERE robot=? AND op_id=?", (robot, op_id)).fetchone()[0]
+        self.record_delivery_audit(robot, op_id, lane="send", scene=row["scene"], stage="finished", state=state, attempt=attempt, error=error)
         if state == "sent" and result.get("message_id"):
             self._put_ref((robot, row["scene"], row["target"]), result["message_id"], result.get("ref_idx"), now + self.retention_seconds, from_self=True)
             if result.get("ref_idx") and row["scene"] in {"group", "c2c"}:

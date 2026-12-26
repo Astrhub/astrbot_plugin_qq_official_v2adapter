@@ -56,6 +56,7 @@ class Connections:
         instance = next((i for i in self.owner.instances if i.identity.platform_id == platform_id), None)
         if instance:
             runtime = instance.runtime_status()
+            runtime = {**runtime, "delivery_audit": self.owner.messages.delivery_audit(instance.identity.robot)}
         elif config and value.get("enable") and not value.get("appid") and not value.get("secret"):
             runtime = {"state": "awaiting_credentials", "online": False, "message_ready": False}
         else:

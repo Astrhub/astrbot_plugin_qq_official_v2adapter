@@ -8,7 +8,7 @@ owner 初始化以下自有资源：
 | --- | --- | --- |
 | Pages 设置 | `settings.sqlite3` | draft/applied、revision、版本历史和命令绑定 |
 | 原始收件 | `transport.sqlite3` | receipt、pending、delivered、retained/quarantine |
-| 消息账本 | `messaging.sqlite3` | identity、去重、reply source、sequence、operation、扩展状态、插件级 `message_policy` |
+| 消息账本 | `messaging.sqlite3` | identity、去重、reply source、sequence、operation、扩展状态、脱敏 `delivery_audit`、插件级 `message_policy`（审计最多保留 4096 条） |
 | 资料缓存 | `profiles.sqlite3` | 当前/历史成员资料、名单连续性和插件级 `profile_policy` |
 | 消息历史 | `history.sqlite3` | 本地观测消息、转发节点、FTS5 检索索引和保留策略；默认 unlimited，与发送账本隔离 |
 | 媒体临时区 | `media-spool/` | 受界限保护的本地媒体副本 |

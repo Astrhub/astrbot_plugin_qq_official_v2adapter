@@ -24,6 +24,27 @@ def finish_send(store, chat, op_id, outcome="sent"):
     store.finish(chat.route.robot, op_id, outcome,
                  result={"message_id": "result-" + op_id} if outcome == "sent" else None)
 
+def test_delivery_audit_tracks_attempts_without_sensitive_fields(ledger, config):
+    store, _ = ledger
+    chat = observed(config)
+    store.observe(chat)
+    store.reserve(chat.route, None, "digest", "audit-op")
+    store.prepare_attempt(chat.route, None, "audit-op")
+    store.finish(chat.route.robot, "audit-op", "rejected", error={
+        "code": "qq_api_error", "phase": "rejected", "http_status": 403,
+        "business_code": 40034105, "message": "secret-body", "details": {"openid": "user-openid"},
+    })
+
+    audit = store.delivery_audit(chat.route.robot)
+    operation = next(row for row in audit["operations"] if row["operation_id"] == "audit-op")
+    assert audit["summary"]["rejected"] == 1
+    assert operation["attempts"] == 1 and operation["retry_count"] == 0
+    assert operation["error"] == {"code": "qq_api_error", "phase": "rejected", "http_status": 403, "business_code": 40034105}
+    assert audit["debug_log"][0]["stage"] == "finished"
+    dumped = json.dumps(audit)
+    assert "secret-body" not in dumped and "user-openid" not in dumped
+
+
 
 @pytest.mark.parametrize("outcome", ["sent", "rejected", "not_sent"])
 def test_terminal_history_does_not_fill_pending_budget(ledger, config, outcome):
