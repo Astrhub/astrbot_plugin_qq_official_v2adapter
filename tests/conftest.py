@@ -2,9 +2,16 @@
 
 import logging
 import os
+import sys
 
 import pytest
 
+
+
+sys.path.insert(0, os.path.dirname(__file__))
+
+
+pytest_plugins = ("test_management", "test_media_upload", "test_messaging_send")
 if os.environ.get("V2_TEST_SANDBOX") != "1" or os.environ.get("ASTRBOT_ROOT") != "/work":
     raise RuntimeError("Use bash scripts/test-isolated.sh (isolated root and network namespace required).")
 
@@ -16,7 +23,7 @@ def config():
             "environment": "production", "shard": [0, 1], "intents": 33554432}
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def capture_astrbot_logs(caplog):
     """Capture AstrBot and plugin logger records directly."""
     loggers = (

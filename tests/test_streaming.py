@@ -38,7 +38,7 @@ async def streaming(config, tmp_path):
             entered.set()
             await release.wait()
         if mode in {"401", "429"}:
-            return web.json_response({"code": 50002 if mode == "429" else 11244}, status=int(mode), headers={"Retry-After": "0"})
+            return web.json_response({"code": 50002 if mode == "429" else 40011027}, status=int(mode), headers={"Retry-After": "0"})
         if mode == "missing":
             return web.json_response({"remain_msg_len": 0})
         if mode == "no-ref":

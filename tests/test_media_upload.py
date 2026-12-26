@@ -9,7 +9,7 @@ import pytest
 from aiohttp import web
 from qq_v2_sdk import RequestSpec, V2Error
 from qq_v2_sdk.transport.http import HTTPTransport
-from test_media_boundary import PNG
+from media_fixtures import PNG
 from test_messaging_state import NOW
 from transport_assembly import MappedSession, upstream
 
@@ -69,7 +69,7 @@ async def media(config, tmp_path):
             calls.append((request.path, fields))
             if modes and modes[0] == "send401":
                 modes.pop(0)
-                return web.json_response({"code": 11244}, status=401)
+                return web.json_response({"code": 40011027}, status=401)
             if modes and type(modes[0]) is int:
                 return web.json_response({"code": modes.pop(0)}, status=400)
             return web.json_response({"id": "actual-channel-message"})

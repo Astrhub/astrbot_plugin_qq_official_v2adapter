@@ -16,7 +16,7 @@ from v2.media.types import MediaInput
 from v2.models import SessionRoute
 from v2.settings import DEFAULTS, SettingsStore, merge_patch, validate_settings
 
-PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhX8AAAAASUVORK5CYII=")
+from media_fixtures import PNG
 
 from test_media_upload import media as media  # noqa: E402
 from test_media_upload import sending_core  # noqa: E402

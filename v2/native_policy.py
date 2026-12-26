@@ -54,7 +54,6 @@ class NativeHostPolicy:
     _options: Any
     _check: Any
     _operation_id: Any
-    _schedule: Any
     with_options: Any
 
     @property
@@ -690,25 +689,6 @@ class NativeHostPolicy:
         return await self._native_write("DELETE", f"/channels/{segment(channel_id)}/messages/{segment(message_id)}/reactions/{emoji_type}/{segment(emoji_id)}",
             None, kind="delete_reaction", operation_id=operation_id, scene="channel", target=channel_id)
 
-    async def create_schedule(self, channel_id: str, name: str, start_timestamp: str, end_timestamp: str,
-                              jump_channel_id: str, remind_type: int, *, operation_id=None) -> dict:
-        """Create a schedule with current official remind_type field."""
-        return await self._native_write("POST", f"/channels/{segment(channel_id)}/schedules",
-            {"schedule": self._schedule(name, start_timestamp, end_timestamp, jump_channel_id, remind_type)},
-            kind="create_schedule", operation_id=operation_id, scene="channel", target=channel_id)
-
-    async def update_schedule(self, channel_id: str, schedule_id: str, name: str, start_timestamp: str,
-                              end_timestamp: str, jump_channel_id: str, remind_type: int,
-                              *, operation_id=None) -> dict:
-        """Update a schedule without using the old SDK reminder_id alias."""
-        return await self._native_write("PATCH", f"/channels/{segment(channel_id)}/schedules/{segment(schedule_id)}",
-            {"schedule": self._schedule(name, start_timestamp, end_timestamp, jump_channel_id, remind_type)},
-            kind="update_schedule", operation_id=operation_id, scene="channel", target=channel_id)
-
-    async def delete_schedule(self, channel_id: str, schedule_id: str, *, operation_id=None) -> dict | None:
-        """Delete one schedule in its channel."""
-        return await self._native_write("DELETE", f"/channels/{segment(channel_id)}/schedules/{segment(schedule_id)}",
-            None, kind="delete_schedule", operation_id=operation_id, scene="channel", target=channel_id)
 
     async def update_audio(self, channel_id: str, audio_control: dict, *, operation_id=None) -> dict:
         """Send one caller-supplied audio control payload."""

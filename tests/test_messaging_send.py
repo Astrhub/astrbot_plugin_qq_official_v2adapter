@@ -40,6 +40,8 @@ async def sending(config, tmp_path, monkeypatch):
             entered.set()
             await release.wait()
         elif mode == "401":
+            return web.json_response({"code": 40011027}, status=401)
+        elif mode == "legacy_401":
             return web.json_response({"code": 11244}, status=401)
         elif mode == "ambiguous_429":
             return web.json_response({"code": 50055001}, status=429, headers={"Retry-After": "7"})
@@ -209,6 +211,8 @@ async def test_auth_retry_keeps_sequence_and_rechecks_original_deadline(sending)
     await client.send(chat.route, "retry")
     assert [body["msg_seq"] for _, body in s.calls] == [1, 1]
     assert s.store.db.execute("SELECT used FROM sources").fetchone()[0] == 1
+
+
     real_token = s.http.token
     async def delayed(*args, **kwargs):
         token = await real_token(*args, **kwargs)
@@ -219,6 +223,15 @@ async def test_auth_retry_keeps_sequence_and_rechecks_original_deadline(sending)
     assert result["delivery"]["reason"]["code"] == "reply_window_expired" and len(s.calls) == 3
     assert "msg_id" not in s.calls[-1][1]
     assert s.store.db.execute("SELECT used FROM sources").fetchone()[0] == 1
+
+
+async def test_legacy_http_401_business_code_is_not_retried(sending):
+    s = sending
+    s.modes[:] = ["legacy_401"]
+    with pytest.raises(V2Error) as exc:
+        await s.http.request(RequestSpec("production", "POST", "/v2/groups/group-one/messages", json_body={"content": "legacy auth"}))
+    assert exc.value.code == "qq_api_error" and exc.value.phase == "rejected"
+    assert len(s.calls) == 1
 
 
 @pytest.mark.parametrize("mode", ["no-id", "500", "ambiguous_429", 40054005, 304023])

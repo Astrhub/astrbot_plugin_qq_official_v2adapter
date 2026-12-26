@@ -227,11 +227,11 @@ class QQNative(Protocol):
         ...
 
     async def get_schedules(self, ref: dict, channel_id: str, since: str | None = None) -> list:
-        """Read schedules; the current guide sends since in the GET JSON body."""
+        """Retired by QQ; this compatibility method raises unsupported with status 501."""
         ...
 
     async def get_schedule(self, ref: dict, channel_id: str, schedule_id: str) -> dict:
-        """Read one native channel schedule."""
+        """Retired by QQ; this compatibility method raises unsupported with status 501."""
         ...
 
     async def get_threads(self, ref: dict, channel_id: str) -> dict:
@@ -640,20 +640,20 @@ class QQNative(Protocol):
         self, ref: dict, channel_id: str, name: str, start_timestamp: str, end_timestamp: str,
         jump_channel_id: str, remind_type: int, *, operation_id: str | None = None,
     ) -> dict:
-        """Create a schedule with current official remind_type field."""
+        """Retired by QQ; this compatibility method raises unsupported with status 501."""
         ...
 
     async def update_schedule(
         self, ref: dict, channel_id: str, schedule_id: str, name: str, start_timestamp: str,
         end_timestamp: str, jump_channel_id: str, remind_type: int, *, operation_id: str | None = None,
     ) -> dict:
-        """Update a schedule without using the old SDK reminder_id alias."""
+        """Retired by QQ; this compatibility method raises unsupported with status 501."""
         ...
 
     async def delete_schedule(
         self, ref: dict, channel_id: str, schedule_id: str, *, operation_id: str | None = None,
     ) -> dict | None:
-        """Delete one schedule in its channel."""
+        """Retired by QQ; this compatibility method raises unsupported with status 501."""
         ...
 
     async def update_audio(

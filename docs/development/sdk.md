@@ -179,7 +179,7 @@ class Demo(Star):
 
 ## 依赖与边界
 
-- **SDK 功能以官方文档为准**：`qq-v2-sdk` 自身的客户端用法、HTTP 接口目录、具名方法参数、事件模型和重试语义见 [`qq-v2-sdk` 官方文档](https://qq-v2-sdk.astrhub.org/)，本仓库文档不重复展开，只记录本适配器自身维护的服务契约、宿主账本与平台边界。本体内部复用 `qq-v2-sdk>=1.0.1,<2`（声明在 `requirements.txt` 中，插件 ZIP 不捆绑 SDK 源码）；第三方插件不需要也不应安装或导入 `qq_v2_sdk`，也不要导入本体 `v2.*` 内部模块，只通过 `ctx.service` 调用上述五项服务。
+- **SDK 功能以官方文档为准**：`qq-v2-sdk` 自身的客户端用法、HTTP 接口目录、具名方法参数、事件模型和重试语义见 [`qq-v2-sdk` 官方文档](https://qq-v2-sdk.astrhub.org/)，本仓库文档不重复展开，只记录本适配器自身维护的服务契约、宿主账本与平台边界。本体内部复用 `qq-v2-sdk>=1.1.0,<2`（声明在 `requirements.txt` 中，插件 ZIP 不捆绑 SDK 源码）；第三方插件不需要也不应安装或导入 `qq_v2_sdk`，也不要导入本体 `v2.*` 内部模块，只通过 `ctx.service` 调用上述五项服务。
 - **进程内平台视图与跨插件服务签名不同**：宿主事件内的 `event.send(...)`、`event.bot.qq` 和 `event.bot.api` 是平台接口；`client.qq`（`event.bot.qq`）对应本体的 `NativeView`（`v2/client.py`），跨插件 `qq-native` 以 `v2/services/native_contract.py` 和 [`contract/qq-native/__init__.pyi`](../../contract/qq-native/__init__.pyi) 声明为准。两者的主要差异是 `client.qq.iter_*` 返回有界异步迭代器而 `native.iter_*(ref, ...)` 每次只返回单页 JSON 和游标，且两者都不接受 `extra_body`、`extra_query`。
 - **类型与权限不跨边界放宽**：`NativeView` 使用的 `MediaInput`、`FilePart` 等对象来自 `qq_v2_sdk`，只在进程内传递；`ctx.service` 只交换 JSON 可序列化数据，跨插件传来源用 `qq_v2_ref` 而不是 `event.bot`。两个入口都会执行宿主的实例代次、操作账本和管理权限检查；`qq-native` 额外校验 `ref` 对应的消费方绑定与 `owner_token`，`qq-onebot` 的 `call_action` 只接受白名单 action。
 

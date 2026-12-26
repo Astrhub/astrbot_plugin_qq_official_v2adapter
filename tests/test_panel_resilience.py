@@ -14,7 +14,7 @@ from v2.extensions.state import ExtensionStore
 from v2.messaging.convert import convert_chat
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, robot_key
 from v2.models import InstanceKey, RobotKey
-from v2.panels import PanelService
+from v2.panels import PanelService, retry_time
 
 
 def native_panel_client(env):
@@ -49,6 +49,11 @@ async def worker_ticks(env, service=None):
         await asyncio.wait_for(paused.get(), 2)
 
     return tick
+
+
+def test_retired_sdk_retry_codes_are_not_scheduled(panel_env):
+    error = V2Error("qq_api_error", "legacy retry code", status=503, http_status=503, business_code=11242)
+    assert retry_time(error, NOW) is None
 
 
 async def test_legacy_panel_rate_rows_do_not_block_server_requests(panel_env):
