@@ -15,6 +15,7 @@ from astrbot.api.event import filter
 from astrbot.api.star import service_contract
 from astrbot.core.message.components import Json
 from astrbot.core.message.message_event_result import MessageChain
+from astrbot.core.pipeline.whitelist_check.stage import WhitelistCheckStage
 from astrbot.core.star.base import Star
 from astrbot.core.star.star import star_map, star_registry
 from astrbot.core.star.star_handler import star_handlers_registry
@@ -116,9 +117,9 @@ async def callback_case(dispatch):
         star_registry[:] = [item for item in star_registry if item is not plugin]
 
 
-def card(button):
+def card(button, *others):
     return {"msg_type": 2, "markdown": {"content": "Choose"},
-            "keyboard": {"content": {"rows": [{"buttons": [button]}]}}}
+            "keyboard": {"content": {"rows": [{"buttons": [button, *others]}]}}}
 
 
 async def settle(s):
@@ -128,6 +129,7 @@ async def settle(s):
 async def test_callback_ack_precedes_handler_and_response_uses_outer_event(callback_case):
     s, event, star, seen = callback_case
     button = await star.button(event, label="确认", data={"item_id": "42"})
+    assert button["render_data"]["visited_label"] == "确认"
     assert button["action"]["permission"] == {"type": 0, "specify_user_ids": ["user-one"]}
     await event.send(MessageChain([Json(card(button))]))
     token = button["action"]["data"]
@@ -151,6 +153,53 @@ async def test_callback_ack_precedes_handler_and_response_uses_outer_event(callb
     assert s.service.accept(frame, NOW)
     await settle(s)
     assert len(seen) == 1 and len(s.calls) == 3
+
+
+async def test_callback_group_is_exclusive_only_within_one_card(callback_case):
+    s, event, star, seen = callback_case
+    buttons = [await star.button(event, label=label, data=label) for label in "ABCDE"]
+    for index in (0, 1, 4):
+        buttons[index]["group_id"] = "choice"
+    buttons[2]["group_id"] = "other"
+    first = card(buttons[0])
+    first["keyboard"]["content"]["rows"].append({"buttons": buttons[1:4]})
+    await event.send(MessageChain([Json(first)]))
+    await event.send(MessageChain([Json(card(buttons[4]))]))
+
+    for index, button in enumerate(buttons):
+        frame = interaction(s.config, token=button["action"]["data"],
+                            interaction_id=f"click-{index}", event_id=f"event-{index}")
+        assert s.service.accept(frame, NOW)
+        await settle(s)
+        if index == 0:
+            s.service.callbacks = type(s.service.callbacks)(s.instance)
+        if index == 1:
+            assert s.service.records()[0]["business"] == "rejected"
+    assert seen == ["A", "C", "D", "E"]
+
+
+async def test_grouped_clicks_recheck_tickets_after_concurrent_admission(callback_case, monkeypatch):
+    s, event, star, seen = callback_case
+    buttons = [await star.button(event, label=label, data=label) for label in "AB"]
+    for button in buttons:
+        button["group_id"] = "choice"
+    await event.send(MessageChain([Json(card(*buttons))]))
+
+    # Both clicks have read a valid ticket before either can consume the group.
+    barrier = asyncio.Barrier(2)
+    process = WhitelistCheckStage.process
+
+    async def admit_together(stage, projected):
+        await process(stage, projected)
+        await barrier.wait()
+
+    monkeypatch.setattr(WhitelistCheckStage, "process", admit_together)
+    for index, button in enumerate(buttons):
+        assert s.service.accept(interaction(s.config, token=button["action"]["data"],
+                                            interaction_id=f"race-{index}", event_id=f"outer-{index}"), NOW)
+    await settle(s)
+    assert len(seen) == 1
+    assert sorted(row["business"] for row in s.service.records()) == ["finished_unconfirmed", "rejected"]
 
 
 async def test_callback_rejects_actor_tampering_and_unpublished_ticket(callback_case):
@@ -511,7 +560,9 @@ async def test_button_rechecks_host_permission_and_custom_filter(callback_case, 
     s, event, star, seen = callback_case
     button = await star.button(event, label="审批", audience="all", data=data, permission="admin",
                                filter_handler=f"{type(star).__module__}_button_policy")
-    await event.send(MessageChain([Json(card(button))]))
+    other = await star.button(event, label="取消", audience="all", data="cancel")
+    button["group_id"] = other["group_id"] = "approval"
+    await event.send(MessageChain([Json(card(button, other))]))
     s.owner.context.get_config()["admins_id"] = ["reviewer"] if admin else ["user-one"]
     s.service.accept(interaction(s.config, token=button["action"]["data"], actor="reviewer"), NOW)
     await settle(s)
@@ -521,6 +572,10 @@ async def test_button_rechecks_host_permission_and_custom_filter(callback_case, 
         assert seen == [data] and record["business"] == "finished_unconfirmed"
     else:
         assert not seen and record["error"]["code"] == "callback_filtered"
+    assert s.service.accept(interaction(s.config, token=other["action"]["data"], actor="reviewer",
+                                        interaction_id="cancel", event_id="cancel-envelope"), NOW)
+    await settle(s)
+    assert seen == ([data] if allowed else ["cancel"])
 
 
 async def test_button_does_not_drop_a_missing_host_filter(callback_case):
@@ -743,16 +798,16 @@ async def test_group_callback_obeys_profile_allowlist_admin_exemption_and_sessio
     monkeypatch.setattr(s.owner.context, "get_config", lambda target=None: profile if target == umo else config)
 
     button = await star.button(event, label="确认", data="denied")
-    await event.send(MessageChain([Json(card(button))]))
+    other = await star.button(event, label="管理员确认", data="admin-allowed")
+    button["group_id"] = other["group_id"] = "session"
+    await event.send(MessageChain([Json(card(button, other))]))
     s.service.accept(interaction(s.config, token=button["action"]["data"]), NOW)
     await settle(s)
     assert seen == [] and s.service.records()[0]["error"]["code"] == "callback_session_denied"
 
     profile["admins_id"] = ["user-one"]
     profile["platform_settings"]["wl_ignore_admin_on_group"] = True
-    button = await star.button(event, label="确认", data="admin-allowed")
-    await event.send(MessageChain([Json(card(button))]))
-    s.service.accept(interaction(s.config, token=button["action"]["data"], interaction_id="host-admin", event_id="admin-envelope"), NOW)
+    s.service.accept(interaction(s.config, token=other["action"]["data"], interaction_id="host-admin", event_id="admin-envelope"), NOW)
     await settle(s)
     assert seen == ["admin-allowed"] and s.service.records()[0]["business"] == "finished_unconfirmed"
 

@@ -210,7 +210,7 @@ class CallbackTickets:
             if self.store.db.execute("SELECT count(*) FROM callback_tickets WHERE robot=?", (robot_key(route.robot),)).fetchone()[0] >= 4096:
                 raise V2Error("ticket_capacity", "Callback tickets reached their bounded capacity.", status=429)
             self.store.db.execute("INSERT INTO callback_tickets VALUES(?,?,?,?,?,?,?)", (hashlib.sha256(token.encode()).hexdigest(), robot_key(route.robot), self.store.now() + settings["applied"]["extensions"].get("ticket_ttl", 120), 0, 0, None, json.dumps(body, ensure_ascii=False)))
-        return {"id": secrets.token_hex(6), "render_data": {"label": label, "style": 1},
+        return {"id": secrets.token_hex(6), "render_data": {"label": label, "visited_label": label, "style": 1},
                 "action": {"type": 1, "permission": wire, "data": token}}
 
     def _lookup(self, token):
@@ -233,17 +233,21 @@ class CallbackTickets:
         if permission is not None and permission != wire:
             raise V2Error("ticket_scope_mismatch", "Callback wire permission differs from the local ticket.", status=403)
 
-    def publish(self, tokens, operation_id):
+    def publish(self, actions, operation_id):
         with self.store.transaction():
             changed = []
-            for token in tokens:
+            for token, _, group_id in actions:
                 key = hashlib.sha256(token.encode()).hexdigest()
                 row = self.store.db.execute("SELECT used,published,operation_id FROM callback_tickets WHERE token=? AND robot=?",
                                             (key, robot_key(self.adapter.identity.robot))).fetchone()
                 if not row or row["used"] or row["operation_id"] not in (None, operation_id):
                     raise V2Error("ticket_already_published", "Callback ticket is bound to another send operation.", status=409)
                 changed.append(not row["published"])
-                self.store.db.execute("UPDATE callback_tickets SET published=1,operation_id=? WHERE token=?", (operation_id, key))
+                # Bind the group from the validated card, never from the incoming click.
+                self.store.db.execute(
+                    "UPDATE callback_tickets SET published=1,operation_id=?,"
+                    "body=CASE WHEN published=1 OR ? IS NULL THEN body ELSE json_set(body,'$.group_id',?) END "
+                    "WHERE token=?", (operation_id, group_id, group_id, key))
         return all(changed)
 
     def revoke(self, tokens, *, definite=False, operation_id=None):
@@ -255,19 +259,30 @@ class CallbackTickets:
                     else (hashlib.sha256(t.encode()).hexdigest(),) for t in tokens)
             self.store.db.executemany("DELETE FROM callback_tickets WHERE token=? AND used=0" + clause, args)
 
-    def redeem(self, token, event):
-        with self.store.transaction():
-            key, row, body = self._lookup(token)
-            route, _, _ = self._contract(body)
-            if (route.scene, route.target) != (event.scene, event.target) or body["audience"] == "actor" and event.actor != body["actor"]:
-                raise V2Error("ticket_scope_mismatch", "Callback actor or destination changed.", status=403)
-            if not row["published"]:
-                raise V2Error("ticket_unpublished", "Button was not submitted for delivery.", status=409)
-            self.store.db.execute("UPDATE callback_tickets SET used=1 WHERE token=? AND used=0", (key,))
+    def _check_click(self, token, event):
+        _, row, body = self._lookup(token)
+        route, _, _ = self._contract(body)
+        if (route.scene, route.target) != (event.scene, event.target) or body["audience"] == "actor" and event.actor != body["actor"]:
+            raise V2Error("ticket_scope_mismatch", "Callback actor or destination changed.", status=403)
+        if not row["published"]:
+            raise V2Error("ticket_unpublished", "Button was not submitted for delivery.", status=409)
         return body
 
+    def _consume(self, token):
+        with self.store.transaction():
+            # Another click may have won, or the ticket expired, during async admission.
+            key, row, body = self._lookup(token)
+            if group_id := body.get("group_id"):
+                # Clients can submit both choices. Consume the whole group before dispatch.
+                self.store.db.execute(
+                    "UPDATE callback_tickets SET used=1 WHERE robot=? AND operation_id=? "
+                    "AND published=1 AND used=0 AND json_extract(body,'$.group_id')=?",
+                    (row["robot"], row["operation_id"], group_id))
+            else:
+                self.store.db.execute("UPDATE callback_tickets SET used=1 WHERE token=? AND used=0", (key,))
+
     async def dispatch(self, event, token):
-        body = self.redeem(token, event)
+        body = self._check_click(token, event)
         projected = CallbackEvent(self.adapter, event)
         source = projected.bot._source
         try:
@@ -293,6 +308,7 @@ class CallbackTickets:
                 raise V2Error("callback_filtered", "The click did not pass its host permission or filter.", status=403)
             if filters:
                 self._contract(body, session_route=source.route)
+            self._consume(token)
             self.store.register_event_source(source)
             await self.adapter.owner.plugin_services.events._dispatch_button(
                 self.adapter, binding, event, source, body["data"])
