@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import json
+import sqlite3
 import secrets
 import uuid
 from pathlib import Path
@@ -56,7 +57,12 @@ class Connections:
         instance = next((i for i in self.owner.instances if i.identity.platform_id == platform_id), None)
         if instance:
             runtime = instance.runtime_status()
-            runtime = {**runtime, "delivery_audit": self.owner.messages.delivery_audit(instance.identity.robot)}
+            try:
+                audit = self.owner.messages.delivery_audit(instance.identity.robot)
+            except (sqlite3.Error, V2Error) as exc:
+                logger.warning("qq-v2 connection audit unavailable platform=%s type=%s", platform_id, type(exc).__name__)
+                audit = {"available": False, "summary": {}, "operations": [], "debug_log": [], "retry_count_total": 0}
+            runtime = {**runtime, "delivery_audit": audit}
         elif config and value.get("enable") and not value.get("appid") and not value.get("secret"):
             runtime = {"state": "awaiting_credentials", "online": False, "message_ready": False}
         else:

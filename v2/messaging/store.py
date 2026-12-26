@@ -678,64 +678,86 @@ class MessageStore:
         fields = ("code", "status", "http_status", "business_code", "phase", "trace_id", "retry_after")
         return {key: error[key] for key in fields if error.get(key) is not None}
 
-    def next_delivery_attempt(self, robot, op_id, lane):
+    def next_delivery_attempt(self, robot, op_id, lane) -> int | None:
         robot_value = robot if isinstance(robot, str) else robot_key(robot)
         op_value = text_id(op_id)
-        stamp = self.now()
-        extension_exists = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone()
-        extension_fence = " OR EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=delivery_counters.robot AND e.op_id=delivery_counters.op_id)" if extension_exists else ""
-        self.db.execute(
-            "DELETE FROM delivery_counters WHERE updated<=? AND NOT EXISTS "
-            "(SELECT 1 FROM operations o WHERE o.robot=delivery_counters.robot AND o.op_id=delivery_counters.op_id)"
-            + extension_fence,
-            (stamp - self.retention_seconds,),
-        )
-        row = self.db.execute(
-            "SELECT attempts FROM delivery_counters WHERE robot=? AND op_id=? AND lane=?",
-            (robot_value, op_value, lane),
-        ).fetchone()
-        attempt = row[0] + 1 if row else 1
-        self.db.execute(
-            "INSERT INTO delivery_counters(robot,op_id,lane,attempts,updated) VALUES(?,?,?,?,?) "
-            "ON CONFLICT(robot,op_id,lane) DO UPDATE SET attempts=excluded.attempts,updated=excluded.updated",
-            (robot_value, op_value, lane, attempt, stamp),
-        )
-        return attempt
+        try:
+            stamp = self.now()
+            extension_exists = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone()
+            extension_fence = (" AND NOT EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=delivery_counters.robot AND e.op_id=delivery_counters.op_id)"
+                               if extension_exists else "")
+            self.db.execute(
+                "DELETE FROM delivery_counters WHERE updated<=? AND NOT EXISTS "
+                "(SELECT 1 FROM operations o WHERE o.robot=delivery_counters.robot AND o.op_id=delivery_counters.op_id)"
+                + extension_fence,
+                (stamp - self.retention_seconds,),
+            )
+            row = self.db.execute(
+                "SELECT attempts FROM delivery_counters WHERE robot=? AND op_id=? AND lane=?",
+                (robot_value, op_value, lane),
+            ).fetchone()
+            attempt = row[0] + 1 if row else 1
+            self.db.execute(
+                "INSERT INTO delivery_counters(robot,op_id,lane,attempts,updated) VALUES(?,?,?,?,?) "
+                "ON CONFLICT(robot,op_id,lane) DO UPDATE SET attempts=excluded.attempts,updated=excluded.updated",
+                (robot_value, op_value, lane, attempt, stamp),
+            )
+            return attempt
+        except sqlite3.Error as exc:
+            logger.warning(
+                "QQ V2 delivery counter unavailable lane=%s error_type=%s",
+                lane, type(exc).__name__,
+            )
+            return None
 
     def delivery_attempts(self, robot, op_id, lane):
         robot_value = robot if isinstance(robot, str) else robot_key(robot)
         op_value = text_id(op_id)
-        row = self.db.execute(
-            "SELECT attempts FROM delivery_counters WHERE robot=? AND op_id=? AND lane=?",
-            (robot_value, op_value, lane),
-        ).fetchone()
-        if row:
-            return row[0]
-        row = self.db.execute(
-            "SELECT max(attempt) FROM delivery_audit WHERE robot=? AND op_id=? AND lane=?",
-            (robot_value, op_value, lane),
-        ).fetchone()
-        return row[0] if row and row[0] is not None else None
+        try:
+            row = self.db.execute(
+                "SELECT attempts FROM delivery_counters WHERE robot=? AND op_id=? AND lane=?",
+                (robot_value, op_value, lane),
+            ).fetchone()
+            if row:
+                return row[0]
+            row = self.db.execute(
+                "SELECT max(attempt) FROM delivery_audit WHERE robot=? AND op_id=? AND lane=?",
+                (robot_value, op_value, lane),
+            ).fetchone()
+            return row[0] if row and row[0] is not None else None
+        except sqlite3.Error as exc:
+            logger.warning(
+                "QQ V2 delivery counter read unavailable lane=%s error_type=%s",
+                lane, type(exc).__name__,
+            )
+            return None
 
-    def record_delivery_audit(self, robot, op_id, *, lane, scene=None, stage, state, attempt=0, error=None):
+    def record_delivery_audit(self, robot, op_id, *, lane, scene=None, stage, state, attempt: int | None = 0, error=None):
         safe_error = self._safe_delivery_error(error)
         robot_value = robot if isinstance(robot, str) else robot_key(robot)
         stamp = self.now()
-        self.db.execute("DELETE FROM delivery_audit WHERE stamp<=?", (stamp - self.retention_seconds,))
-        self.db.execute(
-            "DELETE FROM delivery_audit WHERE robot=? AND id IN (SELECT id FROM delivery_audit WHERE robot=? ORDER BY id DESC LIMIT -1 OFFSET 4096)",
-            (robot_value, robot_value),
-        )
-        self.db.execute(
-            "INSERT INTO delivery_audit(robot,op_id,lane,scene,stage,state,attempt,stamp,error) VALUES(?,?,?,?,?,?,?,?,?)",
-            (robot_value, text_id(op_id), lane, scene, stage, state, attempt, stamp,
-             json.dumps(safe_error, ensure_ascii=False) if safe_error else None),
-        )
-        logger.debug(
-            "QQ V2 delivery audit op=%s lane=%s scene=%s stage=%s state=%s attempt=%s error=%s",
-            text_id(op_id), lane, scene or "", stage, state, attempt,
-            safe_error or {},
-        )
+        attempt_value = attempt if type(attempt) is int else 0
+        try:
+            self.db.execute("DELETE FROM delivery_audit WHERE stamp<=?", (stamp - self.retention_seconds,))
+            self.db.execute(
+                "DELETE FROM delivery_audit WHERE robot=? AND id IN (SELECT id FROM delivery_audit WHERE robot=? ORDER BY id DESC LIMIT -1 OFFSET 4095)",
+                (robot_value, robot_value),
+            )
+            self.db.execute(
+                "INSERT INTO delivery_audit(robot,op_id,lane,scene,stage,state,attempt,stamp,error) VALUES(?,?,?,?,?,?,?,?,?)",
+                (robot_value, text_id(op_id), lane, scene, stage, state, attempt_value, stamp,
+                 json.dumps(safe_error, ensure_ascii=False) if safe_error else None),
+            )
+            logger.debug(
+                "QQ V2 delivery audit op=%s lane=%s scene=%s stage=%s state=%s attempt=%s error=%s",
+                text_id(op_id), lane, scene or "", stage, state, attempt_value,
+                safe_error or {},
+            )
+        except sqlite3.Error as exc:
+            logger.warning(
+                "QQ V2 delivery audit unavailable stage=%s state=%s error_type=%s",
+                stage, state, type(exc).__name__,
+            )
 
     def delivery_audit(self, robot, *, limit=32):
         if type(limit) is not int or not 1 <= limit <= 100:
@@ -793,7 +815,7 @@ class MessageStore:
             "SELECT coalesce(sum(CASE WHEN attempts > 1 THEN attempts - 1 ELSE 0 END),0) "
             "FROM delivery_counters WHERE robot=?", (key,)
         ).fetchone()[0]
-        return {"summary": states, "operations": operations[:limit], "debug_log": debug_log,
+        return {"available": True, "summary": states, "operations": operations[:limit], "debug_log": debug_log,
                 "retry_count_total": retry_count_total}
 
     def _bind_operation(self, robot, op_id, lane, binding):

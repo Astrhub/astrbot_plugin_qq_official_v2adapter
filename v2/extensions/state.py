@@ -136,15 +136,9 @@ class ExtensionStore:
         for row in rows:
             attempts = self.messages.delivery_attempts(key, row["op_id"], "extension")
             error = json.loads(row["error"]) if row["error"] else None
-            context_row = self.db.execute(
-                "SELECT context FROM extension_ops WHERE robot=? AND op_id=?", (key, row["op_id"])
-            ).fetchone()
-            context = json.loads(context_row[0]) if context_row and context_row[0] else None
-            safe_context = {key: context[key] for key in ("method", "path") if isinstance(context, dict) and context.get(key) is not None}
             result.append({"op_id": row["op_id"], "kind": row["kind"], "state": row["state"],
                            "updated": row["updated"], "attempts": attempts,
                            "retry_count": max(0, attempts - 1) if attempts is not None else None,
-                           "context": safe_context or None,
                            "error": self.messages._safe_delivery_error(error)})
         return result
     def operation(self, robot, op_id):

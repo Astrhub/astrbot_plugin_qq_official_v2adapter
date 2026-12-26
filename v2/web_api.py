@@ -139,11 +139,18 @@ class ControlAPI:
         state = self.owner.store.get(identity.settings_key)
         instance = next((i for i in self.owner.instances if i.identity.platform_id == platform_id), None)
         remote = {scene: self.owner.panels.state(SimpleNamespace(identity=identity), scene) for scene in SCENES} if self.owner.panels else {}
-        runtime = ({**instance.runtime_status(), "delivery_audit": self.owner.messages.delivery_audit(instance.identity.robot)}
-                   if instance else {"state": "not_loaded"})
+        if instance:
+            try:
+                audit = self.owner.messages.delivery_audit(instance.identity.robot)
+            except (sqlite3.Error, V2Error) as exc:
+                logger.warning("qq-v2 control audit unavailable platform=%s type=%s", platform_id, type(exc).__name__)
+                audit = {"available": False, "summary": {}, "operations": [], "debug_log": [], "retry_count_total": 0}
+            runtime = {**instance.runtime_status(), "delivery_audit": audit}
+        else:
+            runtime = {"state": "not_loaded"}
         raw_audit = runtime.get("delivery_audit")
         audit: dict[str, Any] = raw_audit if isinstance(raw_audit, dict) else {}
-        extension_operations = self.owner.extension_state.safe_recent(identity.robot) if instance else []
+        extension_operations = self.owner.extension_state.safe_recent(instance.identity.robot) if instance else []
         return {**state, "platform_id": platform_id, "fingerprint": fingerprint,
                 "identity": {"appid": identity.robot.appid, "environment": identity.robot.environment},
                 "credentials_configured": bool(config.get("secret")), "enabled": bool(config.get("enable")),

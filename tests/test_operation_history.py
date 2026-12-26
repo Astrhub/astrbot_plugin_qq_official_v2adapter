@@ -45,6 +45,18 @@ def test_delivery_audit_tracks_attempts_without_sensitive_fields(ledger, config)
     assert "secret-body" not in dumped and "user-openid" not in dumped
 
 
+def test_delivery_audit_failure_does_not_rollback_send_ledger(ledger, config):
+    store, _ = ledger
+    chat = observed(config)
+    store.observe(chat)
+    store.db.execute(
+        "CREATE TRIGGER fail_delivery_audit BEFORE INSERT ON delivery_audit "
+        "BEGIN SELECT RAISE(ABORT, 'audit failure'); END"
+    )
+    store.reserve(chat.route, None, "digest", "audit-failure")
+    store.prepare_attempt(chat.route, None, "audit-failure")
+    store.finish(chat.route.robot, "audit-failure", "sent", result={"message_id": "audit-result"})
+    assert store.operation(chat.route.robot, "audit-failure")["state"] == "sent"
 
 @pytest.mark.parametrize("outcome", ["sent", "rejected", "not_sent"])
 def test_terminal_history_does_not_fill_pending_budget(ledger, config, outcome):
