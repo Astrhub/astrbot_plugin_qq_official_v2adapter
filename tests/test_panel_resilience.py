@@ -14,7 +14,7 @@ from v2.extensions.state import ExtensionStore
 from v2.messaging.convert import convert_chat
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, robot_key
 from v2.models import InstanceKey, RobotKey
-from v2.panels import PanelService
+from v2.panels import PanelService, retry_time
 
 
 def native_panel_client(env):
@@ -49,6 +49,14 @@ async def worker_ticks(env, service=None):
         await asyncio.wait_for(paused.get(), 2)
 
     return tick
+
+
+def test_retired_sdk_retry_codes_are_not_scheduled(panel_env):
+    error = V2Error("qq_api_error", "legacy retry code", status=503, http_status=503, business_code=11242)
+    assert retry_time(error, NOW) is None
+    server_error = V2Error("qq_api_error", "server retry code", status=503, http_status=503, business_code=50000000)
+    assert retry_time(server_error, NOW) is None
+    assert retry_time(server_error, NOW, read=True) == NOW + 5
 
 
 async def test_legacy_panel_rate_rows_do_not_block_server_requests(panel_env):
@@ -99,6 +107,55 @@ async def test_panel_read_outage_recovers_automatically(panel_env, monkeypatch, 
     assert e.service.state(e.instance, "group")["state"] == "synced"
     assert sum(c[0] == "POST" for c in e.calls) == 1
     assert sum(c[0] == "PUT" for c in e.calls) == (stage == "detail")
+
+async def test_panel_server_business_code_read_recovers(panel_env, monkeypatch):
+    e = panel_env
+    original = e.instance.http.request
+
+    async def failed(spec, **kwargs):
+        assert spec.method == "GET"
+        raise V2Error("qq_api_error", "fixture server failure", status=503, http_status=503,
+                      business_code=50000000, phase="rejected")
+
+    monkeypatch.setattr(e.instance.http, "request", failed)
+    with pytest.raises(V2Error):
+        await enable(e)
+    assert e.service.state(e.instance, "group").get("retry_at")
+
+    monkeypatch.setattr(e.instance.http, "request", original)
+    tick = await worker_ticks(e)
+    await tick()
+    assert e.service.state(e.instance, "group")["state"] == "synced"
+    assert sum(c[0] == "POST" for c in e.calls) == 1
+
+async def test_panel_server_business_code_write_does_not_retry(panel_env):
+    e = panel_env
+    await enable(e)
+    e.handlers[0].desc = "updated before write failure"
+    original = e.instance.http.request
+    attempts = []
+
+    async def failed(spec, **kwargs):
+        attempts.append(spec.method)
+        if spec.method == "GET":
+            return await original(spec, **kwargs)
+        raise V2Error("qq_api_error", "fixture write failure", status=503, http_status=503,
+                      business_code=50000000, phase="not_sent")
+
+    e.instance.http.request = failed
+    try:
+        with pytest.raises(V2Error):
+            await e.service.sync(e.instance, "group")
+        state = e.service.state(e.instance, "group")
+        assert state["state"] == "failed" and "retry_at" not in state
+        assert attempts == ["GET", "PUT"]
+        tick = await worker_ticks(e)
+        await tick()
+        assert attempts == ["GET", "PUT"]
+    finally:
+        e.instance.http.request = original
+
+
 
 async def test_panel_retry_after_does_not_hot_loop(panel_env, monkeypatch):
     e = panel_env

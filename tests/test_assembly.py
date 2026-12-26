@@ -214,7 +214,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbo
                 original_save_config()
 
             with monkeypatch.context() as flag_patch:
-                flag_patch.setattr(owner.config, "save_config", tracked_save_config)
+                flag_patch.setattr(type(owner.config), "save_config", lambda _config: tracked_save_config())
                 ignored_flags = await client.post(prefix + "/flags", json={"csrf": boot["csrf"], "revision": boot["flags_revision"],
                                                  "patch": {"not_a_flag": True}, "confirm": True}, headers=headers)
             assert ignored_flags.status_code == 200

@@ -423,7 +423,7 @@ class SendingCore:
                         spec = RequestSpec(robot.environment, "POST", path, json_body=wire_body)
                     def before_send():
                         nonlocal attempted, wire_started, published_here
-                        # HTTPTransport re-enters write preflight only after an explicit HTTP 401.
+                        # HTTPTransport re-enters write preflight only after an explicit 40011027 authentication rejection.
                         retried_auth, attempted = attempted, False
                         check_source()
                         if upload and upload["expires_at"] is not None and upload["expires_at"] <= self.store.now():

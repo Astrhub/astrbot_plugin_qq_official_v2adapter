@@ -12,7 +12,6 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from qq_v2_sdk import RequestSpec, V2Error
-from qq_v2_sdk.protocol import ONCE_RETRY_CODES
 
 from .commands import (
     PANEL_MENU_ID,
@@ -139,12 +138,21 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def retry_time(error, now):
-    transient = (error.business_code is None or error.code == "qq_rate_limited" or error.business_code in ONCE_RETRY_CODES) and (
+def retry_time(error, now, *, read=False):
+    server_error = (
+        read
+        and error.code == "qq_api_error"
+        and isinstance(error.business_code, int)
+        and 50000000 <= error.business_code <= 59999999
+    )
+    transient = (
+        error.business_code is None or error.code == "qq_rate_limited" or server_error
+    ) and (
         error.code in {"connect_failed", "network_failure", "request_deadline", "request_capacity", "extension_capacity", "qq_rate_limited"}
-        or error.business_code in ONCE_RETRY_CODES
         or error.code == "qq_api_error" and error.http_status in {408, 429, 500, 502, 503, 504}
-        or error.code == "token_refresh_failed" and (error.http_status or error.status) in {408, 429, 500, 502, 503, 504})
+        or error.code == "token_refresh_failed" and (error.http_status or error.status) in {408, 429, 500, 502, 503, 504}
+        or server_error
+    )
     if not transient:
         return None
     try:
@@ -563,7 +571,7 @@ class PanelService:
                 retcode=stored.get("retcode", 1400), status=stored.get("status", 400), business_code=stored.get("business_code"),
                 trace_id=stored.get("trace_id"), retry_after=stored.get("retry_after"), http_status=stored.get("http_status"),
                 phase=report["outcome"], operation_id=pending["op_id"])
-            retry_at = retry_time(exc, self.clock()) if report["outcome"] == "not_sent" else None
+            retry_at = retry_time(exc, self.clock(), read=False) if report["outcome"] == "not_sent" else None
             value.update(state="failed", pending=None, error=exc.as_dict(), checked=self.clock())
             if retry_at is not None:
                 value.pop("failed_fingerprint", None)
@@ -680,7 +688,7 @@ class PanelService:
                     else:
                         value["state"] = "paused" if exc.code == "panel_drift" else "failed"
                     if attempt_plan and not value.get("pending"):
-                        retry_at = retry_time(exc, self.clock()) if not write_attempt or exc.phase == "not_sent" else None
+                        retry_at = retry_time(exc, self.clock(), read=not write_attempt) if not write_attempt or exc.phase == "not_sent" else None
                         if retry_at is not None:
                             value.pop("failed_fingerprint", None)
                             value.pop("failed_generation", None)

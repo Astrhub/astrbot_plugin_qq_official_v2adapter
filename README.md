@@ -9,7 +9,7 @@
 | 依赖 | 版本要求 | 说明 |
 | --- | --- | --- |
 | AstrBot | `>= 4.30.4` | 插件间服务、会话配置覆盖、官方便携按钮和 Plugin Pages |
-| qq-v2-sdk | `>=1.0.1,<2` | 官方协议与 OpenAPI 客户端依赖，由 `requirements.txt` 声明安装，插件包不捆绑其源码 |
+| qq-v2-sdk | `>=1.1.0,<2` | 官方协议与 OpenAPI 客户端依赖，由 `requirements.txt` 声明安装，插件包不捆绑其源码 |
 
 **平台支持**：QQ 官方 WebSocket、QQ 官方 Webhook。
 
@@ -69,7 +69,7 @@
    https://github.com/Astrhub/astrbot_plugin_qq_official_v2adapter
    ```
 
-依赖由 `requirements.txt` 声明：`qq-v2-sdk>=1.0.1,<2` 随插件环境安装，插件 ZIP 只包含依赖声明、不捆绑 SDK 源码。从使用旧依赖的早期版本升级时，正常重载或重启插件让 AstrBot 安装依赖；如果当前运行环境没有自动更新依赖，在 AstrBot 使用的 Python 环境中执行 `python -m pip install -U "qq-v2-sdk>=1.0.1,<2"` 后重载插件。第三方插件不需要安装或导入 `qq_v2_sdk`，继续按「第三方插件接入」通过 `ctx.service` 调用。
+依赖由 `requirements.txt` 声明：`qq-v2-sdk>=1.1.0,<2` 随插件环境安装，插件 ZIP 只包含依赖声明、不捆绑 SDK 源码。从使用旧依赖的早期版本升级时，正常重载或重启插件让 AstrBot 安装依赖；如果当前运行环境没有自动更新依赖，在 AstrBot 使用的 Python 环境中执行 `python -m pip install -U "qq-v2-sdk>=1.1.0,<2"` 后重载插件。第三方插件不需要安装或导入 `qq_v2_sdk`，继续按「第三方插件接入」通过 `ctx.service` 调用。
 
 
 

@@ -18,8 +18,6 @@ from v2.extensions.management import NATIVE_ACTIONS, NATIVE_READ_ACTIONS, Manage
 pytest_plugins = ("test_lifecycle", "test_messaging_delivery", "test_sdk_native_writes")
 
 PANEL = {"items": [], "remark": ""}
-SCHEDULE = {"schedule": {"name": "x", "start_timestamp": "1700000000000", "end_timestamp": "1700003600000",
-                         "jump_channel_id": "0", "remind_type": "0"}}
 
 # Independent literal requests, not generated from the production catalog.
 WRITES = [
@@ -57,9 +55,6 @@ WRITES = [
     ("A083", "DELETE", "/channels/c%2F1/pins/msg", lambda q: q.delete_pin("c/1", "msg"), None, None),
     ("A084", "PUT", "/channels/c%2F1/messages/msg/reactions/1/55", lambda q: q.put_reaction("c/1", "msg", 1, "55"), None, None),
     ("A085", "DELETE", "/channels/c%2F1/messages/msg/reactions/1/55", lambda q: q.delete_reaction("c/1", "msg", 1, "55"), None, None),
-    ("A089", "POST", "/channels/c%2F1/schedules", lambda q: q.create_schedule("c/1", "x", "1700000000000", "1700003600000", "0", 0), SCHEDULE, {"id": "schedule-1", "extra": True}),
-    ("A090", "PATCH", "/channels/c%2F1/schedules/s1", lambda q: q.update_schedule("c/1", "s1", "x", "1700000000000", "1700003600000", "0", 0), SCHEDULE, {"id": "schedule-1", "extra": True}),
-    ("A091", "DELETE", "/channels/c%2F1/schedules/s1", lambda q: q.delete_schedule("c/1", "s1"), None, None),
     ("A092", "POST", "/channels/c%2F1/audio", lambda q: q.update_audio("c/1", {"status": 0, "text": ""}), {"status": 0, "text": ""}, {}),
     ("A093", "PUT", "/channels/c%2F1/mic", lambda q: q.on_microphone("c/1"), {}, {}),
     ("A094", "DELETE", "/channels/c%2F1/mic", lambda q: q.off_microphone("c/1"), {}, {}),
@@ -105,6 +100,51 @@ async def test_named_m6_requests_exact_origin_body_and_raw_result(admin):
             "https", "api.bot.qq.com", path, "", method, body, None), identifier
         record = m.extension.recent(m.client.identity.robot, 1)[0]
         assert "qun.qq.com" not in str(record)
+
+
+@pytest.mark.parametrize("name,args", [
+    ("get_schedules", ("channel",)),
+    ("get_schedule", ("channel", "schedule")),
+    ("create_schedule", ("channel", "name", "1700000000000", "1700003600000", "jump", 0)),
+    ("update_schedule", ("channel", "schedule", "name", "1700000000000", "1700003600000", "jump", 0)),
+    ("delete_schedule", ("channel", "schedule")),
+])
+async def test_retired_channel_schedules_are_rejected_without_network(admin, name, args):
+    with pytest.raises(V2Error) as exc:
+        await getattr(admin.client.qq, name)(*args)
+    assert exc.value.code == "unsupported" and exc.value.status == 501
+    assert not admin.calls
+
+
+async def test_retired_channel_schedule_service_aliases_fail_without_http(admin):
+    from v2.services.native import NativeService
+
+    m = admin
+    class Runtime:
+        def __init__(self, client):
+            self.client_value = client
+            self.ref = {"platform_id": client.identity.platform_id, "generation": client.identity.generation}
+
+        def client(self, ref):
+            assert ref == self.ref
+            return self.client_value
+
+    runtime = Runtime(m.client)
+    service = NativeService(runtime)
+    calls = len(m.calls)
+    methods = (
+        (service.get_schedules, (runtime.ref, "channel")),
+        (service.get_schedule, (runtime.ref, "channel", "schedule")),
+        (service.create_schedule, (runtime.ref, "channel", "name", "1700000000000", "1700003600000", "jump", 0)),
+        (service.update_schedule, (runtime.ref, "channel", "schedule", "name", "1700000000000", "1700003600000", "jump", 0)),
+        (service.delete_schedule, (runtime.ref, "channel", "schedule")),
+    )
+    for method, args in methods:
+        with pytest.raises(V2Error) as error:
+            await method(*args)
+        assert error.value.code == "unsupported" and error.value.status == 501
+    assert len(m.calls) == calls
+
 
 
 async def test_m6_partial_outcomes_and_blacklist_limits(admin):

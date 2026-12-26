@@ -93,7 +93,7 @@ async def read_wire(receiver):
             business_entered.set()
             await business_release.wait()
         if retry[0] and len(calls) == 1:
-            return web.Response(status=429, headers={"Retry-After": "1"})
+            return web.json_response({"code": 50000000}, status=500, headers={"Retry-After": "1"})
         if request.method == "HEAD":
             return web.Response(status=204)
         if request.path == "/v2/groups/g/members/u":
