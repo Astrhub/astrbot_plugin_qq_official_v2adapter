@@ -9,6 +9,7 @@ import sqlite3
 import time
 from types import SimpleNamespace
 
+from typing import Any
 from astrbot.api import logger
 from astrbot.api.web import json_response, request
 from qq_v2_sdk import V2Error, unsupported
@@ -138,9 +139,10 @@ class ControlAPI:
         state = self.owner.store.get(identity.settings_key)
         instance = next((i for i in self.owner.instances if i.identity.platform_id == platform_id), None)
         remote = {scene: self.owner.panels.state(SimpleNamespace(identity=identity), scene) for scene in SCENES} if self.owner.panels else {}
-        runtime = ({**instance.runtime_status(), "delivery_audit": self.owner.messages.delivery_audit(identity.robot)}
+        runtime = ({**instance.runtime_status(), "delivery_audit": self.owner.messages.delivery_audit(instance.identity.robot)}
                    if instance else {"state": "not_loaded"})
-        audit = runtime.get("delivery_audit", {"summary": {}, "operations": [], "debug_log": []})
+        raw_audit = runtime.get("delivery_audit")
+        audit: dict[str, Any] = raw_audit if isinstance(raw_audit, dict) else {}
         extension_operations = self.owner.extension_state.safe_recent(identity.robot) if instance else []
         return {**state, "platform_id": platform_id, "fingerprint": fingerprint,
                 "identity": {"appid": identity.robot.appid, "environment": identity.robot.environment},

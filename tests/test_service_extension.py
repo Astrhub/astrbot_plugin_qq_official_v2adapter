@@ -301,8 +301,12 @@ async def test_extension_delivery_audit_tracks_attempts_without_context(panel_st
         "code": "qq_api_error", "phase": "rejected", "business_code": 40034105,
         "details": {"openid": "private"},
     })
+    env.ledger.begin(robot, "extension-success", "panel_sync", "binding")
+    env.ledger.attempt(robot, "extension-success")
+    env.ledger.finish(robot, "extension-success", "succeeded", result={"state": "succeeded"})
 
     audit = env.messages.delivery_audit(robot)
+    assert audit["summary"]["sent"] == 1
     operation = next(row for row in audit["operations"] if row["operation_id"] == "extension-audit")
     assert operation["lane"] == "extension" and operation["attempts"] == 1
     assert operation["error"] == {"code": "qq_api_error", "phase": "rejected", "business_code": 40034105}

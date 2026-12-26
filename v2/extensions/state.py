@@ -97,10 +97,7 @@ class ExtensionStore:
             row = self.db.execute("UPDATE extension_ops SET state='in_flight',updated=? WHERE robot=? AND op_id=? AND state IN ('reserved','in_flight')", (self.messages.now(), robot_key(robot), op_id))
             if row.rowcount != 1:
                 raise V2Error("operation_already_attempted", "This extension operation is no longer writable.", status=409)
-            attempt = self.db.execute(
-                "SELECT coalesce(max(attempt),0)+1 FROM delivery_audit WHERE robot=? AND op_id=? AND lane='extension'",
-                (robot_key(robot), op_id),
-            ).fetchone()[0]
+            attempt = self.messages.next_delivery_attempt(robot, op_id, "extension")
             self.messages.record_delivery_audit(robot, op_id, lane="extension", stage="attempt", state="in_flight", attempt=attempt)
 
     def finish(self, robot, op_id, state, *, result=None, error=None):
@@ -115,10 +112,7 @@ class ExtensionStore:
                 (state, self.messages.now(), encoded, json.dumps(error) if error else None, robot_key(robot), op_id),
             )
             if row.rowcount:
-                attempt = self.db.execute(
-                    "SELECT coalesce(max(attempt),0) FROM delivery_audit WHERE robot=? AND op_id=? AND lane='extension'",
-                    (robot_key(robot), op_id),
-                ).fetchone()[0]
+                attempt = self.messages.delivery_attempts(robot, op_id, "extension") or 0
                 self.messages.record_delivery_audit(robot, op_id, lane="extension", stage="finished", state=state, attempt=attempt, error=error)
             if state == "not_sent":
                 self.db.execute("DELETE FROM sdk_sequences WHERE robot=? AND op_id=?", (robot_key(robot), op_id))
@@ -140,14 +134,17 @@ class ExtensionStore:
         )
         result = []
         for row in rows:
-            attempts = self.db.execute(
-                "SELECT coalesce(max(attempt),0) FROM delivery_audit WHERE robot=? AND op_id=? AND lane='extension'",
-                (key, row["op_id"]),
-            ).fetchone()[0]
+            attempts = self.messages.delivery_attempts(key, row["op_id"], "extension")
             error = json.loads(row["error"]) if row["error"] else None
+            context_row = self.db.execute(
+                "SELECT context FROM extension_ops WHERE robot=? AND op_id=?", (key, row["op_id"])
+            ).fetchone()
+            context = json.loads(context_row[0]) if context_row and context_row[0] else None
+            safe_context = {key: context[key] for key in ("method", "path") if isinstance(context, dict) and context.get(key) is not None}
             result.append({"op_id": row["op_id"], "kind": row["kind"], "state": row["state"],
                            "updated": row["updated"], "attempts": attempts,
-                           "retry_count": max(0, attempts - 1),
+                           "retry_count": max(0, attempts - 1) if attempts is not None else None,
+                           "context": safe_context or None,
                            "error": self.messages._safe_delivery_error(error)})
         return result
     def operation(self, robot, op_id):

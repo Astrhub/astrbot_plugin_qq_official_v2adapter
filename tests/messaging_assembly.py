@@ -182,9 +182,10 @@ async def messaging_roundtrip(lifecycle, client, headers, owner, instance, callb
             diagnostic = (await client.get(prefix + "/config", params={"platform_id": instance.identity.platform_id}, headers=headers)).json()
             audit = diagnostic["extension_state"]
             assert audit["operations"] and audit["debug_log"]
-            assert all("result" not in row and "context" not in row for row in audit["operations"])
-            assert all(set(row) <= {"op_id", "kind", "state", "updated", "attempts", "retry_count", "error"}
+            assert all("result" not in row for row in audit["operations"])
+            assert all(set(row) <= {"op_id", "kind", "state", "updated", "attempts", "retry_count", "context", "error"}
                        for row in audit["operations"])
+            assert all(set(row["context"] or {}) <= {"method", "path"} for row in audit["operations"])
             assert "versions" in diagnostic["runtime"] and diagnostic["runtime"]["versions"]["qq_v2_sdk"]
     finally:
         dispatcher.cancel()
