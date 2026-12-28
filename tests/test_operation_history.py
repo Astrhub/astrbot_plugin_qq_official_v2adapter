@@ -97,6 +97,38 @@ def test_delivery_cleanup_failure_does_not_rollback_send_ledger(ledger, config):
     assert store.operation(chat.route.robot, "cleanup-failure")["state"] == "sent"
 
 
+def test_delivery_counter_gap_is_incomplete(ledger, config):
+    store, _ = ledger
+    chat = observed(config)
+    store.observe(chat)
+    store.reserve(chat.route, None, "digest", "counter-gap")
+    store.prepare_attempt(chat.route, None, "counter-gap")
+    store.db.execute(
+        "CREATE TRIGGER fail_delivery_counter_update BEFORE UPDATE ON delivery_counters "
+        "BEGIN SELECT RAISE(ABORT, 'counter update failure'); END"
+    )
+    store.prepare_attempt(chat.route, None, "counter-gap", continuation=True)
+
+    audit = store.delivery_audit(chat.route.robot)
+    operation = next(row for row in audit["operations"] if row["operation_id"] == digest("counter-gap"))
+    assert operation["attempts"] == 2 and operation["retry_count"] == 1
+    assert audit["retry_count_total"] is None and audit["retry_count_complete"] is False
+
+
+def test_orphan_delivery_counter_marks_audit_incomplete(ledger, config):
+    store, _ = ledger
+    chat = observed(config)
+    robot = robot_key(chat.route.robot)
+    with store.transaction():
+        store.db.execute(
+            "INSERT INTO delivery_counters VALUES(?,?,?,?,?)",
+            (robot, "orphan-counter", "send", 2, store.now()),
+        )
+
+    audit = store.delivery_audit(chat.route.robot)
+    assert audit["retry_count_total"] is None and audit["retry_count_complete"] is False
+
+
 def test_extension_recovery_records_audit_transition(ledger, config):
     store, _ = ledger
     chat = observed(config)

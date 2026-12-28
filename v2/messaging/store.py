@@ -741,10 +741,24 @@ class MessageStore:
             logger.warning("QQ V2 delivery audit unavailable error_type=%s", type(exc).__name__)
 
     def _flush_delivery_cleanup(self):
+        self._flush_delivery_audit_cleanup()
+        self._flush_delivery_counter_cleanup()
+
+    def _flush_delivery_audit_cleanup(self):
         try:
             self.db.execute("BEGIN IMMEDIATE")
             stamp = self.now()
             self.db.execute("DELETE FROM delivery_audit WHERE stamp<=?", (stamp - self.retention_seconds,))
+            self.db.commit()
+        except sqlite3.Error as exc:
+            if self.db.in_transaction:
+                self.db.rollback()
+            logger.warning("QQ V2 delivery audit cleanup unavailable error_type=%s", type(exc).__name__)
+
+    def _flush_delivery_counter_cleanup(self):
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+            stamp = self.now()
             extension_exists = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone()
             extension_fence = (" AND NOT EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=delivery_counters.robot AND e.op_id=delivery_counters.op_id)"
                                if extension_exists else "")
@@ -758,7 +772,7 @@ class MessageStore:
         except sqlite3.Error as exc:
             if self.db.in_transaction:
                 self.db.rollback()
-            logger.warning("QQ V2 delivery cleanup unavailable error_type=%s", type(exc).__name__)
+            logger.warning("QQ V2 delivery counter cleanup unavailable error_type=%s", type(exc).__name__)
 
     def _queue_delivery_audit(self, robot, op_id, *, lane, scene, stage, state, attempt, error):
         safe_error = self._safe_delivery_error(error)
@@ -808,18 +822,18 @@ class MessageStore:
         robot_value = robot if isinstance(robot, str) else robot_key(robot)
         op_value = text_id(op_id)
         try:
-            row = self.db.execute(
+            counter = self.db.execute(
                 "SELECT attempts FROM delivery_counters WHERE robot=? AND op_id=? AND lane=?",
                 (robot_value, op_value, lane),
             ).fetchone()
-            if row:
-                return row[0]
-            row = self.db.execute(
+            audit = self.db.execute(
                 "SELECT max(attempt) FROM delivery_audit WHERE robot=? AND op_id=? AND lane=?",
                 (robot_value, op_value, lane),
             ).fetchone()
-            value = row[0] if row and row[0] is not None else None
-            return value if value and value > 0 else None
+            counter_attempt = counter[0] if counter else 0
+            audit_attempt = audit[0] if audit and audit[0] is not None else 0
+            value = max(counter_attempt, audit_attempt)
+            return value if value > 0 else None
         except sqlite3.Error as exc:
             logger.warning(
                 "QQ V2 delivery counter read unavailable lane=%s error_type=%s",
@@ -888,18 +902,32 @@ class MessageStore:
             "SELECT coalesce(sum(CASE WHEN attempts > 1 THEN attempts - 1 ELSE 0 END),0) "
             "FROM delivery_counters WHERE robot=?", (key,)
         ).fetchone()[0]
+        extension_exists = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone() is not None
         missing_attempt = self.db.execute(
             "SELECT 1 FROM operations o WHERE o.robot=? AND o.state NOT IN ('reserved') "
-            "AND NOT EXISTS (SELECT 1 FROM delivery_counters c WHERE c.robot=o.robot AND c.op_id=o.op_id "
-            "AND c.lane='send' AND c.attempts>0) LIMIT 1", (key,),
+            "AND (NOT EXISTS (SELECT 1 FROM delivery_counters c WHERE c.robot=o.robot AND c.op_id=o.op_id "
+            "AND c.lane='send' AND c.attempts>0) "
+            "OR EXISTS (SELECT 1 FROM delivery_audit a WHERE a.robot=o.robot AND a.op_id=o.op_id "
+            "AND a.lane='send' AND a.attempt > coalesce((SELECT c.attempts FROM delivery_counters c "
+            "WHERE c.robot=o.robot AND c.op_id=o.op_id AND c.lane='send'), 0))) LIMIT 1", (key,),
         ).fetchone()
-        if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone():
+        if extension_exists:
             missing_attempt = missing_attempt or self.db.execute(
                 "SELECT 1 FROM extension_ops o WHERE o.robot=? AND o.state NOT IN ('reserved') "
-                "AND NOT EXISTS (SELECT 1 FROM delivery_counters c WHERE c.robot=o.robot AND c.op_id=o.op_id "
-                "AND c.lane='extension' AND c.attempts>0) LIMIT 1", (key,),
+                "AND (NOT EXISTS (SELECT 1 FROM delivery_counters c WHERE c.robot=o.robot AND c.op_id=o.op_id "
+                "AND c.lane='extension' AND c.attempts>0) "
+                "OR EXISTS (SELECT 1 FROM delivery_audit a WHERE a.robot=o.robot AND a.op_id=o.op_id "
+                "AND a.lane='extension' AND a.attempt > coalesce((SELECT c.attempts FROM delivery_counters c "
+                "WHERE c.robot=o.robot AND c.op_id=o.op_id AND c.lane='extension'), 0))) LIMIT 1", (key,),
             ).fetchone()
-        retry_count_complete = missing_attempt is None
+        orphan_counter = self.db.execute(
+            "SELECT 1 FROM delivery_counters c WHERE c.robot=? "
+            "AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.robot=c.robot AND o.op_id=c.op_id)"
+            + (" AND NOT EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=c.robot AND e.op_id=c.op_id)"
+               if extension_exists else "")
+            + " LIMIT 1", (key,),
+        ).fetchone()
+        retry_count_complete = missing_attempt is None and orphan_counter is None
         return {"available": True, "summary": states, "operations": operations[:limit], "debug_log": debug_log,
                 "retry_count_total": retry_count_total if retry_count_complete else None,
                 "retry_count_complete": retry_count_complete}

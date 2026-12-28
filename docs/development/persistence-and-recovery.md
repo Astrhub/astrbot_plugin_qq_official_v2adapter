@@ -27,6 +27,7 @@ reserved -> in_flight -> sent
 初始化会把旧的 `in_flight` 标成 `unknown`、旧的 `reserved` 标成 `not_sent`，两者都不删除。unknown、partial 和历史淘汰的操作都不能通过删除记录或换 operation ID 自动重放。
 恢复操作会追加脱敏的恢复审计记录；审计和尝试计数写入在账本事务提交后执行，诊断写入失败时保留业务状态，并把尝试次数标为不可得。
 控制台审计中的 `operation_id` 是稳定摘要；原始操作 ID 只在受保护的业务状态接口中使用。
+当 `retry_count_complete` 为 false 时，`retry_count_total` 为 null，控制台显示计数不可得而不是 0。
 
 ## 保留时间与条目上限
 
