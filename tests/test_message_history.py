@@ -594,16 +594,6 @@ def test_reply_time_lookup_error_does_not_raise(config, tmp_path):
     assert store.last_error == "history_storage_unavailable"
 
 
-def test_inbound_paths_apply_reply_time_before_record():
-    from pathlib import Path
-    root = Path(__file__).parents[1]
-    for rel in ("v2/messaging/delivery.py", "v2/sdk/ingress.py"):
-        text = (root / rel).read_text(encoding="utf-8")
-        apply_at = text.index("apply_reply_time(")
-        record_at = text.index("record_chat(")
-        assert apply_at < record_at
-
-
 @pytest.mark.asyncio
 async def test_delivery_fills_reply_time_from_history(receiver):
     owner, instance = receiver

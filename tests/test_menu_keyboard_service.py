@@ -19,8 +19,6 @@ from test_messaging_state import NOW
 from test_service_runtime import bind, publish
 from transport_assembly import MappedSession, upstream
 
-from v2.client import V2Client
-from v2.extensions.events import EventReplySource
 from v2.messaging.store import robot_key
 from v2.services.extension import ExtensionService, QQExtension
 

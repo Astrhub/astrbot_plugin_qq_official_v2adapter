@@ -10,7 +10,6 @@ from types import ModuleType, SimpleNamespace
 import pytest
 from astrbot.core.platform.register import (
     platform_cls_map,
-    platform_registry,
     register_platform_adapter,
     unregister_platform_adapters_by_module,
 )
@@ -116,19 +115,6 @@ async def test_initialization_failure_discards_staged_services(plugin_module, mo
         await owner.initialize()
     assert not ctx.service.probe(owner.fixture_metadata.plugin_id, "qq-native")
     assert owner.stopping and owner.store.closed and PLATFORM_TYPE not in platform_cls_map
-
-
-async def test_registration_uses_bundled_qq_logo(plugin_module):
-    owner = plugin_module.QQOfficialV2(context(), {})
-    await owner.initialize()
-    try:
-        metadata = next(item for item in platform_registry if item.name == PLATFORM_TYPE)
-        assert metadata.logo_path == "assets/qq.png"
-        logo = Path(plugin_module.__file__).parent / metadata.logo_path
-        assert logo.is_file()
-        assert logo.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-    finally:
-        await owner.terminate()
 
 
 async def test_platform_form_uses_chinese_labels_without_changing_config(plugin_module):

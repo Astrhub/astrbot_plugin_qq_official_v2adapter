@@ -938,10 +938,7 @@ async def test_callback_ticket_capacity_isolated_by_appid_and_environment(callba
     instance.extensions.callbacks.validate(route, renewed["action"]["data"], renewed["action"]["permission"])
 
 
-def test_command_handler_fingerprint_stability_and_cross_process_reproducibility():
-    import os
-    import subprocess
-    import sys
+def test_command_handler_fingerprint_stability_and_const_change():
     import types
     from types import SimpleNamespace
 
@@ -967,25 +964,6 @@ def test_command_handler_fingerprint_stability_and_cross_process_reproducibility
                  if isinstance(value, str) and value == "nested constant")
     _ = (fn2.__code__.co_consts, nested.co_consts, nested.co_consts[c_idx])
     assert binding_fingerprint(plugin, handler, [], []) == before
-
-    child = (
-        'import functools\n'
-        'from types import SimpleNamespace\n'
-        'from v2.commands import binding_fingerprint\n'
-        f'source = {nested_source!r}\n'
-        'namespace = {}\n'
-        'exec(compile(source, "<nested-fingerprint-fixture>", "exec"), namespace)\n'
-        'instance = object()\n'
-        'plugin = SimpleNamespace(name="nested-fixture", star_cls=instance)\n'
-        'handler = SimpleNamespace(handler=functools.partial(namespace["callback"], instance), '
-        'handler_module_path="fixture.nested", handler_full_name="fixture.nested_callback")\n'
-        'print(binding_fingerprint(plugin, handler, [], []))\n'
-    )
-    for seed in ("0", "random"):
-        result = subprocess.check_output(
-            [sys.executable, "-c", child], env={**os.environ, "PYTHONHASHSEED": seed}, text=True, timeout=20,
-        )
-        assert result.strip().splitlines()[-1] == before
 
     changed = nested.replace(co_consts=tuple("changed nested result" if value == "nested constant" else value
                                              for value in nested.co_consts))

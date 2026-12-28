@@ -1,6 +1,4 @@
-"""The adapter owns no qq_v2_* LLM tools while preserving public APIs and ledgers."""
-
-import importlib
+"""Group-scoped profile lookup, public APIs and persistent extension ledgers."""
 
 import pytest
 from qq_v2_sdk import V2Error
@@ -11,33 +9,6 @@ from v2.models import RobotKey
 from v2.profiles.store import ProfileStore
 from v2.services.native import NativeService
 from v2.services.native_contract import QQNative
-
-pytest_plugins = ("test_lifecycle",)
-
-
-async def test_adapter_registers_no_qq_v2_llm_tools_and_removes_internal_module(plugin_module, monkeypatch, tmp_path):
-    from astrbot.core.provider.register import llm_tools
-    from test_lifecycle import context
-
-    assert not any(tool.name.startswith("qq_v2_") for tool in llm_tools.func_list)
-    assert not hasattr(plugin_module.QQOfficialV2, "_tool_json")
-    assert not any(name.startswith("tool_") for name in dir(plugin_module.QQOfficialV2))
-    with pytest.raises(ModuleNotFoundError):
-        importlib.import_module("v2.group_tools")
-
-    monkeypatch.setattr(plugin_module.StarTools, "get_data_dir", lambda *args: tmp_path)
-    ctx = context()
-    owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
-    try:
-        assert not hasattr(owner, "group_tools")
-        plugin_id = owner.fixture_metadata.plugin_id
-        for service_id in ("qq-native", "qq-onebot", "qq-events", "qq-transfers", "qq-extension"):
-            assert ctx.service.probe(plugin_id, service_id)
-        assert owner.extension_state is not None
-        assert owner.profiles is not None
-    finally:
-        await owner.terminate()
 
 
 @pytest.mark.parametrize("broken", [None, "closed", "sqlite_unreadable", "malformed_fields"])

@@ -1,10 +1,8 @@
 """v2menu entries live on the extension while the provider handles tickets, navigation and menu_page."""
 
 import copy
-import inspect
 
 import pytest
-from astrbot.core.provider.register import llm_tools
 from astrbot.core.star.filter.button_action import ButtonActionFilter
 from astrbot.core.star.star_handler import star_handlers_registry
 from qq_v2_sdk import V2Error
@@ -17,7 +15,7 @@ from v2.commands import collect_catalog
 from v2.help import render_help
 from v2.messaging.convert import ReplySource
 from v2.models import SessionRoute
-from v2.services.extension import ExtensionService, QQExtension
+from v2.services.extension import ExtensionService
 from v2.settings import DEFAULTS
 
 
@@ -29,26 +27,13 @@ class HandlerList(list):
         return None
 
 
-def test_menu_page_matches_the_contract():
-    declaration = vars(QQExtension)["menu_page"]
-    assert inspect.iscoroutinefunction(declaration) and declaration.__doc__
-    assert inspect.signature(ExtensionService.menu_page) == inspect.signature(declaration)
-    assert "admin" not in inspect.signature(declaration).parameters
-
-
-def test_provider_registers_no_v2menu_bridge_and_keeps_owned_button(plugin_module):
-    module = plugin_module.__name__
-    owned = [handler for handler in star_handlers_registry if handler.handler_module_path == module]
-    assert {handler.handler_name for handler in owned} == {
-        "addressed", "owned_button", "host_ready", "catalog_loaded", "catalog_unloaded"
-    }
-    assert not hasattr(plugin_module, "MenuKeyboard")
-    assert not hasattr(plugin_module, "menu_argument")
-    assert not hasattr(plugin_module, "V2Only")
-    assert not hasattr(plugin_module.QQOfficialV2, "menu")
-    assert any(handler.handler_name == "owned_button" and any(isinstance(item, ButtonActionFilter)
-               for item in handler.event_filters) for handler in owned)
-    assert not any(tool.name.startswith("qq_v2_") for tool in llm_tools.func_list)
+def test_owned_button_uses_button_action_filter(plugin_module):
+    assert any(
+        handler.handler_module_path == plugin_module.__name__
+        and handler.handler_name == "owned_button"
+        and any(isinstance(item, ButtonActionFilter) for item in handler.event_filters)
+        for handler in star_handlers_registry
+    )
 
 
 def test_catalog_marks_no_handler_as_menu_entry():

@@ -6,9 +6,9 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+import test_sdk_native_writes as native_writes
 from qq_v2_sdk import RawEnvelope, V2Error
 from test_messaging_state import chat_payload
-from test_sdk_native_writes import native
 
 from v2.client import V2Client
 from v2.media.io import BlobPool
@@ -18,6 +18,8 @@ from v2.messaging.streaming import StreamingCore
 from v2.services import transfers
 from v2.services.native import NativeService
 from v2.services.transfers import TransferService
+
+native = native_writes.native
 
 
 class Runtime:

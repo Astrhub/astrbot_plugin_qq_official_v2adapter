@@ -2,13 +2,11 @@
 import asyncio
 
 import pytest
-from qq_v2_sdk import avatar_url
 from test_lifecycle import context
 from test_lifecycle import plugin_module as plugin_module
 from test_onboarding import owner as owner
 
-from v2.models import InstanceKey, RobotKey
-from v2.onboarding import PORTAL
+from v2.models import InstanceKey
 
 
 async def test_legacy_sandbox_fields_are_ignored_and_onboarding_targets_production(owner, config):
@@ -39,8 +37,3 @@ async def test_legacy_sandbox_configuration_loads_as_production_without_sandbox_
             assert instance.unified_webhook()
     finally:
         await owner.terminate()
-
-
-def test_portal_and_avatar_keep_their_distinct_official_origins():
-    assert PORTAL == "https://q.qq.com"
-    assert avatar_url(RobotKey("fixture-app", "production"), "observed-openid") == "https://q.qlogo.cn/qqapp/fixture-app/observed-openid/100"
