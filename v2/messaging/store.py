@@ -927,7 +927,14 @@ class MessageStore:
                if extension_exists else "")
             + " LIMIT 1", (key,),
         ).fetchone()
-        retry_count_complete = missing_attempt is None and orphan_counter is None
+        orphan_audit = self.db.execute(
+            "SELECT 1 FROM delivery_audit a WHERE a.robot=? AND a.attempt>0 "
+            "AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.robot=a.robot AND o.op_id=a.op_id)"
+            + (" AND NOT EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=a.robot AND e.op_id=a.op_id)"
+               if extension_exists else "")
+            + " LIMIT 1", (key,),
+        ).fetchone()
+        retry_count_complete = missing_attempt is None and orphan_counter is None and orphan_audit is None
         return {"available": True, "summary": states, "operations": operations[:limit], "debug_log": debug_log,
                 "retry_count_total": retry_count_total if retry_count_complete else None,
                 "retry_count_complete": retry_count_complete}

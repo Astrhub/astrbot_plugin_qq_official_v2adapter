@@ -126,6 +126,23 @@ def test_orphan_delivery_counter_marks_audit_incomplete(ledger, config):
         )
 
     audit = store.delivery_audit(chat.route.robot)
+
+
+    assert audit["retry_count_total"] is None and audit["retry_count_complete"] is False
+
+
+def test_orphan_delivery_audit_marks_audit_incomplete(ledger, config):
+    store, _ = ledger
+    chat = observed(config)
+    robot = robot_key(chat.route.robot)
+    with store.transaction():
+        store.db.execute(
+            "INSERT INTO delivery_audit(robot,op_id,lane,scene,stage,state,attempt,stamp,error) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
+            (robot, "orphan-audit", "send", "group", "attempt", "in_flight", 2, store.now(), None),
+        )
+
+    audit = store.delivery_audit(chat.route.robot)
     assert audit["retry_count_total"] is None and audit["retry_count_complete"] is False
 
 
