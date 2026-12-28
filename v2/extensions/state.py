@@ -61,8 +61,9 @@ class ExtensionStore:
             self.db.execute("UPDATE extension_events SET ack='unknown' WHERE ack='pending'")
             self.db.execute("UPDATE extension_events SET business='unknown' WHERE business IN ('pending','queued','admitted')")
             for robot, op_id, state in recovered:
+                attempt = self.messages.delivery_attempts(robot, op_id, "extension")
                 self.messages.record_delivery_audit(
-                    robot, op_id, lane="extension", stage="recovered", state=state,
+                    robot, op_id, lane="extension", stage="recovered", state=state, attempt=attempt,
                 )
     def prune(self):
         now = self.messages.now()

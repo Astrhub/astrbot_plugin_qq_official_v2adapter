@@ -157,6 +157,7 @@ class MessageStore:
                     lane TEXT NOT NULL, scene TEXT, stage TEXT NOT NULL, state TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0,
                     stamp REAL NOT NULL, error TEXT);
                 CREATE INDEX IF NOT EXISTS delivery_audit_robot_time ON delivery_audit(robot,stamp);
+                CREATE INDEX IF NOT EXISTS delivery_audit_stamp ON delivery_audit(stamp);
                 CREATE INDEX IF NOT EXISTS delivery_audit_operation ON delivery_audit(robot,op_id,lane,id);
                 CREATE TABLE IF NOT EXISTS delivery_counters (robot TEXT NOT NULL, op_id TEXT NOT NULL, lane TEXT NOT NULL,
                     attempts INTEGER NOT NULL, updated REAL NOT NULL, PRIMARY KEY(robot,op_id,lane));
@@ -846,6 +847,46 @@ class MessageStore:
             robot, op_id, lane=lane, scene=scene, stage=stage, state=state, attempt=attempt, error=error,
         )
 
+    @staticmethod
+    def _operation_has_zero_attempt(row):
+        if row["state"] != "not_sent":
+            return False
+        for field in ("result", "error"):
+            if not row[field]:
+                continue
+            try:
+                payload = json.loads(row[field])
+            except (TypeError, ValueError):
+                continue
+            delivery = payload.get("delivery")
+            if field == "error":
+                delivery = (payload.get("details") or {}).get("delivery")
+            attempts = delivery.get("attempts") if isinstance(delivery, dict) else None
+            if isinstance(attempts, list) and attempts:
+                return all(item.get("wire_attempts") == 0 for item in attempts if isinstance(item, dict))
+        return False
+
+    def _delivery_diagnostic_complete(self, robot, op_id, lane, *, zero_allowed):
+        key = robot if isinstance(robot, str) else robot_key(robot)
+        op_value = text_id(op_id)
+        counter = self.db.execute(
+            "SELECT attempts FROM delivery_counters WHERE robot=? AND op_id=? AND lane=?",
+            (key, op_value, lane),
+        ).fetchone()
+        audit = self.db.execute(
+            "SELECT max(attempt) FROM delivery_audit WHERE robot=? AND op_id=? AND lane=?",
+            (key, op_value, lane),
+        ).fetchone()
+        counter_attempt = counter[0] if counter else 0
+        audit_attempt = audit[0] if audit and audit[0] is not None else 0
+        if audit_attempt > counter_attempt:
+            return False
+        if counter_attempt > 0:
+            return True
+        if audit_attempt > 0:
+            return False
+        return zero_allowed
+
     def delivery_audit(self, robot, *, limit=32):
         if type(limit) is not int or not 1 <= limit <= 100:
             failure("invalid_limit", "Read at most 100 delivery audit entries.")
@@ -868,7 +909,7 @@ class MessageStore:
                     states[state] += row["count"]
         operations = []
         for row in self.db.execute(
-            "SELECT op_id,scene,state,started,updated,error FROM operations WHERE robot=? ORDER BY updated DESC LIMIT ?",
+            "SELECT op_id,scene,state,started,updated,result,error FROM operations WHERE robot=? ORDER BY updated DESC LIMIT ?",
             (key, limit),
         ):
             attempts = self.delivery_attempts(key, row["op_id"], "send")
@@ -903,28 +944,32 @@ class MessageStore:
             "FROM delivery_counters WHERE robot=?", (key,)
         ).fetchone()[0]
         extension_exists = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone() is not None
-        missing_attempt = self.db.execute(
-            "SELECT 1 FROM operations o WHERE o.robot=? AND o.state NOT IN ('reserved') "
-            "AND (NOT EXISTS (SELECT 1 FROM delivery_counters c WHERE c.robot=o.robot AND c.op_id=o.op_id "
-            "AND c.lane='send' AND c.attempts>0) "
-            "OR EXISTS (SELECT 1 FROM delivery_audit a WHERE a.robot=o.robot AND a.op_id=o.op_id "
-            "AND a.lane='send' AND a.attempt > coalesce((SELECT c.attempts FROM delivery_counters c "
-            "WHERE c.robot=o.robot AND c.op_id=o.op_id AND c.lane='send'), 0))) LIMIT 1", (key,),
-        ).fetchone()
-        if extension_exists:
-            missing_attempt = missing_attempt or self.db.execute(
-                "SELECT 1 FROM extension_ops o WHERE o.robot=? AND o.state NOT IN ('reserved') "
-                "AND (NOT EXISTS (SELECT 1 FROM delivery_counters c WHERE c.robot=o.robot AND c.op_id=o.op_id "
-                "AND c.lane='extension' AND c.attempts>0) "
-                "OR EXISTS (SELECT 1 FROM delivery_audit a WHERE a.robot=o.robot AND a.op_id=o.op_id "
-                "AND a.lane='extension' AND a.attempt > coalesce((SELECT c.attempts FROM delivery_counters c "
-                "WHERE c.robot=o.robot AND c.op_id=o.op_id AND c.lane='extension'), 0))) LIMIT 1", (key,),
-            ).fetchone()
+        missing_attempt = False
+        for row in self.db.execute(
+            "SELECT op_id,state,result,error FROM operations WHERE robot=? AND state NOT IN ('reserved')", (key,),
+        ):
+            if self._delivery_diagnostic_complete(
+                key, row["op_id"], "send", zero_allowed=self._operation_has_zero_attempt(row),
+            ):
+                continue
+            missing_attempt = True
+            break
+        if extension_exists and not missing_attempt:
+            for row in self.db.execute(
+                "SELECT op_id,state FROM extension_ops WHERE robot=? AND state NOT IN ('reserved')", (key,),
+            ):
+                if self._delivery_diagnostic_complete(
+                    key, row["op_id"], "extension", zero_allowed=row["state"] == "not_sent",
+                ):
+                    continue
+                missing_attempt = True
+                break
         orphan_counter = self.db.execute(
             "SELECT 1 FROM delivery_counters c WHERE c.robot=? "
             "AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.robot=c.robot AND o.op_id=c.op_id)"
             + (" AND NOT EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=c.robot AND e.op_id=c.op_id)"
                if extension_exists else "")
+            + " AND NOT EXISTS (SELECT 1 FROM sdk_bindings b WHERE b.robot=c.robot AND b.op_id=c.op_id)"
             + " LIMIT 1", (key,),
         ).fetchone()
         orphan_audit = self.db.execute(
@@ -934,7 +979,7 @@ class MessageStore:
                if extension_exists else "")
             + " LIMIT 1", (key,),
         ).fetchone()
-        retry_count_complete = missing_attempt is None and orphan_counter is None and orphan_audit is None
+        retry_count_complete = not missing_attempt and orphan_counter is None and orphan_audit is None
         return {"available": True, "summary": states, "operations": operations[:limit], "debug_log": debug_log,
                 "retry_count_total": retry_count_total if retry_count_complete else None,
                 "retry_count_complete": retry_count_complete}

@@ -436,6 +436,7 @@ onBeforeUnmount(() => { window.removeEventListener("pagehide", leave); leave(); 
             <code>{{ entry.operation_id }}</code>
             · {{ entry.lane }} · {{ entry.scene || "" }} · {{ entry.stage }} · {{ entry.state }}
             <span v-if="entry.attempt > 0"> · #{{ entry.attempt }}</span>
+            <span v-else-if="entry.stage === 'reserved' || (entry.stage === 'recovered' && entry.state === 'not_sent')"> · {{ t("conn.auditNotAttempted") }}</span>
             <span v-else> · {{ t("conn.auditAttemptUnavailable") }}</span>
             <span v-if="entry.error" class="code-tag danger-tag">
                 {{ entry.error.code || t("page.unknown") }}

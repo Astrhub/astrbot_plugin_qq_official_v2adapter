@@ -81,10 +81,28 @@ def test_delivery_audit_counter_failure_is_incomplete(ledger, config):
     assert operation["attempts"] == 1 and operation["retry_count"] == 0
 
 
-def test_delivery_cleanup_failure_does_not_rollback_send_ledger(ledger, config):
+def test_not_sent_without_wire_attempt_is_complete(ledger, config):
     store, _ = ledger
     chat = observed(config)
     store.observe(chat)
+    store.reserve(chat.route, None, "digest", "preflight-not-sent", allow_active=True)
+    store.finish(chat.route.robot, "preflight-not-sent", "not_sent")
+
+    audit = store.delivery_audit(chat.route.robot)
+    assert audit["retry_count_total"] == 0 and audit["retry_count_complete"] is True
+
+
+def test_delivery_cleanup_failure_does_not_rollback_send_ledger(ledger, config):
+    store, clock = ledger
+    chat = observed(config)
+    store.observe(chat)
+    store.db.execute(
+        "INSERT INTO delivery_audit(robot,op_id,lane,scene,stage,state,attempt,stamp,error) "
+        "VALUES(?,?,?,?,?,?,?,?,?)",
+        (robot_key(chat.route.robot), "expired-audit", "send", "group", "finished", "sent", 1,
+         NOW - store.retention_seconds - 1, None),
+    )
+    clock[0] += store.retention_seconds + 1
     store.db.execute(
         "CREATE TRIGGER fail_delivery_cleanup BEFORE DELETE ON delivery_audit "
         "BEGIN SELECT RAISE(ABORT, 'cleanup failure'); END"
@@ -92,6 +110,9 @@ def test_delivery_cleanup_failure_does_not_rollback_send_ledger(ledger, config):
 
     store.reserve(chat.route, None, "digest", "cleanup-failure")
     assert store.operation(chat.route.robot, "cleanup-failure")["state"] == "reserved"
+    assert store.db.execute(
+        "SELECT count(*) FROM delivery_audit WHERE op_id='expired-audit'"
+    ).fetchone()[0] == 1
     store.prepare_attempt(chat.route, None, "cleanup-failure")
     store.finish(chat.route.robot, "cleanup-failure", "sent", result={"message_id": "cleanup-result"})
     assert store.operation(chat.route.robot, "cleanup-failure")["state"] == "sent"
@@ -158,6 +179,7 @@ def test_extension_recovery_records_audit_transition(ledger, config):
     audit = store.delivery_audit(chat.route.robot)
     recovered = next(row for row in audit["debug_log"] if row["stage"] == "recovered")
     assert recovered["operation_id"] == digest("recovered-extension")
+    assert recovered["attempt"] == 1
     assert recovered["state"] == "unknown"
 @pytest.mark.parametrize("outcome", ["sent", "rejected", "not_sent"])
 def test_terminal_history_does_not_fill_pending_budget(ledger, config, outcome):
