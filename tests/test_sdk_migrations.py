@@ -138,6 +138,9 @@ def test_cross_lane_binding_and_sequence_collision(tmp_path):
         assert exc.value.code == "operation_conflict"
         assert messages.claim_sequence(route, "message", "source", "op2", 2, lane="extension", binding="same") == 2
         assert messages.claim_sequence(route, "message", "source", "op2", 2, lane="extension", binding="same") == 2
+        assert messages.claim_sequence(route, "event", "preclaim-source", "preclaim", 1, lane="send", binding="preclaim") == 1
+        reserved = messages.reserve(route, None, "preclaim", "preclaim")
+        assert reserved["state"] == "reserved"
         with pytest.raises(V2Error, match="another write"):
             messages.claim_sequence(route, "message", "source", "op2", 2, lane="extension", binding="changed")
         assert messages.claim_sequence(route, "message", "source", "op3", 1, lane="extension", binding="same") == 1  # Unused lower number is valid.

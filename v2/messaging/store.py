@@ -183,7 +183,7 @@ class MessageStore:
             """)
             # Pre-upgrade bindings have no reliable attempt history.
             binding_columns = {row[1] for row in self.db.execute("PRAGMA table_info(sdk_bindings)")}
-            for column in ("attempts", "retries"):
+            for column in ("attempts", "retries", "materialized"):
                 if column not in binding_columns:
                     self.db.execute(f"ALTER TABLE sdk_bindings ADD COLUMN {column} INTEGER")
             if "event_id" not in {row[1] for row in self.db.execute("PRAGMA table_info(sources)")}:
@@ -807,8 +807,8 @@ class MessageStore:
     def reserve_delivery(self, robot, op_id, *, lane, scene=None):
         # Sequence claims can predate the first reservation for this binding.
         self.db.execute(
-            "UPDATE sdk_bindings SET attempts=0,retries=0 "
-            "WHERE robot=? AND op_id=? AND lane=? AND attempts IS NULL",
+            "UPDATE sdk_bindings SET attempts=0,retries=0,materialized=1 "
+            "WHERE robot=? AND op_id=? AND lane=? AND materialized=0",
             (robot_key(robot), op_id, lane),
         )
         attempt = self.delivery_attempts(robot, op_id, lane)
@@ -949,19 +949,19 @@ class MessageStore:
                 "debug_log_complete": log_complete,
                 "retry_count_total": retry_count_total, "retry_count_complete": retry_count_total is not None}
 
-    def _bind_operation(self, robot, op_id, lane, binding, *, allow_unmaterialized=False):
+    def _bind_operation(self, robot, op_id, lane, binding):
         """Fence one logical write across send, extension and native aliases."""
         key = robot_key(robot)
         sent = self.db.execute("SELECT 1 FROM operations WHERE robot=? AND op_id=?", (key, op_id)).fetchone()
         extension_exists = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone() is not None
         extension = (self.db.execute("SELECT 1 FROM extension_ops WHERE robot=? AND op_id=?", (key, op_id)).fetchone()
                      if extension_exists else None)
-        old = self.db.execute("SELECT lane,binding FROM sdk_bindings WHERE robot=? AND op_id=?", (key, op_id)).fetchone()
+        old = self.db.execute("SELECT lane,binding,materialized FROM sdk_bindings WHERE robot=? AND op_id=?", (key, op_id)).fetchone()
         if old is not None:
-            if tuple(old) != (lane, binding):
+            if tuple(old[:2]) != (lane, binding):
                 failure("operation_conflict", "Operation ID belongs to another write or payload.")
             if not (sent if lane == "send" else extension):
-                if allow_unmaterialized and self.db.execute(
+                if old["materialized"] == 0 and self.db.execute(
                     "SELECT 1 FROM sdk_sequences WHERE robot=? AND op_id=?", (key, op_id),
                 ).fetchone():
                     return
@@ -970,8 +970,8 @@ class MessageStore:
             return
         if sent and lane != "send" or extension and lane != "extension":
             failure("operation_conflict", "Operation ID belongs to another write.")
-        self.db.execute("INSERT INTO sdk_bindings(robot,op_id,lane,binding,created) VALUES(?,?,?,?,?)",
-                        (key, op_id, lane, binding, self.now()))
+        self.db.execute("INSERT INTO sdk_bindings(robot,op_id,lane,binding,created,materialized) VALUES(?,?,?,?,?,?)",
+                        (key, op_id, lane, binding, self.now(), 0))
         self._pending_bindings.add((key, op_id, lane, binding))
 
     def claim_sequence(self, route, source_kind, source_id, op_id, requested=None, *, lane, binding, _within_transaction=False):
@@ -985,7 +985,7 @@ class MessageStore:
         if lane not in {"send", "extension"} or not isinstance(binding, str) or not 1 <= len(binding) <= 128:
             failure("invalid_binding", "Sequence must share a bounded write-ledger binding.")
         with nullcontext() if _within_transaction else self.transaction():
-            self._bind_operation(route.robot, op_id, lane, binding, allow_unmaterialized=True)
+            self._bind_operation(route.robot, op_id, lane, binding)
             old = self.db.execute("SELECT scene,target,source_kind,source_id,seq FROM sdk_sequences WHERE robot=? AND op_id=?", (key[0], op_id)).fetchone()
             if old:
                 if tuple(old[:4]) != key[1:] or requested is not None and old[4] != requested:
