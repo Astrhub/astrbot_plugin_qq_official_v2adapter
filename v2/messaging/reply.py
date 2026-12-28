@@ -66,7 +66,7 @@ class ReplyDelivery:
             self.data, self.seq = snapshot, None
             raise
 
-    def before_send(self, *, continuation=False, retried_auth=False):
+    def before_send(self, *, continuation=False, retried_auth=False, repeated_frame=False):
         if retried_auth and not continuation and self.data["mode"] == "active" and self.data["reason"]:
             raise V2Error("active_auth_rejected", "QQ rejected active authentication; fallback is not resent.", phase="rejected", http_status=401, status=401)
         reason = self.store.reply_mode(self.route, self.source) if not continuation else None
@@ -76,7 +76,8 @@ class ReplyDelivery:
         if not self.wire_source:
             self.store.target(self.route)
         try:
-            self.store.prepare_attempt(self.route, self.wire_source, self.operation_id, continuation=continuation)
+            self.store.prepare_attempt(self.route, self.wire_source, self.operation_id,
+                                       continuation=continuation, repeated_frame=repeated_frame)
         except V2Error as exc:
             if exc.code == "reply_expired" and self.wire_source and not continuation:
                 reason = self.store.reply_mode(self.route, self.source)

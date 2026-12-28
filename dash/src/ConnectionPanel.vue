@@ -22,6 +22,16 @@ const active = computed(() => ["creating", "pending", "ready_to_commit"].include
 const ready = computed(() => props.state.scan?.state === "ready_to_commit");
 const runtime = computed(() => props.state.view?.runtime || {});
 const gatewayGroup = computed(() => runtime.value.gateway_group || null);
+const audit = computed(() => runtime.value.delivery_audit);
+const auditAvailable = computed(() => audit.value?.available !== false);
+const auditSummary = computed(() => audit.value?.summary || {});
+const debugLog = computed(() => audit.value?.debug_log || []);
+const auditNotice = computed(() => {
+  if (!auditAvailable.value) {
+    return audit.value.reason === "identity_mismatch" ? t("conn.auditIdentityMismatch") : t("conn.auditUnavailable");
+  }
+  return audit.value?.debug_log_complete === false ? t("conn.auditDebugLogIncomplete") : "";
+});
 
 const typeOptions = [
   { value: "qq_official_v2", label: "WebSocket" },
@@ -409,6 +419,41 @@ onBeforeUnmount(() => { window.removeEventListener("pagehide", leave); leave(); 
         <button type="button" class="secondary" :disabled="busy || !state.view?.exists || (state.view.fields?.enable && !state.view.credentials_configured)" @click="emit('run', reloadConnection)">{{ t("conn.reloadInstanceBtn") }}</button>
       </div>
     </form>
+    <article v-if="audit" class="card audit-card">
+      <div class="subcard-head">
+        <h2>{{ t("conn.auditTitle") }}</h2>
+        <span v-if="auditAvailable" class="muted">{{ t("conn.auditUnknownHint") }}</span>
+      </div>
+      <dl class="facts">
+        <div><dt>{{ t("conn.adapterVersion") }}</dt><dd>{{ runtime.versions?.adapter || t("page.notLoaded") }}</dd></div>
+        <div><dt>{{ t("conn.sdkVersion") }}</dt><dd>{{ runtime.versions?.qq_v2_sdk || t("page.notLoaded") }}</dd></div>
+        <template v-if="auditAvailable">
+          <div><dt>{{ t("conn.auditSent") }}</dt><dd>{{ auditSummary.sent || 0 }}</dd></div>
+          <div><dt>{{ t("conn.auditRejected") }}</dt><dd>{{ auditSummary.rejected || 0 }}</dd></div>
+          <div><dt>{{ t("conn.auditUnknown") }}</dt><dd>{{ auditSummary.unknown || 0 }}</dd></div>
+          <div><dt>{{ t("conn.auditRetries") }}</dt><dd>{{ audit.retry_count_total ?? t("conn.auditUnavailableValue") }}</dd></div>
+        </template>
+      </dl>
+      <p v-if="auditNotice" class="state-banner">{{ auditNotice }}</p>
+      <details v-if="auditAvailable && debugLog.length">
+        <summary>{{ t("conn.auditDebugLog") }}</summary>
+        <ol>
+          <li v-for="entry in debugLog" :key="`${entry.operation_id}-${entry.timestamp}-${entry.stage}-${entry.attempt}`">
+            <code>{{ entry.operation_id }}</code>
+            · {{ entry.lane }} · {{ entry.scene || "" }} · {{ entry.stage }} · {{ entry.state }}
+            <span v-if="entry.attempt > 0"> · #{{ entry.attempt }}</span>
+            <span v-else-if="entry.attempt === 0"> · {{ t("conn.auditNotAttempted") }}</span>
+            <span v-else> · {{ t("conn.auditAttemptUnavailable") }}</span>
+            <span v-if="entry.error" class="code-tag danger-tag">
+              {{ entry.error.code || t("page.unknown") }}
+              <span v-if="entry.error.business_code"> · {{ entry.error.business_code }}</span>
+              <span v-if="entry.error.http_status"> · HTTP {{ entry.error.http_status }}</span>
+              <span v-if="entry.error.trace_id"> · {{ entry.error.trace_id }}</span>
+            </span>
+          </li>
+        </ol>
+      </details>
+    </article>
 
     <div
       v-if="intentsDialog.open"

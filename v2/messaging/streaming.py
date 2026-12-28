@@ -73,6 +73,7 @@ class StreamingCore:
 
         async def fragment(raw, final=False):
             nonlocal index, last_id, last_result, attempted, stream_ref_idx
+            repeated_frame = False
             for _ in range(2):
                 check_owned(allow_active=last_id is None or delivery.wire_source is None)
                 body = delivery.apply({"input_mode": input_mode, "input_state": 10 if final else 1, "index": index,
@@ -82,10 +83,11 @@ class StreamingCore:
                 path = "/v2/users/" + quote(route.target, safe="") + "/stream_messages"
                 frame_attempted = False
                 def before_send():
-                    nonlocal attempted, first_wire_started, frame_attempted
+                    nonlocal attempted, first_wire_started, frame_attempted, repeated_frame
                     check_owned(allow_active=last_id is None or delivery.wire_source is None)
-                    delivery.before_send(continuation=index > 0, retried_auth=frame_attempted)
-                    attempted = frame_attempted = True
+                    delivery.before_send(continuation=index > 0, retried_auth=frame_attempted,
+                                         repeated_frame=repeated_frame)
+                    attempted = frame_attempted = repeated_frame = True
                     if index == 0:
                         first_wire_started = store.now()
                 def validate(data):

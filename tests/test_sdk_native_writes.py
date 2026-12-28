@@ -8,7 +8,7 @@ import pytest
 from qq_v2_sdk import V2Error
 
 from v2.client import ClientState, V2Client
-from v2.extensions.state import ExtensionStore
+from v2.extensions.state import ExtensionStore, digest
 from v2.messaging.outbound import SendingCore
 from v2.messaging.store import MessageStore, robot_key
 from v2.models import InstanceKey, RobotKey
@@ -133,6 +133,24 @@ async def test_native_send_does_not_fallback_or_replay_on_rate_or_server_failure
     with pytest.raises(V2Error):
         await m.client.qq.post_group_message("g", content="passive", msg_id="incoming", operation_id=operation)
     assert len(m.calls) == 1
+
+
+async def test_native_pre_send_persistence_failure_does_not_count_attempt(native):
+    m = native
+    m.store.db.execute(
+        "CREATE TRIGGER fail_native_delivery BEFORE UPDATE ON operations "
+        "WHEN NEW.state='in_flight' AND json_extract(NEW.result, '$.delivery.attempts[0].wire_attempts') > 0 "
+        "BEGIN SELECT RAISE(ROLLBACK, 'delivery persistence failure'); END"
+    )
+    with pytest.raises(V2Error) as failed:
+        await m.client.qq.post_group_message("g", content="native", operation_id="pre-send-failure")
+    assert failed.value.phase == "not_sent" and not m.calls
+    retained = m.store.operation(m.client.identity.robot, "pre-send-failure")
+    assert retained["state"] == "not_sent"
+    assert retained["error"]["details"]["delivery"]["attempts"][0]["wire_attempts"] == 0
+    audit = m.store.delivery_audit(m.client.identity.robot)
+    operation = next(row for row in audit["operations"] if row["operation_id"] == digest("pre-send-failure"))
+    assert operation["attempts"] == 0 and operation["retry_count"] == 0
 
 
 async def test_native_send_cancellation_after_preflight_retains_unknown(native):

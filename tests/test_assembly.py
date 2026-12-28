@@ -244,6 +244,17 @@ async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbo
             changed_view = (await client.get(prefix + "/config", params={"platform_id": config["id"]}, headers=headers)).json()
             assert changed_view["runtime_state"] == "reload_required"
             assert instance.identity.robot.appid == config["appid"]
+            assert changed_view["runtime"]["delivery_audit"]["available"]
+            astrbot_config["platform"][0]["appid"] = "replacement-app"
+            for endpoint in ("connection", "config"):
+                rebound = (await client.get(prefix + "/" + endpoint, params={"platform_id": config["id"]}, headers=headers)).json()
+                audit = rebound["runtime"]["delivery_audit"]
+                assert not audit["available"] and audit["reason"] == "identity_mismatch"
+                assert not audit["operations"] and not audit["debug_log"] and not audit["summary"]
+                assert audit["retry_count_total"] is None
+                if endpoint == "config":
+                    assert rebound["extension_state"] == {"state": "not_loaded"}
+            astrbot_config["platform"][0]["appid"] = config["appid"]
             astrbot_config["platform"][0]["secret"] = config["secret"]
             # Real page discovery, injected SDK, assets and traversal rejection.
             page = await client.get("/api/v1/plugins/page", params={"plugin_id": PLUGIN_NAME, "page_name": "control"}, headers=headers)

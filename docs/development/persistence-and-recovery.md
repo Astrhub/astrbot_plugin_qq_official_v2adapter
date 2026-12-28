@@ -8,7 +8,7 @@ owner 初始化以下自有资源：
 | --- | --- | --- |
 | Pages 设置 | `settings.sqlite3` | draft/applied、revision、版本历史和命令绑定 |
 | 原始收件 | `transport.sqlite3` | receipt、pending、delivered、retained/quarantine |
-| 消息账本 | `messaging.sqlite3` | identity、去重、reply source、sequence、operation、扩展状态、插件级 `message_policy` |
+| 消息账本 | `messaging.sqlite3` | identity、去重、reply source、sequence、operation、扩展状态、脱敏 `delivery_audit`（每个机器人最多 4096 条）、插件级 `message_policy` |
 | 资料缓存 | `profiles.sqlite3` | 当前/历史成员资料、名单连续性和插件级 `profile_policy` |
 | 消息历史 | `history.sqlite3` | 本地观测消息、转发节点、FTS5 检索索引和保留策略；默认 unlimited，与发送账本隔离 |
 | 媒体临时区 | `media-spool/` | 受界限保护的本地媒体副本 |
@@ -25,6 +25,9 @@ reserved -> in_flight -> sent
 ```
 
 初始化会把旧的 `in_flight` 标成 `unknown`、旧的 `reserved` 标成 `not_sent`，两者都不删除。unknown、partial 和历史淘汰的操作都不能通过删除记录或换 operation ID 自动重放。
+尝试次数和重试次数随操作绑定一起提交。流式续帧不算重试，同一帧重新提交只在主发送操作计一次。状态汇总按保留的操作统计，重试总数按保留的绑定统计，正常淘汰回执不会丢失计数。
+
+业务提交后再写诊断计数和脱敏日志。旧记录缺少计数、计数不一致或出现无绑定的尝试记录时，`retry_count_complete` 为 false，`retry_count_total` 为 null。日志写入失败时，`debug_log_complete` 在保留期内为 false；缺口标记暂时无法落盘时由当前进程记录。控制台只显示操作 ID 摘要。
 
 ## 保留时间与条目上限
 
@@ -33,6 +36,7 @@ reserved -> in_flight -> sent
 ## 升级与回退
 
 升级前停机备份完整的插件数据目录和本体平台配置。不要只备份某一张 SQLite 表，也不要清理 `unknown`、pending 或 retained 收件。回退必须恢复与代码版本匹配的整套数据库和配置；不同版本的消息账本、transport schema 或扩展状态不能混用。
+如果升级时 `messaging.sqlite3` 达到 128 MiB 上限，无法完成建表或迁移，插件会停止初始化。请保留原库，恢复升级前的完整备份和对应版本，处理容量问题后再升级。
 
 配置升级会规范自有字段、保留实例 ID/AppID/凭据，并清理旧 transport 别名或沙箱字段；读取/规范化本身不会连接 QQ。保存失败时保留旧内存配置。
 本地配置读写会忽略未声明字段；已知字段缺失、类型错误、越界或容量不足仍会明确失败，避免带着不可运行的配置启动。

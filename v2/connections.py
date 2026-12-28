@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import json
+import sqlite3
 import secrets
 import uuid
 from pathlib import Path
@@ -25,6 +26,22 @@ EDITABLE = {"appid", "use_markdown", "reply_markdown", "markdown_image_material"
 LEGACY_FIELDS = {"transport"}
 DEFAULT_CONNECTION = {"type": PLATFORM_TYPE, "enable": False, "appid": "", "secret": "",
                       "use_markdown": True, "intents": DEFAULT_INTENTS, "shard_mode": "auto"}
+
+
+def runtime_audit(messages, instance, appid, environment):
+    """Hide a revoked robot's evidence while the replacement configuration awaits reload."""
+    identity = instance.identity
+    if (identity.robot.appid, identity.robot.environment) != (appid, environment):
+        reason = "identity_mismatch"
+    else:
+        try:
+            return messages.delivery_audit(identity.robot)
+        except (sqlite3.Error, V2Error) as exc:
+            logger.warning("qq-v2 audit unavailable platform=%s type=%s", identity.platform_id, type(exc).__name__)
+            reason = "storage_unavailable"
+    return {"available": False, "reason": reason, "summary": {}, "operations": [], "debug_log": [],
+            "retry_count_total": None, "retry_count_complete": False, "debug_log_complete": False}
+
 
 class Connections:
     def __init__(self, owner):
@@ -55,7 +72,8 @@ class Connections:
         value = normalize_connection(config if config is not None else {**DEFAULT_CONNECTION, "id": platform_id})
         instance = next((i for i in self.owner.instances if i.identity.platform_id == platform_id), None)
         if instance:
-            runtime = instance.runtime_status()
+            audit = runtime_audit(self.owner.messages, instance, value.get("appid"), value["environment"])
+            runtime = {**instance.runtime_status(), "delivery_audit": audit}
         elif config and value.get("enable") and not value.get("appid") and not value.get("secret"):
             runtime = {"state": "awaiting_credentials", "online": False, "message_ready": False}
         else:

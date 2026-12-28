@@ -582,11 +582,10 @@ class SendingCore:
                     self.media.check(route)
                     if prepared.binding != self.media.binding(route):
                         raise V2Error("media_policy_changed", "Media policy changed before native send.", status=409)
-                self.store.mark_in_flight(route.robot, op_id)
                 delivery["attempts"][-1]["wire_attempts"] += 1
                 delivery["attempts"][-1]["state"] = "in_flight"
                 delivery["attempts"][-1].setdefault("wire_started", self.store.now())
-                self.store.save_delivery(route.robot, op_id, delivery)
+                self.store.mark_in_flight(route.robot, op_id, delivery=delivery)
                 attempted = True
             try:
                 response = await self.http.request(spec, before_send=before_send)

@@ -9,6 +9,7 @@ import sqlite3
 import time
 from types import SimpleNamespace
 
+from typing import Any
 from astrbot.api import logger
 from astrbot.api.web import json_response, request
 from qq_v2_sdk import V2Error, unsupported
@@ -23,6 +24,7 @@ from .commands import (
     routed_configs,
 )
 from .connection_config import normalize_connection
+from .connections import runtime_audit
 from .host_auth import require_admin
 from .models import SCENES, InstanceKey
 from .panels import export_panel_snapshot
@@ -138,16 +140,40 @@ class ControlAPI:
         state = self.owner.store.get(identity.settings_key)
         instance = next((i for i in self.owner.instances if i.identity.platform_id == platform_id), None)
         remote = {scene: self.owner.panels.state(SimpleNamespace(identity=identity), scene) for scene in SCENES} if self.owner.panels else {}
+        audit: dict[str, Any] = {}
+        if instance:
+            audit = runtime_audit(self.owner.messages, instance, identity.robot.appid, identity.robot.environment)
+            runtime = {**instance.runtime_status(), "delivery_audit": audit}
+        else:
+            runtime = {"state": "not_loaded"}
+        same_robot = audit.get("reason") != "identity_mismatch"
+        extension_operations = []
+        extension_events = []
+        extension_state_available = True
+        if instance and same_robot:
+            try:
+                extension_operations = self.owner.extension_state.safe_recent(instance.identity.robot)
+            except sqlite3.Error as exc:
+                extension_state_available = False
+                logger.warning("qq-v2 control extension operations unavailable platform=%s type=%s", platform_id, type(exc).__name__)
+            try:
+                extension_events = instance.extensions.records(10)
+            except sqlite3.Error as exc:
+                extension_state_available = False
+                logger.warning("qq-v2 control extension events unavailable platform=%s type=%s", platform_id, type(exc).__name__)
         return {**state, "platform_id": platform_id, "fingerprint": fingerprint,
                 "identity": {"appid": identity.robot.appid, "environment": identity.robot.environment},
                 "credentials_configured": bool(config.get("secret")), "enabled": bool(config.get("enable")),
                 "connection": {"transport": identity.transport, "intents": identity.intents, "shard": identity.shard},
-                "runtime_state": instance.runtime_status()["state"] if instance else "not_loaded",
+                "runtime": runtime, "runtime_state": runtime.get("state", "not_loaded"),
                 "remote_state": remote, "panel_worker_error": self.owner.panels.last_error if self.owner.panels else None,
-                "extension_state": {"events": instance.extensions.records(10), "last_error": instance.extensions.last_error,
-                    "operations": self.owner.extension_state.recent(identity.robot),
+                "extension_state": {"available": extension_state_available, "events": extension_events, "last_error": instance.extensions.last_error,
+                    "operations": extension_operations,
+                    "audit_summary": audit["summary"],
+                    "debug_log": audit["debug_log"],
                     "stream_cleanup_error": getattr(instance.streaming, "last_cleanup_error", None),
-                    "media_pending": len(instance.media.tasks), "stream_pending": len(instance.streaming.tasks)} if instance else {"state": "not_loaded"},
+                    "media_pending": len(instance.media.tasks), "stream_pending": len(instance.streaming.tasks)}
+                    if instance and same_robot else {"state": "not_loaded"},
                 "versions": self.owner.store.versions(identity.settings_key)}
 
     async def handle(self, operation):

@@ -204,6 +204,18 @@ def test_cq_single_decode_and_auto_escape():
             parse_message(value, onebot=True)
 
 
+async def test_native_auth_retry_is_counted_once(sending):
+    s = sending
+    chat, client = s.observe()
+    s.modes[:] = ["401", "ok"]
+    await client.qq.post_group_message("group-one", content="native", msg_id="msg-one", operation_id="native-auth")
+    assert len(s.calls) == 2 and s.calls[0] == s.calls[1]
+    audit = s.store.delivery_audit(chat.route.robot)
+    assert audit["operations"][0]["attempts"] == 2
+    assert audit["retry_count_total"] == 1
+    assert audit["debug_log"][0]["stage"] == "finished" and audit["debug_log"][0]["attempt"] == 2
+
+
 async def test_auth_retry_keeps_sequence_and_rechecks_original_deadline(sending):
     s = sending
     chat, client = s.observe()
@@ -211,7 +223,8 @@ async def test_auth_retry_keeps_sequence_and_rechecks_original_deadline(sending)
     await client.send(chat.route, "retry")
     assert [body["msg_seq"] for _, body in s.calls] == [1, 1]
     assert s.store.db.execute("SELECT used FROM sources").fetchone()[0] == 1
-
+    audit = s.store.delivery_audit(chat.route.robot)
+    assert audit["operations"][0]["attempts"] == 2 and audit["retry_count_total"] == 1
 
     real_token = s.http.token
     async def delayed(*args, **kwargs):
@@ -247,6 +260,9 @@ async def test_unknown_write_never_refunds_or_replays(sending, mode):
     with pytest.raises(V2Error) as exc:
         await client.qq.send("group", "group-one", "once", operation_id="unknown-op")
     assert exc.value.code == "send_result_unknown" and len(s.calls) == 1
+    audit = s.store.delivery_audit(chat.route.robot)
+    assert audit["summary"]["unknown"] == 1 and audit["retry_count_total"] == 0
+    assert audit["operations"][0]["attempts"] == 1
 
 
 async def test_cancel_after_sent_is_unknown_and_bound_event_not_successful(sending):
