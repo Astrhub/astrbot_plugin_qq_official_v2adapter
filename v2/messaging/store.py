@@ -255,6 +255,7 @@ class MessageStore:
             self._pending_delivery_audit = []
             self._flush_delivery_counters(counters)
             self._flush_delivery_audit(audit)
+            self._flush_delivery_cleanup()
     def pin_delivery(self, chat):
         if self.closed:
             failure("service_stopped", "Message state is closed.", 503)
@@ -297,7 +298,6 @@ class MessageStore:
 
     def _prune(self, now, *, keep_source=None):
         self.db.execute("DELETE FROM attempts WHERE stamp<=?", (now - 60,))
-        self.db.execute("DELETE FROM delivery_audit WHERE stamp<=?", (now - self.retention_seconds,))
         self.db.execute("DELETE FROM identities WHERE last<=?", (now - self.retention_seconds,))
         self.db.execute("DELETE FROM targets WHERE last<=?", (now - self.retention_seconds,))
         self.db.execute("DELETE FROM charges WHERE until<=?", (now,))
@@ -324,7 +324,6 @@ class MessageStore:
             self.db.execute("DELETE FROM sdk_frozen WHERE created<? AND NOT EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=sdk_frozen.robot AND e.op_id=sdk_frozen.op_id)", (now - self.retention_seconds,))
         counter_fence = (" AND NOT EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=delivery_counters.robot AND e.op_id=delivery_counters.op_id)"
                          if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone() else "")
-        self.db.execute("DELETE FROM delivery_counters WHERE updated<? AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.robot=delivery_counters.robot AND o.op_id=delivery_counters.op_id)" + counter_fence, (now - self.retention_seconds,))
 
     def prune(self):
         with self.transaction():
@@ -701,16 +700,6 @@ class MessageStore:
             return
         try:
             self.db.execute("BEGIN IMMEDIATE")
-            stamp = self.now()
-            extension_exists = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone()
-            extension_fence = (" AND NOT EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=delivery_counters.robot AND e.op_id=delivery_counters.op_id)"
-                               if extension_exists else "")
-            self.db.execute(
-                "DELETE FROM delivery_counters WHERE updated<=? AND NOT EXISTS "
-                "(SELECT 1 FROM operations o WHERE o.robot=delivery_counters.robot AND o.op_id=delivery_counters.op_id)"
-                + extension_fence,
-                (stamp - self.retention_seconds,),
-            )
             for (robot, op_id, lane), (attempts, updated) in counters.items():
                 self.db.execute(
                     "INSERT INTO delivery_counters(robot,op_id,lane,attempts,updated) VALUES(?,?,?,?,?) "
@@ -728,8 +717,6 @@ class MessageStore:
             return
         try:
             self.db.execute("BEGIN IMMEDIATE")
-            newest = max(event[7] for event in events)
-            self.db.execute("DELETE FROM delivery_audit WHERE stamp<=?", (newest - self.retention_seconds,))
             for event in events:
                 robot, op_id, lane, scene, stage, state, attempt, stamp, error = event
                 self.db.execute(
@@ -752,6 +739,26 @@ class MessageStore:
             if self.db.in_transaction:
                 self.db.rollback()
             logger.warning("QQ V2 delivery audit unavailable error_type=%s", type(exc).__name__)
+
+    def _flush_delivery_cleanup(self):
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+            stamp = self.now()
+            self.db.execute("DELETE FROM delivery_audit WHERE stamp<=?", (stamp - self.retention_seconds,))
+            extension_exists = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone()
+            extension_fence = (" AND NOT EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=delivery_counters.robot AND e.op_id=delivery_counters.op_id)"
+                               if extension_exists else "")
+            self.db.execute(
+                "DELETE FROM delivery_counters WHERE updated<? AND NOT EXISTS "
+                "(SELECT 1 FROM operations o WHERE o.robot=delivery_counters.robot AND o.op_id=delivery_counters.op_id)"
+                + extension_fence,
+                (stamp - self.retention_seconds,),
+            )
+            self.db.commit()
+        except sqlite3.Error as exc:
+            if self.db.in_transaction:
+                self.db.rollback()
+            logger.warning("QQ V2 delivery cleanup unavailable error_type=%s", type(exc).__name__)
 
     def _queue_delivery_audit(self, robot, op_id, *, lane, scene, stage, state, attempt, error):
         safe_error = self._safe_delivery_error(error)
@@ -884,17 +891,13 @@ class MessageStore:
         missing_attempt = self.db.execute(
             "SELECT 1 FROM operations o WHERE o.robot=? AND o.state NOT IN ('reserved') "
             "AND NOT EXISTS (SELECT 1 FROM delivery_counters c WHERE c.robot=o.robot AND c.op_id=o.op_id "
-            "AND c.lane='send' AND c.attempts>0) "
-            "AND NOT EXISTS (SELECT 1 FROM delivery_audit a WHERE a.robot=o.robot AND a.op_id=o.op_id "
-            "AND a.lane='send' AND a.attempt>0) LIMIT 1", (key,),
+            "AND c.lane='send' AND c.attempts>0) LIMIT 1", (key,),
         ).fetchone()
         if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone():
             missing_attempt = missing_attempt or self.db.execute(
                 "SELECT 1 FROM extension_ops o WHERE o.robot=? AND o.state NOT IN ('reserved') "
                 "AND NOT EXISTS (SELECT 1 FROM delivery_counters c WHERE c.robot=o.robot AND c.op_id=o.op_id "
-                "AND c.lane='extension' AND c.attempts>0) "
-                "AND NOT EXISTS (SELECT 1 FROM delivery_audit a WHERE a.robot=o.robot AND a.op_id=o.op_id "
-                "AND a.lane='extension' AND a.attempt>0) LIMIT 1", (key,),
+                "AND c.lane='extension' AND c.attempts>0) LIMIT 1", (key,),
             ).fetchone()
         retry_count_complete = missing_attempt is None
         return {"available": True, "summary": states, "operations": operations[:limit], "debug_log": debug_log,

@@ -69,10 +69,6 @@ def test_delivery_audit_counter_failure_is_incomplete(ledger, config):
         "CREATE TRIGGER fail_delivery_counter BEFORE INSERT ON delivery_counters "
         "BEGIN SELECT RAISE(ABORT, 'counter failure'); END"
     )
-    store.db.execute(
-        "CREATE TRIGGER fail_delivery_audit BEFORE INSERT ON delivery_audit "
-        "BEGIN SELECT RAISE(ABORT, 'audit failure'); END"
-    )
 
     store.reserve(chat.route, None, "digest", "incomplete-audit")
     store.prepare_attempt(chat.route, None, "incomplete-audit")
@@ -82,7 +78,23 @@ def test_delivery_audit_counter_failure_is_incomplete(ledger, config):
     operation = next(row for row in audit["operations"] if row["operation_id"] == digest("incomplete-audit"))
     assert audit["summary"]["sent"] == 1
     assert audit["retry_count_total"] is None and audit["retry_count_complete"] is False
-    assert operation["attempts"] is None and operation["retry_count"] is None
+    assert operation["attempts"] == 1 and operation["retry_count"] == 0
+
+
+def test_delivery_cleanup_failure_does_not_rollback_send_ledger(ledger, config):
+    store, _ = ledger
+    chat = observed(config)
+    store.observe(chat)
+    store.db.execute(
+        "CREATE TRIGGER fail_delivery_cleanup BEFORE DELETE ON delivery_audit "
+        "BEGIN SELECT RAISE(ABORT, 'cleanup failure'); END"
+    )
+
+    store.reserve(chat.route, None, "digest", "cleanup-failure")
+    assert store.operation(chat.route.robot, "cleanup-failure")["state"] == "reserved"
+    store.prepare_attempt(chat.route, None, "cleanup-failure")
+    store.finish(chat.route.robot, "cleanup-failure", "sent", result={"message_id": "cleanup-result"})
+    assert store.operation(chat.route.robot, "cleanup-failure")["state"] == "sent"
 
 
 def test_extension_recovery_records_audit_transition(ledger, config):
