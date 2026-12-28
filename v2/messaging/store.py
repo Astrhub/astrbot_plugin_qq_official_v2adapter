@@ -98,6 +98,7 @@ class MessageStore:
         self._transaction_active = False
         self._pending_delivery_counters = {}
         self._pending_delivery_audit = []
+        self._pending_bindings = set()
         self._unsaved_audit_gaps = {}
         self._next_delivery_cleanup = 0.0
         path = Path(path)
@@ -247,6 +248,7 @@ class MessageStore:
         self._transaction_active = True
         self._pending_delivery_counters = {}
         self._pending_delivery_audit = []
+        self._pending_bindings = set()
         try:
             yield
             self.db.commit()
@@ -254,6 +256,7 @@ class MessageStore:
             self.db.rollback()
             self._transaction_active = False
             self._pending_delivery_counters = {}
+            self._pending_bindings = set()
             self._pending_delivery_audit = []
             raise
         else:
@@ -262,6 +265,7 @@ class MessageStore:
             self._transaction_active = False
             self._pending_delivery_counters = {}
             self._pending_delivery_audit = []
+            self._pending_bindings = set()
             self._flush_delivery_counters(counters)
             self._flush_delivery_audit(audit)
             self._flush_delivery_cleanup()
@@ -945,21 +949,30 @@ class MessageStore:
                 "debug_log_complete": log_complete,
                 "retry_count_total": retry_count_total, "retry_count_complete": retry_count_total is not None}
 
-    def _bind_operation(self, robot, op_id, lane, binding):
+    def _bind_operation(self, robot, op_id, lane, binding, *, allow_unmaterialized=False):
         """Fence one logical write across send, extension and native aliases."""
         key = robot_key(robot)
+        sent = self.db.execute("SELECT 1 FROM operations WHERE robot=? AND op_id=?", (key, op_id)).fetchone()
+        extension_exists = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone() is not None
+        extension = (self.db.execute("SELECT 1 FROM extension_ops WHERE robot=? AND op_id=?", (key, op_id)).fetchone()
+                     if extension_exists else None)
         old = self.db.execute("SELECT lane,binding FROM sdk_bindings WHERE robot=? AND op_id=?", (key, op_id)).fetchone()
         if old is not None:
             if tuple(old) != (lane, binding):
                 failure("operation_conflict", "Operation ID belongs to another write or payload.")
+            if not (sent if lane == "send" else extension):
+                if allow_unmaterialized and self.db.execute(
+                    "SELECT 1 FROM sdk_sequences WHERE robot=? AND op_id=?", (key, op_id),
+                ).fetchone():
+                    return
+                if (key, op_id, lane, binding) not in self._pending_bindings:
+                    failure("operation_history_evicted", "The original operation receipt was evicted; do not reuse its operation ID.", 410)
             return
-        sent = self.db.execute("SELECT 1 FROM operations WHERE robot=? AND op_id=?", (key, op_id)).fetchone()
-        extension = (self.db.execute("SELECT 1 FROM extension_ops WHERE robot=? AND op_id=?", (key, op_id)).fetchone()
-                     if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone() else None)
         if sent and lane != "send" or extension and lane != "extension":
             failure("operation_conflict", "Operation ID belongs to another write.")
         self.db.execute("INSERT INTO sdk_bindings(robot,op_id,lane,binding,created) VALUES(?,?,?,?,?)",
                         (key, op_id, lane, binding, self.now()))
+        self._pending_bindings.add((key, op_id, lane, binding))
 
     def claim_sequence(self, route, source_kind, source_id, op_id, requested=None, *, lane, binding, _within_transaction=False):
         """Reserve a source sequence under the same binding as its write ledger."""
@@ -972,7 +985,7 @@ class MessageStore:
         if lane not in {"send", "extension"} or not isinstance(binding, str) or not 1 <= len(binding) <= 128:
             failure("invalid_binding", "Sequence must share a bounded write-ledger binding.")
         with nullcontext() if _within_transaction else self.transaction():
-            self._bind_operation(route.robot, op_id, lane, binding)
+            self._bind_operation(route.robot, op_id, lane, binding, allow_unmaterialized=True)
             old = self.db.execute("SELECT scene,target,source_kind,source_id,seq FROM sdk_sequences WHERE robot=? AND op_id=?", (key[0], op_id)).fetchone()
             if old:
                 if tuple(old[:4]) != key[1:] or requested is not None and old[4] != requested:
@@ -1226,17 +1239,26 @@ class MessageStore:
             )
             self.record_delivery_audit(route.robot, op_id, lane="send", scene=route.scene, stage="attempt", state="in_flight", attempt=audit_attempt)
 
-    def mark_in_flight(self, robot, op_id):
+    def mark_in_flight(self, robot, op_id, delivery=None):
         with self.transaction():
             now = self.now()
+            current = self.db.execute(
+                "SELECT result FROM operations WHERE robot=? AND op_id=? AND state IN ('reserved','in_flight')",
+                (robot_key(robot), op_id),
+            ).fetchone()
             row = self.db.execute(
                 "UPDATE operations SET state='in_flight',updated=? WHERE robot=? AND op_id=? AND state IN ('reserved','in_flight')",
                 (now, robot_key(robot), op_id),
             )
             if row.rowcount:
                 attempt = self.next_delivery_attempt(robot, op_id, "send")
+                if delivery is not None:
+                    existing = json.loads(current["result"]) if current and current["result"] else {}
+                    self.db.execute(
+                        "UPDATE operations SET result=? WHERE robot=? AND op_id=?",
+                        (json.dumps({**existing, "delivery": delivery}), robot_key(robot), op_id),
+                    )
                 self.record_delivery_audit(robot, op_id, lane="send", stage="in_flight", state="in_flight", attempt=attempt)
-
     def _finish(self, robot, op_id, state, now, result=None, error=None):
         row = self.db.execute("SELECT * FROM operations WHERE robot=? AND op_id=?", (robot, op_id)).fetchone()
         if row is None or row["state"] not in {"reserved", "in_flight"}:

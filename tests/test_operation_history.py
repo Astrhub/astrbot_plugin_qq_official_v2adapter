@@ -270,6 +270,9 @@ def test_extension_receipt_expiry_keeps_retry_evidence(ledger, config):
     extension.finish(robot, "attempted", "not_sent")
     clock[0] += 86401
     extension.begin(robot, "new", "panel_sync", "binding")
+    with pytest.raises(V2Error) as reused:
+        extension.begin(robot, "attempted", "panel_sync", "binding")
+    assert reused.value.code == "operation_history_evicted"
     audit = store.delivery_audit(robot)
     assert audit["summary"]["not_sent"] == 0
     assert audit["retry_count_total"] == 1
@@ -277,6 +280,18 @@ def test_extension_receipt_expiry_keeps_retry_evidence(ledger, config):
     clock[0] += store.retention_seconds
     store.prune()
     assert store.delivery_audit(robot)["retry_count_total"] == 0
+
+
+def test_operation_id_cannot_be_reused_after_history_eviction(ledger, config):
+    store, _ = ledger
+    chat = observed(config)
+    store.observe(chat)
+    finish_send(store, chat, "evicted", "rejected")
+    finish_send(store, chat, "other-1")
+    finish_send(store, chat, "other-2")
+    with pytest.raises(V2Error) as reused:
+        store.reserve(chat.route, None, "digest", "evicted")
+    assert reused.value.code == "operation_history_evicted"
 
 
 def test_pre_upgrade_unknown_keeps_its_fence_without_inventing_counts(ledger, config):
