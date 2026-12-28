@@ -856,6 +856,8 @@ class MessageStore:
                 continue
             try:
                 payload = json.loads(row[field])
+                if not isinstance(payload, dict):
+                    continue
             except (TypeError, ValueError):
                 continue
             delivery = payload.get("delivery")
@@ -863,22 +865,23 @@ class MessageStore:
                 delivery = (payload.get("details") or {}).get("delivery")
             attempts = delivery.get("attempts") if isinstance(delivery, dict) else None
             if isinstance(attempts, list) and attempts:
-                return all(item.get("wire_attempts") == 0 for item in attempts if isinstance(item, dict))
+                return all(isinstance(item, dict) and item.get("wire_attempts") == 0 for item in attempts)
         return False
 
-    def _delivery_diagnostic_complete(self, robot, op_id, lane, *, zero_allowed):
-        key = robot if isinstance(robot, str) else robot_key(robot)
-        op_value = text_id(op_id)
-        counter = self.db.execute(
-            "SELECT attempts FROM delivery_counters WHERE robot=? AND op_id=? AND lane=?",
-            (key, op_value, lane),
-        ).fetchone()
-        audit = self.db.execute(
-            "SELECT max(attempt) FROM delivery_audit WHERE robot=? AND op_id=? AND lane=?",
-            (key, op_value, lane),
-        ).fetchone()
-        counter_attempt = counter[0] if counter else 0
-        audit_attempt = audit[0] if audit and audit[0] is not None else 0
+    def _delivery_diagnostic_complete(self, robot, op_id, lane, *, zero_allowed, counter_attempt=None, audit_attempt=None):
+        if counter_attempt is None or audit_attempt is None:
+            key = robot if isinstance(robot, str) else robot_key(robot)
+            op_value = text_id(op_id)
+            counter = self.db.execute(
+                "SELECT attempts FROM delivery_counters WHERE robot=? AND op_id=? AND lane=?",
+                (key, op_value, lane),
+            ).fetchone()
+            audit = self.db.execute(
+                "SELECT max(attempt) FROM delivery_audit WHERE robot=? AND op_id=? AND lane=?",
+                (key, op_value, lane),
+            ).fetchone()
+            counter_attempt = counter[0] if counter else 0
+            audit_attempt = audit[0] if audit and audit[0] is not None else 0
         if audit_attempt > counter_attempt:
             return False
         if counter_attempt > 0:
@@ -899,7 +902,8 @@ class MessageStore:
         for row in rows:
             if row["state"] in states:
                 states[row["state"]] += row["count"]
-        if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone():
+        extension_exists = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone() is not None
+        if extension_exists:
             rows = self.db.execute(
                 "SELECT state,count(*) AS count FROM extension_ops WHERE robot=? GROUP BY state", (key,)
             ).fetchall()
@@ -907,24 +911,47 @@ class MessageStore:
                 state = "sent" if row["state"] == "succeeded" else row["state"]
                 if state in states:
                     states[state] += row["count"]
+        send_counter_attempts = {
+            row["op_id"]: row["attempts"] for row in self.db.execute(
+                "SELECT op_id,attempts FROM delivery_counters WHERE robot=? AND lane='send'", (key,)
+            )
+        }
+        send_audit_attempts = {
+            row["op_id"]: row["attempt"] for row in self.db.execute(
+                "SELECT op_id,max(attempt) AS attempt FROM delivery_audit WHERE robot=? AND lane='send' GROUP BY op_id", (key,)
+            )
+        }
+        extension_counter_attempts = {}
+        extension_audit_attempts = {}
+        if extension_exists:
+            extension_counter_attempts = {
+                row["op_id"]: row["attempts"] for row in self.db.execute(
+                    "SELECT op_id,attempts FROM delivery_counters WHERE robot=? AND lane='extension'", (key,)
+                )
+            }
+            extension_audit_attempts = {
+                row["op_id"]: row["attempt"] for row in self.db.execute(
+                    "SELECT op_id,max(attempt) AS attempt FROM delivery_audit WHERE robot=? AND lane='extension' GROUP BY op_id", (key,)
+                )
+            }
         operations = []
         for row in self.db.execute(
             "SELECT op_id,scene,state,started,updated,result,error FROM operations WHERE robot=? ORDER BY updated DESC LIMIT ?",
             (key, limit),
         ):
-            attempts = self.delivery_attempts(key, row["op_id"], "send")
+            attempts = max(send_counter_attempts.get(row["op_id"], 0), send_audit_attempts.get(row["op_id"], 0)) or None
             error = json.loads(row["error"]) if row["error"] else None
             operations.append({"operation_id": digest(row["op_id"]), "lane": "send", "scene": row["scene"],
                                "state": row["state"], "started": row["started"], "updated": row["updated"],
                                "attempts": attempts, "retry_count": max(0, attempts - 1) if attempts is not None else None,
                                "error": self._safe_delivery_error(error)})
-        if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone():
+        if extension_exists:
             for row in self.db.execute(
                 "SELECT op_id,kind,state,updated,error FROM extension_ops WHERE robot=? ORDER BY updated DESC LIMIT ?",
                 (key, limit),
             ):
                 error = json.loads(row["error"]) if row["error"] else None
-                attempts = self.delivery_attempts(key, row["op_id"], "extension")
+                attempts = max(extension_counter_attempts.get(row["op_id"], 0), extension_audit_attempts.get(row["op_id"], 0)) or None
                 operations.append({"operation_id": digest(row["op_id"]), "lane": "extension", "kind": row["kind"],
                                    "state": row["state"], "updated": row["updated"],
                                    "attempts": attempts, "retry_count": max(0, attempts - 1) if attempts is not None else None,
@@ -943,13 +970,14 @@ class MessageStore:
             "SELECT coalesce(sum(CASE WHEN attempts > 1 THEN attempts - 1 ELSE 0 END),0) "
             "FROM delivery_counters WHERE robot=?", (key,)
         ).fetchone()[0]
-        extension_exists = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone() is not None
         missing_attempt = False
         for row in self.db.execute(
             "SELECT op_id,state,result,error FROM operations WHERE robot=? AND state NOT IN ('reserved')", (key,),
         ):
             if self._delivery_diagnostic_complete(
                 key, row["op_id"], "send", zero_allowed=self._operation_has_zero_attempt(row),
+                counter_attempt=send_counter_attempts.get(row["op_id"], 0),
+                audit_attempt=send_audit_attempts.get(row["op_id"], 0),
             ):
                 continue
             missing_attempt = True
@@ -959,7 +987,9 @@ class MessageStore:
                 "SELECT op_id,state FROM extension_ops WHERE robot=? AND state NOT IN ('reserved')", (key,),
             ):
                 if self._delivery_diagnostic_complete(
-                    key, row["op_id"], "extension", zero_allowed=row["state"] == "not_sent",
+                    key, row["op_id"], "extension", zero_allowed=False,
+                    counter_attempt=extension_counter_attempts.get(row["op_id"], 0),
+                    audit_attempt=extension_audit_attempts.get(row["op_id"], 0),
                 ):
                     continue
                 missing_attempt = True
