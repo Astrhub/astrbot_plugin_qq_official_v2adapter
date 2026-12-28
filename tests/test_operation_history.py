@@ -2,11 +2,12 @@ import json
 import sqlite3
 
 import pytest
-from qq_v2_sdk import V2Error
+from qq_v2_sdk import V2Error, digest
 from test_messaging_send import sending as sending
 from test_messaging_state import NOW, observed
 
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore, robot_key
+from v2.extensions.state import ExtensionStore
 
 
 @pytest.fixture
@@ -36,7 +37,7 @@ def test_delivery_audit_tracks_attempts_without_sensitive_fields(ledger, config)
     })
 
     audit = store.delivery_audit(chat.route.robot)
-    operation = next(row for row in audit["operations"] if row["operation_id"] == "audit-op")
+    operation = next(row for row in audit["operations"] if row["operation_id"] == digest("audit-op"))
     assert audit["summary"]["rejected"] == 1
     assert operation["attempts"] == 1 and operation["retry_count"] == 0
     assert operation["error"] == {"code": "qq_api_error", "phase": "rejected", "http_status": 403, "business_code": 40034105}
@@ -58,6 +59,45 @@ def test_delivery_audit_failure_does_not_rollback_send_ledger(ledger, config):
     store.finish(chat.route.robot, "audit-failure", "sent", result={"message_id": "audit-result"})
     assert store.operation(chat.route.robot, "audit-failure")["state"] == "sent"
 
+
+
+def test_delivery_audit_counter_failure_is_incomplete(ledger, config):
+    store, _ = ledger
+    chat = observed(config)
+    store.observe(chat)
+    store.db.execute(
+        "CREATE TRIGGER fail_delivery_counter BEFORE INSERT ON delivery_counters "
+        "BEGIN SELECT RAISE(ABORT, 'counter failure'); END"
+    )
+    store.db.execute(
+        "CREATE TRIGGER fail_delivery_audit BEFORE INSERT ON delivery_audit "
+        "BEGIN SELECT RAISE(ABORT, 'audit failure'); END"
+    )
+
+    store.reserve(chat.route, None, "digest", "incomplete-audit")
+    store.prepare_attempt(chat.route, None, "incomplete-audit")
+    store.finish(chat.route.robot, "incomplete-audit", "sent", result={"message_id": "result"})
+
+    audit = store.delivery_audit(chat.route.robot)
+    operation = next(row for row in audit["operations"] if row["operation_id"] == digest("incomplete-audit"))
+    assert audit["summary"]["sent"] == 1
+    assert audit["retry_count_total"] is None and audit["retry_count_complete"] is False
+    assert operation["attempts"] is None and operation["retry_count"] is None
+
+
+def test_extension_recovery_records_audit_transition(ledger, config):
+    store, _ = ledger
+    chat = observed(config)
+    extension = ExtensionStore(store)
+    extension.begin(chat.route.robot, "recovered-extension", "panel_sync", "binding")
+    extension.attempt(chat.route.robot, "recovered-extension")
+
+    ExtensionStore(store)
+
+    audit = store.delivery_audit(chat.route.robot)
+    recovered = next(row for row in audit["debug_log"] if row["stage"] == "recovered")
+    assert recovered["operation_id"] == digest("recovered-extension")
+    assert recovered["state"] == "unknown"
 @pytest.mark.parametrize("outcome", ["sent", "rejected", "not_sent"])
 def test_terminal_history_does_not_fill_pending_budget(ledger, config, outcome):
     store, clock = ledger

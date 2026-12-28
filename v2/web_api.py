@@ -150,14 +150,27 @@ class ControlAPI:
             runtime = {"state": "not_loaded"}
         raw_audit = runtime.get("delivery_audit")
         audit: dict[str, Any] = raw_audit if isinstance(raw_audit, dict) else {}
-        extension_operations = self.owner.extension_state.safe_recent(instance.identity.robot) if instance else []
+        extension_operations = []
+        extension_events = []
+        extension_state_available = True
+        if instance:
+            try:
+                extension_operations = self.owner.extension_state.safe_recent(instance.identity.robot)
+            except sqlite3.Error as exc:
+                extension_state_available = False
+                logger.warning("qq-v2 control extension operations unavailable platform=%s type=%s", platform_id, type(exc).__name__)
+            try:
+                extension_events = instance.extensions.records(10)
+            except sqlite3.Error as exc:
+                extension_state_available = False
+                logger.warning("qq-v2 control extension events unavailable platform=%s type=%s", platform_id, type(exc).__name__)
         return {**state, "platform_id": platform_id, "fingerprint": fingerprint,
                 "identity": {"appid": identity.robot.appid, "environment": identity.robot.environment},
                 "credentials_configured": bool(config.get("secret")), "enabled": bool(config.get("enable")),
                 "connection": {"transport": identity.transport, "intents": identity.intents, "shard": identity.shard},
                 "runtime": runtime, "runtime_state": runtime.get("state", "not_loaded"),
                 "remote_state": remote, "panel_worker_error": self.owner.panels.last_error if self.owner.panels else None,
-                "extension_state": {"events": instance.extensions.records(10), "last_error": instance.extensions.last_error,
+                "extension_state": {"available": extension_state_available, "events": extension_events, "last_error": instance.extensions.last_error,
                     "operations": extension_operations,
                     "audit_summary": audit["summary"],
                     "debug_log": audit["debug_log"],

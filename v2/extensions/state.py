@@ -48,11 +48,22 @@ class ExtensionStore:
                 self.db.execute("CREATE INDEX IF NOT EXISTS tool_ops_age ON tool_ops(created)")
                 self.db.execute("UPDATE extension_schema SET version=4")
         with self.messages.transaction():
+            recovered = [
+                (row["robot"], row["op_id"], "unknown")
+                for row in self.db.execute("SELECT robot,op_id FROM extension_ops WHERE state='in_flight'").fetchall()
+            ]
+            recovered.extend(
+                (row["robot"], row["op_id"], "not_sent")
+                for row in self.db.execute("SELECT robot,op_id FROM extension_ops WHERE state='reserved'").fetchall()
+            )
             self.db.execute("UPDATE extension_ops SET state='unknown' WHERE state='in_flight'")
             self.db.execute("UPDATE extension_ops SET state='not_sent' WHERE state='reserved'")
             self.db.execute("UPDATE extension_events SET ack='unknown' WHERE ack='pending'")
             self.db.execute("UPDATE extension_events SET business='unknown' WHERE business IN ('pending','queued','admitted')")
-
+            for robot, op_id, state in recovered:
+                self.messages.record_delivery_audit(
+                    robot, op_id, lane="extension", stage="recovered", state=state,
+                )
     def prune(self):
         now = self.messages.now()
         self.db.execute("DELETE FROM extension_rates WHERE stamp<=?", (now - 60,))
@@ -112,7 +123,7 @@ class ExtensionStore:
                 (state, self.messages.now(), encoded, json.dumps(error) if error else None, robot_key(robot), op_id),
             )
             if row.rowcount:
-                attempt = self.messages.delivery_attempts(robot, op_id, "extension") or 0
+                attempt = self.messages.delivery_attempts(robot, op_id, "extension")
                 self.messages.record_delivery_audit(robot, op_id, lane="extension", stage="finished", state=state, attempt=attempt, error=error)
             if state == "not_sent":
                 self.db.execute("DELETE FROM sdk_sequences WHERE robot=? AND op_id=?", (robot_key(robot), op_id))
@@ -136,7 +147,7 @@ class ExtensionStore:
         for row in rows:
             attempts = self.messages.delivery_attempts(key, row["op_id"], "extension")
             error = json.loads(row["error"]) if row["error"] else None
-            result.append({"op_id": row["op_id"], "kind": row["kind"], "state": row["state"],
+            result.append({"op_id": digest(row["op_id"]), "kind": row["kind"], "state": row["state"],
                            "updated": row["updated"], "attempts": attempts,
                            "retry_count": max(0, attempts - 1) if attempts is not None else None,
                            "error": self.messages._safe_delivery_error(error)})

@@ -10,7 +10,7 @@ from astrbot.api.star import Star, service_contract
 from astrbot.core.star.plugin_service import PluginServiceRegistry
 from astrbot.core.star.star import StarMetadata
 from astrbot.core.utils.plugin_scope import plugin_scope
-from qq_v2_sdk import V2Error
+from qq_v2_sdk import V2Error, digest
 
 from v2.client import V2Client
 from v2.commands import collect_catalog
@@ -307,7 +307,7 @@ async def test_extension_delivery_audit_tracks_attempts_without_context(panel_st
 
     audit = env.messages.delivery_audit(robot)
     assert audit["summary"]["sent"] == 1
-    operation = next(row for row in audit["operations"] if row["operation_id"] == "extension-audit")
+    operation = next(row for row in audit["operations"] if row["operation_id"] == digest("extension-audit"))
     assert operation["lane"] == "extension" and operation["attempts"] == 1
     assert operation["error"] == {"code": "qq_api_error", "phase": "rejected", "business_code": 40034105}
     assert "private" not in json.dumps(audit)

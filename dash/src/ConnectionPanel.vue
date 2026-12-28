@@ -427,14 +427,16 @@ onBeforeUnmount(() => { window.removeEventListener("pagehide", leave); leave(); 
         <div><dt>{{ t("conn.auditSent") }}</dt><dd>{{ auditSummary.sent || 0 }}</dd></div>
         <div><dt>{{ t("conn.auditRejected") }}</dt><dd>{{ auditSummary.rejected || 0 }}</dd></div>
         <div><dt>{{ t("conn.auditUnknown") }}</dt><dd>{{ auditSummary.unknown || 0 }}</dd></div>
-        <div><dt>{{ t("conn.auditRetries") }}</dt><dd>{{ audit.retry_count_total || 0 }}</dd></div>
+        <div><dt>{{ t("conn.auditRetries") }}</dt><dd>{{ audit.retry_count_total ?? t("conn.auditUnavailableValue") }}</dd></div>
       </dl>
       <details v-if="debugLog.length">
         <summary>{{ t("conn.auditDebugLog") }}</summary>
         <ol>
           <li v-for="entry in debugLog" :key="`${entry.operation_id}-${entry.timestamp}-${entry.stage}`">
             <code>{{ entry.operation_id }}</code>
-            · {{ entry.lane }} · {{ entry.scene || "" }} · {{ entry.stage }} · {{ entry.state }} · #{{ entry.attempt }}
+            · {{ entry.lane }} · {{ entry.scene || "" }} · {{ entry.stage }} · {{ entry.state }}
+            <span v-if="entry.attempt > 0"> · #{{ entry.attempt }}</span>
+            <span v-else> · {{ t("conn.auditAttemptUnavailable") }}</span>
             <span v-if="entry.error" class="code-tag danger-tag">
                 {{ entry.error.code || t("page.unknown") }}
                 <span v-if="entry.error.business_code"> · {{ entry.error.business_code }}</span>
