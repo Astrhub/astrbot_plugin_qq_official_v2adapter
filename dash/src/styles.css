@@ -845,6 +845,17 @@ details > summary {
   gap: 5px;
 }
 
+.audit-card li {
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+
+.audit-card .code-tag {
+  display: inline-block;
+  max-width: 100%;
+  margin-inline-start: 4px;
+}
+
 .code-tag {
   padding: 2px 6px;
   border-radius: 5px;

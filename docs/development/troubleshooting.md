@@ -6,7 +6,7 @@
 2. 原始收件进度：使用 receipt 查看 `core_state`、host 交付和留置原因。
 3. 发送账本：用原 `operation_id` 查询 send/extension status。
 4. 代码日志：只记录业务码、HTTP 状态、phase、trace ID 和实例身份，不记录正文、token、票据或 presigned URL。
-5. 连接页「投递审计」读取 `runtime.delivery_audit` 和 `runtime.versions`，显示适配器/SDK 实际版本、`sent`/`rejected`/`unknown` 汇总、重试次数和完整脱敏 Debug Log。Debug Log 只保留 operation ID、lane、scene、stage、state、attempt、时间和业务错误字段，不包含正文、凭据、票据或 OpenID；`unknown` 结果不会自动重放。
+5. 连接页「投递审计」显示运行中的适配器和 SDK 版本、操作状态汇总、重试次数及最近 32 条脱敏 Debug Log。改绑机器人后，重载实例才能查看新机器人的审计。日志缺失时以原操作账本为准，不要重放 `unknown` 操作。
 
 ## 常见错误
 

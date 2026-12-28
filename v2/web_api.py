@@ -24,6 +24,7 @@ from .commands import (
     routed_configs,
 )
 from .connection_config import normalize_connection
+from .connections import runtime_audit
 from .host_auth import require_admin
 from .models import SCENES, InstanceKey
 from .panels import export_panel_snapshot
@@ -139,21 +140,17 @@ class ControlAPI:
         state = self.owner.store.get(identity.settings_key)
         instance = next((i for i in self.owner.instances if i.identity.platform_id == platform_id), None)
         remote = {scene: self.owner.panels.state(SimpleNamespace(identity=identity), scene) for scene in SCENES} if self.owner.panels else {}
+        audit: dict[str, Any] = {}
         if instance:
-            try:
-                audit = self.owner.messages.delivery_audit(instance.identity.robot)
-            except (sqlite3.Error, V2Error) as exc:
-                logger.warning("qq-v2 control audit unavailable platform=%s type=%s", platform_id, type(exc).__name__)
-                audit = {"available": False, "summary": {}, "operations": [], "debug_log": [], "retry_count_total": 0}
+            audit = runtime_audit(self.owner.messages, instance, identity.robot.appid, identity.robot.environment)
             runtime = {**instance.runtime_status(), "delivery_audit": audit}
         else:
             runtime = {"state": "not_loaded"}
-        raw_audit = runtime.get("delivery_audit")
-        audit: dict[str, Any] = raw_audit if isinstance(raw_audit, dict) else {}
+        same_robot = audit.get("reason") != "identity_mismatch"
         extension_operations = []
         extension_events = []
         extension_state_available = True
-        if instance:
+        if instance and same_robot:
             try:
                 extension_operations = self.owner.extension_state.safe_recent(instance.identity.robot)
             except sqlite3.Error as exc:
@@ -175,7 +172,8 @@ class ControlAPI:
                     "audit_summary": audit["summary"],
                     "debug_log": audit["debug_log"],
                     "stream_cleanup_error": getattr(instance.streaming, "last_cleanup_error", None),
-                    "media_pending": len(instance.media.tasks), "stream_pending": len(instance.streaming.tasks)} if instance else {"state": "not_loaded"},
+                    "media_pending": len(instance.media.tasks), "stream_pending": len(instance.streaming.tasks)}
+                    if instance and same_robot else {"state": "not_loaded"},
                 "versions": self.owner.store.versions(identity.settings_key)}
 
     async def handle(self, operation):

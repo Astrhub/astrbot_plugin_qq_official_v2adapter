@@ -98,6 +98,8 @@ class MessageStore:
         self._transaction_active = False
         self._pending_delivery_counters = {}
         self._pending_delivery_audit = []
+        self._unsaved_audit_gaps = {}
+        self._next_delivery_cleanup = 0.0
         path = Path(path)
         self.path = path
         private_file(path)
@@ -175,8 +177,14 @@ class MessageStore:
                 CREATE TABLE IF NOT EXISTS message_policy (id INTEGER PRIMARY KEY CHECK (id = 1),
                     retention_seconds INTEGER NOT NULL, identity_capacity INTEGER NOT NULL,
                     source_capacity INTEGER NOT NULL, operation_capacity INTEGER NOT NULL, updated REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS delivery_gaps (robot TEXT PRIMARY KEY, stamp REAL NOT NULL);
                 PRAGMA user_version=4;
             """)
+            # Pre-upgrade bindings have no reliable attempt history.
+            binding_columns = {row[1] for row in self.db.execute("PRAGMA table_info(sdk_bindings)")}
+            for column in ("attempts", "retries"):
+                if column not in binding_columns:
+                    self.db.execute(f"ALTER TABLE sdk_bindings ADD COLUMN {column} INTEGER")
             if "event_id" not in {row[1] for row in self.db.execute("PRAGMA table_info(sources)")}:
                 self.db.execute("ALTER TABLE sources ADD COLUMN event_id TEXT")
             self.db.execute("CREATE INDEX IF NOT EXISTS source_event_id ON sources(event_id)")
@@ -257,6 +265,7 @@ class MessageStore:
             self._flush_delivery_counters(counters)
             self._flush_delivery_audit(audit)
             self._flush_delivery_cleanup()
+
     def pin_delivery(self, chat):
         if self.closed:
             failure("service_stopped", "Message state is closed.", 503)
@@ -323,8 +332,6 @@ class MessageStore:
         self.db.execute("DELETE FROM sdk_bindings WHERE created<? AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.robot=sdk_bindings.robot AND o.op_id=sdk_bindings.op_id)" + extension_fence, (now - self.retention_seconds,))
         if extension_fence:
             self.db.execute("DELETE FROM sdk_frozen WHERE created<? AND NOT EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=sdk_frozen.robot AND e.op_id=sdk_frozen.op_id)", (now - self.retention_seconds,))
-        counter_fence = (" AND NOT EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=delivery_counters.robot AND e.op_id=delivery_counters.op_id)"
-                         if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone() else "")
 
     def prune(self):
         with self.transaction():
@@ -384,6 +391,7 @@ class MessageStore:
                 (policy["retention_seconds"], policy["identity_capacity"], policy["source_capacity"],
                  policy["operation_capacity"], self.now()))
             self._install_policy(policy)
+            self._next_delivery_cleanup = 0.0
             # Apply the new limits at once so a lowered cap does not wait for the next observation.
             self._prune(self.now())
             self._trim_identities()
@@ -740,8 +748,27 @@ class MessageStore:
             if self.db.in_transaction:
                 self.db.rollback()
             logger.warning("QQ V2 delivery audit unavailable error_type=%s", type(exc).__name__)
+            for event in events:
+                self._unsaved_audit_gaps[event[0]] = event[7]
+
+        if self._unsaved_audit_gaps:
+            # Keep warning in this process even when storage cannot persist the gap yet.
+            try:
+                with self.db:
+                    self.db.executemany(
+                        "INSERT INTO delivery_gaps(robot,stamp) VALUES(?,?) "
+                        "ON CONFLICT(robot) DO UPDATE SET stamp=excluded.stamp",
+                        self._unsaved_audit_gaps.items(),
+                    )
+                self._unsaved_audit_gaps.clear()
+            except sqlite3.Error as exc:
+                logger.warning("QQ V2 delivery gap unavailable error_type=%s", type(exc).__name__)
 
     def _flush_delivery_cleanup(self):
+        now = self.now()
+        if now < self._next_delivery_cleanup:
+            return
+        self._next_delivery_cleanup = now + 60
         self._flush_delivery_audit_cleanup()
         self._flush_delivery_counter_cleanup()
 
@@ -750,6 +777,7 @@ class MessageStore:
             self.db.execute("BEGIN IMMEDIATE")
             stamp = self.now()
             self.db.execute("DELETE FROM delivery_audit WHERE stamp<=?", (stamp - self.retention_seconds,))
+            self.db.execute("DELETE FROM delivery_gaps WHERE stamp<=?", (stamp - self.retention_seconds,))
             self.db.commit()
         except sqlite3.Error as exc:
             if self.db.in_transaction:
@@ -760,13 +788,10 @@ class MessageStore:
         try:
             self.db.execute("BEGIN IMMEDIATE")
             stamp = self.now()
-            extension_exists = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone()
-            extension_fence = (" AND NOT EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=delivery_counters.robot AND e.op_id=delivery_counters.op_id)"
-                               if extension_exists else "")
             self.db.execute(
                 "DELETE FROM delivery_counters WHERE updated<? AND NOT EXISTS "
-                "(SELECT 1 FROM operations o WHERE o.robot=delivery_counters.robot AND o.op_id=delivery_counters.op_id)"
-                + extension_fence,
+                "(SELECT 1 FROM sdk_bindings b WHERE b.robot=delivery_counters.robot "
+                "AND b.op_id=delivery_counters.op_id AND b.lane=delivery_counters.lane)",
                 (stamp - self.retention_seconds,),
             )
             self.db.commit()
@@ -775,120 +800,84 @@ class MessageStore:
                 self.db.rollback()
             logger.warning("QQ V2 delivery counter cleanup unavailable error_type=%s", type(exc).__name__)
 
-    def _queue_delivery_audit(self, robot, op_id, *, lane, scene, stage, state, attempt, error):
+    def reserve_delivery(self, robot, op_id, *, lane, scene=None):
+        # Sequence claims can predate the first reservation for this binding.
+        self.db.execute(
+            "UPDATE sdk_bindings SET attempts=0,retries=0 "
+            "WHERE robot=? AND op_id=? AND lane=? AND attempts IS NULL",
+            (robot_key(robot), op_id, lane),
+        )
+        attempt = self.delivery_attempts(robot, op_id, lane)
+        self.record_delivery_audit(robot, op_id, lane=lane, scene=scene, stage="reserved", state="reserved", attempt=attempt)
+
+    def next_delivery_attempt(self, robot, op_id, lane, *, count_retry=True) -> int | None:
+        """Advance the binding with the business transition, before any diagnostic writes."""
+        if not self._transaction_active:
+            with self.transaction():
+                return self.next_delivery_attempt(robot, op_id, lane, count_retry=count_retry)
+        key = (robot if isinstance(robot, str) else robot_key(robot), text_id(op_id), lane)
+        self.db.execute(
+            "UPDATE sdk_bindings SET attempts=attempts+1, "
+            "retries=retries+CASE WHEN attempts>0 AND ? THEN 1 ELSE 0 END "
+            "WHERE robot=? AND op_id=? AND lane=?",
+            (count_retry, *key),
+        )
+        attempt = self.delivery_attempts(*key)
+        if attempt is not None:
+            self._pending_delivery_counters[key] = (attempt, self.now())
+        return attempt
+
+    def delivery_attempts(self, robot, op_id, lane):
+        key = robot if isinstance(robot, str) else robot_key(robot)
+        row = self.db.execute(
+            "SELECT attempts FROM sdk_bindings WHERE robot=? AND op_id=? AND lane=?",
+            (key, op_id, lane),
+        ).fetchone()
+        return row[0] if row else None
+
+    def record_delivery_audit(self, robot, op_id, *, lane, scene=None, stage, state, attempt: int | None = None, error=None):
         safe_error = self._safe_delivery_error(error)
-        op_value = text_id(op_id)
         error_json = json.dumps(safe_error, ensure_ascii=False) if safe_error else None
-        event = (robot if isinstance(robot, str) else robot_key(robot), op_value, lane, scene, stage, state,
-                 attempt if type(attempt) is int else 0, self.now(), error_json)
+        key = robot if isinstance(robot, str) else robot_key(robot)
+        # The original audit schema requires a non-null integer.
+        event = (key, op_id, lane, scene, stage, state, -1 if attempt is None else attempt, self.now(), error_json)
         if self._transaction_active:
             self._pending_delivery_audit.append(event)
         else:
             self._flush_delivery_audit([event])
 
-    def next_delivery_attempt(self, robot, op_id, lane) -> int | None:
-        if not self._transaction_active:
-            with self.transaction():
-                return self.next_delivery_attempt(robot, op_id, lane)
-        robot_value = robot if isinstance(robot, str) else robot_key(robot)
-        op_value = text_id(op_id)
-        try:
-            stamp = self.now()
-            key = (robot_value, op_value, lane)
-            pending = self._pending_delivery_counters.get(key)
-            counter = self.db.execute(
-                "SELECT attempts FROM delivery_counters WHERE robot=? AND op_id=? AND lane=?",
-                key,
-            ).fetchone()
-            audit = self.db.execute(
-                "SELECT max(attempt) FROM delivery_audit WHERE robot=? AND op_id=? AND lane=?",
-                key,
-            ).fetchone()
-            current = max(
-                counter[0] if counter else 0,
-                audit[0] if audit and audit[0] is not None else 0,
-                pending[0] if pending else 0,
-            )
-            attempt = current + 1
-            self._pending_delivery_counters[key] = (attempt, stamp)
-            return attempt
-        except sqlite3.Error as exc:
-            logger.warning(
-                "QQ V2 delivery counter unavailable lane=%s error_type=%s",
-                lane, type(exc).__name__,
-            )
+    def _retry_count_total(self, key, extension_exists, cutoff):
+        # A retained operation without an instrumented binding predates reliable retry accounting.
+        lanes = [("operations", "send")]
+        if extension_exists:
+            lanes.append(("extension_ops", "extension"))
+        for table, lane in lanes:
+            if self.db.execute(
+                f"SELECT 1 FROM {table} o LEFT JOIN sdk_bindings b "
+                "ON b.robot=o.robot AND b.op_id=o.op_id AND b.lane=? "
+                "WHERE o.robot=? AND b.attempts IS NULL LIMIT 1", (lane, key),
+            ).fetchone():
+                return None
+
+        # Bindings outlive trimmed receipts. A missing or stale projection is still a gap.
+        totals = self.db.execute(
+            "SELECT coalesce(sum(b.retries),0), max(b.attempts != coalesce(c.attempts,0)) "
+            "FROM sdk_bindings b LEFT JOIN delivery_counters c USING(robot,op_id,lane) "
+            "WHERE b.robot=? AND b.attempts IS NOT NULL", (key,),
+        ).fetchone()
+        if totals[1]:
             return None
-
-    def delivery_attempts(self, robot, op_id, lane):
-        robot_value = robot if isinstance(robot, str) else robot_key(robot)
-        op_value = text_id(op_id)
-        try:
-            counter = self.db.execute(
-                "SELECT attempts FROM delivery_counters WHERE robot=? AND op_id=? AND lane=?",
-                (robot_value, op_value, lane),
-            ).fetchone()
-            audit = self.db.execute(
-                "SELECT max(attempt) FROM delivery_audit WHERE robot=? AND op_id=? AND lane=?",
-                (robot_value, op_value, lane),
-            ).fetchone()
-            counter_attempt = counter[0] if counter else 0
-            audit_attempt = audit[0] if audit and audit[0] is not None else 0
-            value = max(counter_attempt, audit_attempt)
-            return value if value > 0 else None
-        except sqlite3.Error as exc:
-            logger.warning(
-                "QQ V2 delivery counter read unavailable lane=%s error_type=%s",
-                lane, type(exc).__name__,
-            )
+        if self.db.execute(
+            "SELECT 1 FROM delivery_counters c LEFT JOIN sdk_bindings b USING(robot,op_id,lane) "
+            "WHERE c.robot=? AND c.updated>=? AND b.attempts IS NULL LIMIT 1", (key, cutoff),
+        ).fetchone():
             return None
-
-    def record_delivery_audit(self, robot, op_id, *, lane, scene=None, stage, state, attempt: int | None = 0, error=None):
-        self._queue_delivery_audit(
-            robot, op_id, lane=lane, scene=scene, stage=stage, state=state, attempt=attempt, error=error,
-        )
-
-    @staticmethod
-    def _operation_has_zero_attempt(row):
-        if row["state"] != "not_sent":
-            return False
-        for field in ("result", "error"):
-            if not row[field]:
-                continue
-            try:
-                payload = json.loads(row[field])
-                if not isinstance(payload, dict):
-                    continue
-            except (TypeError, ValueError):
-                continue
-            delivery = payload.get("delivery")
-            if field == "error":
-                delivery = (payload.get("details") or {}).get("delivery")
-            attempts = delivery.get("attempts") if isinstance(delivery, dict) else None
-            if isinstance(attempts, list) and attempts:
-                return all(isinstance(item, dict) and item.get("wire_attempts") == 0 for item in attempts)
-        return False
-
-    def _delivery_diagnostic_complete(self, robot, op_id, lane, *, zero_allowed, counter_attempt=None, audit_attempt=None):
-        if counter_attempt is None or audit_attempt is None:
-            key = robot if isinstance(robot, str) else robot_key(robot)
-            op_value = text_id(op_id)
-            counter = self.db.execute(
-                "SELECT attempts FROM delivery_counters WHERE robot=? AND op_id=? AND lane=?",
-                (key, op_value, lane),
-            ).fetchone()
-            audit = self.db.execute(
-                "SELECT max(attempt) FROM delivery_audit WHERE robot=? AND op_id=? AND lane=?",
-                (key, op_value, lane),
-            ).fetchone()
-            counter_attempt = counter[0] if counter else 0
-            audit_attempt = audit[0] if audit and audit[0] is not None else 0
-        if audit_attempt > counter_attempt:
-            return False
-        if counter_attempt > 0:
-            return True
-        if audit_attempt > 0:
-            return False
-        return zero_allowed
+        if self.db.execute(
+            "SELECT 1 FROM delivery_audit a LEFT JOIN sdk_bindings b USING(robot,op_id,lane) "
+            "WHERE a.robot=? AND a.stamp>? AND a.attempt>coalesce(b.attempts,0) LIMIT 1", (key, cutoff),
+        ).fetchone():
+            return None
+        return totals[0]
 
     def delivery_audit(self, robot, *, limit=32):
         if type(limit) is not int or not 1 <= limit <= 100:
@@ -911,109 +900,50 @@ class MessageStore:
                 state = "sent" if row["state"] == "succeeded" else row["state"]
                 if state in states:
                     states[state] += row["count"]
-        send_counter_attempts = {
-            row["op_id"]: row["attempts"] for row in self.db.execute(
-                "SELECT op_id,attempts FROM delivery_counters WHERE robot=? AND lane='send'", (key,)
-            )
-        }
-        send_audit_attempts = {
-            row["op_id"]: row["attempt"] for row in self.db.execute(
-                "SELECT op_id,max(attempt) AS attempt FROM delivery_audit WHERE robot=? AND lane='send' GROUP BY op_id", (key,)
-            )
-        }
-        extension_counter_attempts = {}
-        extension_audit_attempts = {}
-        if extension_exists:
-            extension_counter_attempts = {
-                row["op_id"]: row["attempts"] for row in self.db.execute(
-                    "SELECT op_id,attempts FROM delivery_counters WHERE robot=? AND lane='extension'", (key,)
-                )
-            }
-            extension_audit_attempts = {
-                row["op_id"]: row["attempt"] for row in self.db.execute(
-                    "SELECT op_id,max(attempt) AS attempt FROM delivery_audit WHERE robot=? AND lane='extension' GROUP BY op_id", (key,)
-                )
-            }
         operations = []
         for row in self.db.execute(
-            "SELECT op_id,scene,state,started,updated,result,error FROM operations WHERE robot=? ORDER BY updated DESC LIMIT ?",
-            (key, limit),
+            "SELECT o.op_id,o.scene,o.state,o.started,o.updated,o.error,b.attempts,b.retries "
+            "FROM operations o LEFT JOIN sdk_bindings b ON b.robot=o.robot AND b.op_id=o.op_id AND b.lane='send' "
+            "WHERE o.robot=? ORDER BY o.updated DESC,o.rowid DESC LIMIT ?", (key, limit),
         ):
-            attempts = max(send_counter_attempts.get(row["op_id"], 0), send_audit_attempts.get(row["op_id"], 0)) or None
             error = json.loads(row["error"]) if row["error"] else None
             operations.append({"operation_id": digest(row["op_id"]), "lane": "send", "scene": row["scene"],
                                "state": row["state"], "started": row["started"], "updated": row["updated"],
-                               "attempts": attempts, "retry_count": max(0, attempts - 1) if attempts is not None else None,
+                               "attempts": row["attempts"], "retry_count": row["retries"],
                                "error": self._safe_delivery_error(error)})
         if extension_exists:
             for row in self.db.execute(
-                "SELECT op_id,kind,state,updated,error FROM extension_ops WHERE robot=? ORDER BY updated DESC LIMIT ?",
-                (key, limit),
+                "SELECT e.op_id,e.kind,e.state,e.updated,e.error,b.attempts,b.retries "
+                "FROM extension_ops e LEFT JOIN sdk_bindings b "
+                "ON b.robot=e.robot AND b.op_id=e.op_id AND b.lane='extension' "
+                "WHERE e.robot=? ORDER BY e.updated DESC,e.rowid DESC LIMIT ?", (key, limit),
             ):
                 error = json.loads(row["error"]) if row["error"] else None
-                attempts = max(extension_counter_attempts.get(row["op_id"], 0), extension_audit_attempts.get(row["op_id"], 0)) or None
                 operations.append({"operation_id": digest(row["op_id"]), "lane": "extension", "kind": row["kind"],
                                    "state": row["state"], "updated": row["updated"],
-                                   "attempts": attempts, "retry_count": max(0, attempts - 1) if attempts is not None else None,
+                                   "attempts": row["attempts"], "retry_count": row["retries"],
                                    "error": self._safe_delivery_error(error)})
         operations.sort(key=lambda item: item.get("updated", item.get("started", 0)), reverse=True)
+        cutoff = self.now() - self.retention_seconds
         debug_log = []
         for row in self.db.execute(
-            "SELECT op_id,lane,scene,stage,state,attempt,stamp,error FROM delivery_audit "
-            "WHERE robot=? ORDER BY id DESC LIMIT ?", (key, limit)
+            "SELECT a.op_id,a.lane,a.scene,a.stage,a.state,a.stamp,a.error, "
+            "CASE WHEN a.attempt<0 OR (a.attempt=0 AND a.stage!='reserved' AND b.attempts IS NULL) "
+            "THEN NULL ELSE a.attempt END AS attempt "
+            "FROM delivery_audit a LEFT JOIN sdk_bindings b USING(robot,op_id,lane) "
+            "WHERE a.robot=? AND a.stamp>? ORDER BY a.id DESC LIMIT ?", (key, cutoff, limit)
         ):
             debug_log.append({"operation_id": digest(row["op_id"]), "lane": row["lane"], "scene": row["scene"],
-                              "stage": row["stage"], "state": row["state"], "attempt": row["attempt"],
+                              "stage": row["stage"], "state": row["state"],
+                              "attempt": row["attempt"],
                               "timestamp": row["stamp"],
                               "error": json.loads(row["error"]) if row["error"] else None})
-        retry_count_total = self.db.execute(
-            "SELECT coalesce(sum(CASE WHEN attempts > 1 THEN attempts - 1 ELSE 0 END),0) "
-            "FROM delivery_counters WHERE robot=?", (key,)
-        ).fetchone()[0]
-        missing_attempt = False
-        for row in self.db.execute(
-            "SELECT op_id,state,result,error FROM operations WHERE robot=? AND state NOT IN ('reserved')", (key,),
-        ):
-            if self._delivery_diagnostic_complete(
-                key, row["op_id"], "send", zero_allowed=self._operation_has_zero_attempt(row),
-                counter_attempt=send_counter_attempts.get(row["op_id"], 0),
-                audit_attempt=send_audit_attempts.get(row["op_id"], 0),
-            ):
-                continue
-            missing_attempt = True
-            break
-        if extension_exists and not missing_attempt:
-            for row in self.db.execute(
-                "SELECT op_id,state FROM extension_ops WHERE robot=? AND state NOT IN ('reserved')", (key,),
-            ):
-                if self._delivery_diagnostic_complete(
-                    key, row["op_id"], "extension", zero_allowed=False,
-                    counter_attempt=extension_counter_attempts.get(row["op_id"], 0),
-                    audit_attempt=extension_audit_attempts.get(row["op_id"], 0),
-                ):
-                    continue
-                missing_attempt = True
-                break
-        orphan_counter = self.db.execute(
-            "SELECT 1 FROM delivery_counters c WHERE c.robot=? "
-            "AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.robot=c.robot AND o.op_id=c.op_id)"
-            + (" AND NOT EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=c.robot AND e.op_id=c.op_id)"
-               if extension_exists else "")
-            + " AND NOT EXISTS (SELECT 1 FROM sdk_bindings b WHERE b.robot=c.robot AND b.op_id=c.op_id)"
-            + " LIMIT 1", (key,),
-        ).fetchone()
-        orphan_audit = self.db.execute(
-            "SELECT 1 FROM delivery_audit a WHERE a.robot=? AND a.attempt>0 "
-            "AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.robot=a.robot AND o.op_id=a.op_id)"
-            + (" AND NOT EXISTS (SELECT 1 FROM extension_ops e WHERE e.robot=a.robot AND e.op_id=a.op_id)"
-               if extension_exists else "")
-            + " LIMIT 1", (key,),
-        ).fetchone()
-        retry_count_complete = not missing_attempt and orphan_counter is None and orphan_audit is None
+        retry_count_total = self._retry_count_total(key, extension_exists, cutoff)
+        gap = self.db.execute("SELECT 1 FROM delivery_gaps WHERE robot=? AND stamp>?", (key, cutoff)).fetchone()
+        log_complete = gap is None and self._unsaved_audit_gaps.get(key, cutoff) <= cutoff
         return {"available": True, "summary": states, "operations": operations[:limit], "debug_log": debug_log,
-                "retry_count_total": retry_count_total if retry_count_complete else None,
-                "retry_count_complete": retry_count_complete}
-
+                "debug_log_complete": log_complete,
+                "retry_count_total": retry_count_total, "retry_count_complete": retry_count_total is not None}
 
     def _bind_operation(self, robot, op_id, lane, binding):
         """Fence one logical write across send, extension and native aliases."""
@@ -1028,7 +958,8 @@ class MessageStore:
                      if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_ops'").fetchone() else None)
         if sent and lane != "send" or extension and lane != "extension":
             failure("operation_conflict", "Operation ID belongs to another write.")
-        self.db.execute("INSERT INTO sdk_bindings VALUES(?,?,?,?,?)", (key, op_id, lane, binding, self.now()))
+        self.db.execute("INSERT INTO sdk_bindings(robot,op_id,lane,binding,created) VALUES(?,?,?,?,?)",
+                        (key, op_id, lane, binding, self.now()))
 
     def claim_sequence(self, route, source_kind, source_id, op_id, requested=None, *, lane, binding, _within_transaction=False):
         """Reserve a source sequence under the same binding as its write ledger."""
@@ -1153,7 +1084,7 @@ class MessageStore:
                                           "attempts": [{"mode": mode, "state": "not_sent", "wire_attempts": 0}]}}
             self.db.execute("INSERT INTO operations VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                             (key[0], op_id, route.scene, route.target, binding, digest, seq, "reserved", now, now, json.dumps(delivery) if delivery else None, None))
-            self.record_delivery_audit(route.robot, op_id, lane="send", scene=route.scene, stage="reserved", state="reserved")
+            self.reserve_delivery(route.robot, op_id, lane="send", scene=route.scene)
             return self.operation(route.robot, op_id)
 
     def switch_passive(self, route, source, op_id, delivery):
@@ -1252,7 +1183,7 @@ class MessageStore:
                 result["native_stream"] = {"index": stream["index"], "id": stream.get("id"), "finished": False}
             self.db.execute("INSERT INTO operations VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                             (*key[:1], op_id, *key[1:], source, digest, seq, "reserved", now, now, json.dumps(result), None))
-            self.record_delivery_audit(route.robot, op_id, lane="send", scene=route.scene, stage="reserved", state="reserved")
+            self.reserve_delivery(route.robot, op_id, lane="send", scene=route.scene)
             return seq
 
 
@@ -1280,7 +1211,7 @@ class MessageStore:
                             (self.now(), json.dumps({"delivery": delivery}), robot_key(route.robot), op_id))
 
 
-    def prepare_attempt(self, route, source, op_id, *, continuation=False):
+    def prepare_attempt(self, route, source, op_id, *, continuation=False, repeated_frame=False):
         with self.transaction():
             now, robot = self.now(), robot_key(route.robot)
             if source:
@@ -1290,7 +1221,9 @@ class MessageStore:
             number = self.db.execute("SELECT coalesce(max(number),0)+1 FROM attempts WHERE robot=? AND op_id=?", (robot, op_id)).fetchone()[0]
             self.db.execute("INSERT INTO attempts VALUES(?,?,?,?,?,?,?)", (robot, op_id, number, route.scene, route.target, int(source is None and not continuation), now))
             self.db.execute("UPDATE operations SET state='in_flight',updated=? WHERE robot=? AND op_id=?", (now, robot, op_id))
-            audit_attempt = self.next_delivery_attempt(route.robot, op_id, "send")
+            audit_attempt = self.next_delivery_attempt(
+                route.robot, op_id, "send", count_retry=not continuation or repeated_frame,
+            )
             self.record_delivery_audit(route.robot, op_id, lane="send", scene=route.scene, stage="attempt", state="in_flight", attempt=audit_attempt)
 
     def mark_in_flight(self, robot, op_id):

@@ -65,6 +65,7 @@ class ExtensionStore:
                 self.messages.record_delivery_audit(
                     robot, op_id, lane="extension", stage="recovered", state=state, attempt=attempt,
                 )
+
     def prune(self):
         now = self.messages.now()
         self.db.execute("DELETE FROM extension_rates WHERE stamp<=?", (now - 60,))
@@ -101,15 +102,15 @@ class ExtensionStore:
                 "INSERT INTO extension_ops(robot,op_id,kind,binding,state,updated,result,error,context) VALUES(?,?,?,?,?,?,?,?,?)",
                 (*key, kind, binding, "reserved", self.messages.now(), None, None, context),
             )
-            self.messages.record_delivery_audit(robot, op_id, lane="extension", stage="reserved", state="reserved")
+            self.messages.reserve_delivery(robot, op_id, lane="extension")
         return True, None
 
-    def attempt(self, robot, op_id):
+    def attempt(self, robot, op_id, *, count_retry=True):
         with self.messages.transaction():
             row = self.db.execute("UPDATE extension_ops SET state='in_flight',updated=? WHERE robot=? AND op_id=? AND state IN ('reserved','in_flight')", (self.messages.now(), robot_key(robot), op_id))
             if row.rowcount != 1:
                 raise V2Error("operation_already_attempted", "This extension operation is no longer writable.", status=409)
-            attempt = self.messages.next_delivery_attempt(robot, op_id, "extension")
+            attempt = self.messages.next_delivery_attempt(robot, op_id, "extension", count_retry=count_retry)
             self.messages.record_delivery_audit(robot, op_id, lane="extension", stage="attempt", state="in_flight", attempt=attempt)
 
     def finish(self, robot, op_id, state, *, result=None, error=None):
@@ -141,18 +142,19 @@ class ExtensionStore:
             raise V2Error("invalid_limit", "Read at most 32 operation summaries.")
         key = robot_key(robot)
         rows = self.db.execute(
-            "SELECT op_id,kind,state,updated,error FROM extension_ops "
-            "WHERE robot=? ORDER BY (state='unknown') DESC,updated DESC,rowid DESC LIMIT ?", (key, limit)
+            "SELECT e.op_id,e.kind,e.state,e.updated,e.error,b.attempts,b.retries "
+            "FROM extension_ops e LEFT JOIN sdk_bindings b "
+            "ON b.robot=e.robot AND b.op_id=e.op_id AND b.lane='extension' "
+            "WHERE e.robot=? ORDER BY (e.state='unknown') DESC,e.updated DESC,e.rowid DESC LIMIT ?", (key, limit)
         )
         result = []
         for row in rows:
-            attempts = self.messages.delivery_attempts(key, row["op_id"], "extension")
             error = json.loads(row["error"]) if row["error"] else None
             result.append({"op_id": digest(row["op_id"]), "kind": row["kind"], "state": row["state"],
-                           "updated": row["updated"], "attempts": attempts,
-                           "retry_count": max(0, attempts - 1) if attempts is not None else None,
+                           "updated": row["updated"], "attempts": row["attempts"], "retry_count": row["retries"],
                            "error": self.messages._safe_delivery_error(error)})
         return result
+
     def operation(self, robot, op_id):
         row = self.db.execute("SELECT op_id,kind,state,updated,result,error,context FROM extension_ops WHERE robot=? AND op_id=?", (robot_key(robot), text_id(op_id))).fetchone()
         if not row:
@@ -259,7 +261,8 @@ class ExtensionStore:
             def prepare():
                 nonlocal attempted
                 before_send()
-                self.attempt(robot, op_id)
+                # Stream retries are already counted on the logical send.
+                self.attempt(robot, op_id, count_retry=kind != "stream_frame")
                 attempted = True
             response = await http.request(spec, before_send=prepare)
             received = True

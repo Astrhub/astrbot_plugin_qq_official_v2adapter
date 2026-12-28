@@ -93,6 +93,10 @@ async def test_native_fragments_share_real_id_sequence_and_one_quota(streaming, 
     assert all(b["msg_seq"] == 1 and b["msg_id"] == "msg-one" and "is_wakeup" not in b for b in bodies)
     assert s.store.db.execute("SELECT used FROM sources").fetchone()[0] == 1
     assert s.store.operation(chat.route.robot, "one-stream")["state"] == "sent"
+    audit = s.store.delivery_audit(chat.route.robot)
+    parent = next(op for op in audit["operations"] if op["lane"] == "send")
+    assert parent["attempts"] == 3 and parent["retry_count"] == 0
+    assert audit["retry_count_total"] == 0
     assert all(url == "https://api.bot.qq.com/v2/users/user-one/stream_messages" for method, url, _ in s.http.session.calls if url.endswith("stream_messages"))
 
 
@@ -158,12 +162,17 @@ async def test_missing_id_at_each_fragment_keeps_unknown(streaming, error_index)
 
 
 @pytest.mark.parametrize("status", ["401", "429"])
-async def test_definite_rejection_retry_uses_same_fragment(streaming, status):
+@pytest.mark.parametrize("frame", [0, 1, 2])
+async def test_definite_rejection_retry_uses_same_fragment(streaming, status, frame):
     s = streaming
     chat = s.observe()
-    s.modes[:] = [status, "ok"]
-    await s.core.send(chat.route, chains("one"), source=chat.source)
-    assert s.calls[0][1] == s.calls[1][1]
+    s.modes[:] = ["ok"] * frame + [status, "ok"]
+    await s.core.send(chat.route, chains("one", "two"), source=chat.source)
+    assert s.calls[frame][1] == s.calls[frame + 1][1]
+    audit = s.store.delivery_audit(chat.route.robot)
+    parent = next(op for op in audit["operations"] if op["lane"] == "send")
+    assert parent["attempts"] == 4 and parent["retry_count"] == 1
+    assert audit["retry_count_total"] == 1
     assert s.store.db.execute("SELECT used FROM sources").fetchone()[0] == 1
 
 
