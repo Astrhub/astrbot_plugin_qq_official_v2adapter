@@ -889,12 +889,15 @@ async def test_c2c_callback_obeys_friend_allowlist_and_host_admin_exemption(call
         event.cleanup_temporary_local_files()
 
 
-async def test_callback_ticket_capacity_isolated_by_appid_and_environment(callback_case):
+async def test_callback_ticket_capacity_isolated_by_appid_and_environment(callback_case, monkeypatch):
     import hashlib
 
     from v2.messaging.store import robot_key
     s, event, star, _ = callback_case
     owner, instance = s.owner, s.instance
+    callbacks_module = importlib.import_module(type(instance.extensions.callbacks).__module__)
+    assert callbacks_module.CALLBACK_TICKET_CAPACITY == 4096
+    monkeypatch.setattr(callbacks_module, "CALLBACK_TICKET_CAPACITY", 3)
     clock = [NOW]
     owner.messages.clock = lambda: clock[0]
     route = event.route
@@ -910,7 +913,7 @@ async def test_callback_ticket_capacity_isolated_by_appid_and_environment(callba
         owner.messages.db.executemany(
             "INSERT INTO callback_tickets VALUES(?,?,?,?,?,?,?)",
             ((hashlib.sha256(f"qv2cb.fixture-{i:04d}".encode()).hexdigest(), key,
-              stored["expires"], 0, 0, None, stored["body"]) for i in range(4095)),
+              stored["expires"], 0, 0, None, stored["body"]) for i in range(3)),
         )
     with pytest.raises(RuntimeError) as full:
         await star.button(event, label="满额")

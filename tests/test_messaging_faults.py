@@ -201,7 +201,7 @@ def test_malformed_nested_author_is_a_diagnosable_bad_chat(config, author):
 def test_p2_raw_inbox_migration_preserves_pending_and_acknowledged_records(tmp_path):
     import json
 
-    from v2.transport.inbox import RawInbox
+    from v2.transport.inbox import INBOX_SCHEMA_VERSION, RawInbox
     path = tmp_path / "transport.sqlite3"
     db = sqlite3.connect(path)
     db.execute("CREATE TABLE inbox(row_id INTEGER PRIMARY KEY, owner TEXT NOT NULL, event_id TEXT, body TEXT, received REAL NOT NULL, delivered REAL, size INTEGER NOT NULL DEFAULT 0, UNIQUE(owner,event_id))")
@@ -216,13 +216,13 @@ def test_p2_raw_inbox_migration_preserves_pending_and_acknowledged_records(tmp_p
         assert inbox.pending("owner")[0]["payload"] == chat_payload()
         assert inbox.diagnostics("owner") == {"pending": 1}
         assert inbox.db.execute("SELECT delivered FROM inbox WHERE row_id=2").fetchone()[0] == NOW
-        assert inbox.db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert inbox.db.execute("PRAGMA user_version").fetchone()[0] == INBOX_SCHEMA_VERSION
     finally:
         inbox.close()
 
 
 def test_p1_settings_migration_preserves_saved_applied_and_history(tmp_path):
-    from v2.settings import SettingsStore
+    from v2.settings import SETTINGS_SCHEMA_VERSION, SettingsStore
     path = tmp_path / "settings.sqlite3"
     settings = SettingsStore(path)
     settings.mutate("key", 0, "fixture", operation="save", patch={"title": "kept title"})
@@ -236,7 +236,7 @@ def test_p1_settings_migration_preserves_saved_applied_and_history(tmp_path):
     try:
         assert restored.get("key") == expected and restored.versions("key") == versions
         assert restored.db.execute("SELECT count(*) FROM command_bindings").fetchone()[0] == 0
-        assert restored.db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert restored.db.execute("PRAGMA user_version").fetchone()[0] == SETTINGS_SCHEMA_VERSION
     finally:
         restored.close()
 

@@ -6,8 +6,8 @@ import sqlite3
 import pytest
 from qq_v2_sdk import V2Error
 
-from v2.extensions.state import ExtensionStore
-from v2.messaging.store import MessageStore, robot_key
+from v2.extensions.state import EXTENSION_SCHEMA_VERSION, ExtensionStore
+from v2.messaging.store import MESSAGE_SCHEMA_VERSION, MessageStore, robot_key
 from v2.models import RobotKey, SessionRoute
 from v2.profiles.store import ProfileStore
 
@@ -36,7 +36,7 @@ def test_message_schema_upgrade_keeps_unknown_and_legacy_profile(tmp_path):
     upgraded = MessageStore(path)
     profiles = ProfileStore(tmp_path / "profiles.sqlite3")
     try:
-        assert upgraded.db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert upgraded.db.execute("PRAGMA user_version").fetchone()[0] == MESSAGE_SCHEMA_VERSION
         assert upgraded.operation(robot, "unknown")["state"] == "unknown"
         assert profiles.migrate_identities(upgraded) == 1
         assert profiles.get_member(robot, "group", "g", "001")["fields"]["nickname"]["value"] == "historical"
@@ -46,7 +46,7 @@ def test_message_schema_upgrade_keeps_unknown_and_legacy_profile(tmp_path):
         profiles.close()
         upgraded.close()
     db = sqlite3.connect(path)
-    db.execute("PRAGMA user_version=5")
+    db.execute(f"PRAGMA user_version={MESSAGE_SCHEMA_VERSION + 1}")
     db.commit()
     db.close()
     with pytest.raises(V2Error, match="schema"):
@@ -75,7 +75,7 @@ def test_v3_source_schema_adds_event_id_without_erasing_pending_operations(tmp_p
         db.close()
     upgraded = MessageStore(path)
     try:
-        assert upgraded.db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert upgraded.db.execute("PRAGMA user_version").fetchone()[0] == MESSAGE_SCHEMA_VERSION
         assert upgraded.db.execute("SELECT event_id FROM sources WHERE message_id='incoming'").fetchone()[0] is None
         assert upgraded.operation(robot, "pending")["state"] == "unknown"
     finally:
@@ -90,7 +90,7 @@ async def test_extension_v3_to_v4_adds_owned_tool_operations_without_erasing_unk
         extension.begin(robot, "legacy-unknown", "group_mute", "group:g/member:u")
         with messages.transaction():
             messages.db.execute("UPDATE extension_ops SET state='unknown' WHERE op_id='legacy-unknown'")
-        assert messages.db.execute("SELECT version FROM extension_schema").fetchone()[0] == 4
+        assert messages.db.execute("SELECT version FROM extension_schema").fetchone()[0] == EXTENSION_SCHEMA_VERSION
     finally:
         await extension.close()
         messages.close()
@@ -102,8 +102,8 @@ async def test_extension_v3_to_v4_adds_owned_tool_operations_without_erasing_unk
     reopened = MessageStore(path)
     upgraded = ExtensionStore(reopened)
     try:
-        assert reopened.db.execute("PRAGMA user_version").fetchone()[0] == 4
-        assert reopened.db.execute("SELECT version FROM extension_schema").fetchone()[0] == 4
+        assert reopened.db.execute("PRAGMA user_version").fetchone()[0] == MESSAGE_SCHEMA_VERSION
+        assert reopened.db.execute("SELECT version FROM extension_schema").fetchone()[0] == EXTENSION_SCHEMA_VERSION
         assert upgraded.operation(robot, "legacy-unknown")["state"] == "unknown"
         upgraded.claim_tool(robot, "tool-operation", "p", "g", "actor", "p:GroupMessage:g", "mute_members", {"members": ["u"]})
         assert upgraded.tool_owner(robot, "tool-operation", "p", "g", "actor", "p:GroupMessage:g") == "mute_members"
@@ -111,7 +111,7 @@ async def test_extension_v3_to_v4_adds_owned_tool_operations_without_erasing_unk
         await upgraded.close()
         reopened.close()
     db = sqlite3.connect(path)
-    db.execute("UPDATE extension_schema SET version=5")
+    db.execute(f"UPDATE extension_schema SET version={EXTENSION_SCHEMA_VERSION + 1}")
     db.commit()
     db.close()
     check = MessageStore(path)

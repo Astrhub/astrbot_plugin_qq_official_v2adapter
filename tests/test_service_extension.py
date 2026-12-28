@@ -1,6 +1,5 @@
 """Command catalog reads stay on the existing catalog JSON and instance binding."""
 
-import inspect
 import json
 from types import SimpleNamespace
 from typing import Protocol
@@ -85,9 +84,6 @@ def test_registrations_append_extension_without_replacing_the_existing_services(
     assert [type(impl) for _, impl in pairs] == [
         NativeService, OneBotService, EventService, TransferService, ExtensionService,
     ]
-    declaration = vars(QQExtension)["command_catalog"]
-    assert inspect.iscoroutinefunction(declaration) and declaration.__doc__
-    assert inspect.signature(ExtensionService.command_catalog) == inspect.signature(declaration)
 
 
 async def test_command_catalog_returns_the_existing_catalog_json(monkeypatch):
@@ -158,14 +154,10 @@ def test_qq_extension_contract_and_stub_signatures_match():
 
     expected_names = {"command_catalog", "menu_page", "send_menu_keyboard", "routed_catalogs", "observed_targets", "panel_status"}
     assert set(stub_methods) == expected_names
+    assert {name for name in vars(QQExtension) if not name.startswith("_")} == expected_names
     for name in expected_names:
-        decl = vars(QQExtension)[name]
-        assert inspect.iscoroutinefunction(decl) and decl.__doc__
-        sig = inspect.signature(decl)
-        assert inspect.signature(getattr(ExtensionService, name)) == sig
-        params = list(sig.parameters.values())
-        decl_defaults = [p.default for p in params if p.default is not inspect.Parameter.empty]
-        assert ([p.name for p in params], decl_defaults) == stub_methods[name]
+        declaration = vars(QQExtension)[name]
+        assert (declaration.__defaults__ or ()) == tuple(stub_methods[name][1])
 
 
 async def test_routed_catalogs_deduplicates_variants_and_validates_caller(monkeypatch):

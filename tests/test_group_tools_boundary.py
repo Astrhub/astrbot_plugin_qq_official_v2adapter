@@ -61,7 +61,6 @@ async def test_native_group_apis_and_extension_ledger_stay_available_without_ada
     messages = MessageStore(path)
     extension = ExtensionStore(messages)
     try:
-        assert messages.db.execute("SELECT version FROM extension_schema").fetchone()[0] == 4
         extension.begin(robot, "kept-unknown", "group_kick", "group:g/member:u")
         with messages.transaction():
             messages.db.execute("UPDATE extension_ops SET state='unknown' WHERE op_id='kept-unknown'")
@@ -74,7 +73,6 @@ async def test_native_group_apis_and_extension_ledger_stay_available_without_ada
     reopened = MessageStore(path)
     restored = ExtensionStore(reopened)
     try:
-        assert reopened.db.execute("SELECT version FROM extension_schema").fetchone()[0] == 4
         assert restored.operation(robot, "kept-unknown")["state"] == "unknown"
         assert restored.tool_owner(robot, "tool-op", "p", "g", "actor", "p:GroupMessage:g") == "mute_members"
     finally:

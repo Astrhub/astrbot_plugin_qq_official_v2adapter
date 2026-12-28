@@ -16,7 +16,7 @@ from v2 import PLATFORM_TYPE, PLUGIN_NAME
 from v2.client import V2Client
 from v2.event import V2MessageEvent
 from v2.messaging.convert import convert_chat
-from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore
+from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MESSAGE_SCHEMA_VERSION, MessageStore
 from v2.models import InstanceKey, SessionRoute
 
 READY_ID = "1234567890123456789"
@@ -327,6 +327,6 @@ def test_v4_upgrade_backfills_from_self_from_sent_operations(config, tmp_path):
         assert state.is_self_reference(chat.route, "REFIDX_bot-msg")
         assert not state.is_self_reference(chat.route, "REFIDX_incoming")
         assert not state.is_self_reference(chat.route, "REFIDX_mate-msg")
-        assert state.db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert state.db.execute("PRAGMA user_version").fetchone()[0] == MESSAGE_SCHEMA_VERSION
     finally:
         state.close()

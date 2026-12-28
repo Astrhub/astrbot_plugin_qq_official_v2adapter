@@ -10,6 +10,8 @@ from ..messaging.store import robot_key
 from ..models import text_id
 
 
+EXTENSION_SCHEMA_VERSION = 4
+
 class ExtensionStore:
     def __init__(self, messages, *, capacity=2048):
         self.messages, self.db, self.capacity = messages, messages.db, capacity
@@ -19,7 +21,7 @@ class ExtensionStore:
         self.closed = False
         self.storage_failed = False
         if self.db.execute("SELECT 1 FROM sqlite_master WHERE name='extension_schema'").fetchone():
-            if self.db.execute("SELECT version FROM extension_schema").fetchone()[0] not in (1, 2, 3, 4):
+            if self.db.execute("SELECT version FROM extension_schema").fetchone()[0] not in (1, 2, 3, EXTENSION_SCHEMA_VERSION):
                 raise V2Error("extension_state_corrupt", "Unsupported extension schema; nothing was reset.", status=503)
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS extension_schema (version INTEGER NOT NULL);
@@ -40,13 +42,13 @@ class ExtensionStore:
             columns = {row[1] for row in self.db.execute("PRAGMA table_info(extension_ops)")}
             if "context" not in columns:
                 self.db.execute("ALTER TABLE extension_ops ADD COLUMN context TEXT")
-            if self.db.execute("SELECT version FROM extension_schema").fetchone()[0] < 4:
+            if self.db.execute("SELECT version FROM extension_schema").fetchone()[0] < EXTENSION_SCHEMA_VERSION:
                 self.db.execute("""CREATE TABLE IF NOT EXISTS tool_ops(
                 robot TEXT NOT NULL, op_id TEXT NOT NULL, platform_id TEXT NOT NULL, scope TEXT NOT NULL,
                 actor TEXT NOT NULL, umo TEXT NOT NULL, kind TEXT NOT NULL, request_hash TEXT NOT NULL,
                 request TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY(robot,op_id))""")
                 self.db.execute("CREATE INDEX IF NOT EXISTS tool_ops_age ON tool_ops(created)")
-                self.db.execute("UPDATE extension_schema SET version=4")
+                self.db.execute(f"UPDATE extension_schema SET version={EXTENSION_SCHEMA_VERSION}")
         with self.messages.transaction():
             recovered = [
                 (row["robot"], row["op_id"], "unknown")

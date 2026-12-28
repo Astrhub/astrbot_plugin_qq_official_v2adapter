@@ -239,9 +239,11 @@ async def test_other_instance_fanout_cannot_evict_an_open_stream_source(runtime,
     try:
         stream = await transfers.begin_stream(ref, chat.route.scene, chat.route.target, use_fallback=True, markdown=False)
         await transfers.append_stream(ref, stream["task_id"], "still open")
-        for n in range(5000):
-            source = replace(chat.source, generation=peer.generation, route=route, message_id=str(n))
-            runtime.reference(peer, route, source, "busy-user", binding=binding)
+        peer_source = replace(chat.source, generation=peer.generation, route=route, message_id="peer-source")
+        peer_ref = runtime.reference(peer, route, peer_source, "busy-user", binding=binding)
+        with pytest.raises(V2Error) as foreign:
+            sending.store.check_source(chat.route, runtime.client(peer_ref)._source)
+        assert foreign.value.code == "identity_mismatch"
         result = await transfers.finish_stream(json.loads(json.dumps(ref)), stream["task_id"])
         assert result["state"] == "sent" and result["msg_seq"] == 1
         assert len(sending.calls) == 1 and sending.calls[0][1]["msg_id"] == chat.source.message_id

@@ -26,16 +26,17 @@ def accept_and_ack(inbox, owner, event_id):
 async def test_consumed_stream_exceeds_live_capacity_without_backpressure(receiver):
     owner, instance = receiver
     inbox = owner.inbox
+    inbox.max_rows = 8
     inbox.clock = lambda: NOW
     key = instance.identity.settings_key
-    for number in range(1030):
+    for number in range(12):
         payload = chat_payload(message_id=f"throughput-{number}")
         assert inbox.accept(key, RawEnvelope(payload, NOW))
         assert instance.consumer.step()
         event = instance._event_queue.get_nowait()
         event.cleanup_temporary_local_files()
         assert inbox.count(key) == 0
-    assert inbox.db.execute("SELECT count(*) FROM inbox WHERE body IS NULL").fetchone()[0] == 1030
+    assert inbox.db.execute("SELECT count(*) FROM inbox WHERE body IS NULL").fetchone()[0] == 12
     assert not inbox.accept(key, RawEnvelope(chat_payload(message_id="throughput-0"), NOW))
     assert not owner.delivery_slots.events
 

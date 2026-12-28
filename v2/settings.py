@@ -10,6 +10,8 @@ from qq_v2_sdk import V2Error
 
 from .models import SCENES
 
+SETTINGS_SCHEMA_VERSION = 2
+
 LAYERS = ("home", "plugin", "group", "detail")
 LAYOUT = {"page_size": 8, "columns": 2, "style": "plain", "show_description": True}
 EXTENSION_DEFAULTS = {
@@ -23,7 +25,7 @@ RUNTIME_EXTENSION_KEYS = frozenset({
     "typing_enabled", "panel_writes",
 })
 DEFAULTS = {
-    "schema_version": 2, "title": "机器人菜单", "extensions": copy.deepcopy(EXTENSION_DEFAULTS),
+    "schema_version": SETTINGS_SCHEMA_VERSION, "title": "机器人菜单", "extensions": copy.deepcopy(EXTENSION_DEFAULTS),
     "layout": {layer: dict(LAYOUT) for layer in LAYERS},
     "scene_overrides": {}, "node_overrides": {},
     "panels": {scene: {"mode": "default", "selected": []} for scene in SCENES},
@@ -59,10 +61,10 @@ def layout_check(value, *, partial=False):
 def validate_settings(value):
     value = known_fields(value, DEFAULTS)
     if isinstance(value, dict) and type(value.get("schema_version")) is int and value["schema_version"] == 1 and value.keys() == DEFAULTS.keys() - {"extensions"}:
-        value = {**copy.deepcopy(value), "schema_version": 2, "extensions": copy.deepcopy(EXTENSION_DEFAULTS)}
+        value = {**copy.deepcopy(value), "schema_version": SETTINGS_SCHEMA_VERSION, "extensions": copy.deepcopy(EXTENSION_DEFAULTS)}
     if not isinstance(value, dict) or value.keys() != DEFAULTS.keys():
         invalid("Required non-secret settings are missing.")
-    if type(value["schema_version"]) is not int or value["schema_version"] != 2:
+    if type(value["schema_version"]) is not int or value["schema_version"] != SETTINGS_SCHEMA_VERSION:
         invalid("Unsupported schema version.")
 
     options = known_fields(value["extensions"], EXTENSION_DEFAULTS)
@@ -160,11 +162,11 @@ class SettingsStore:
         self.db = sqlite3.connect(path, timeout=2)
         try:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1, 2):
+            if version not in (0, 1, SETTINGS_SCHEMA_VERSION):
                 raise V2Error("settings_corrupt", "Unsupported database version; data was not reset.", status=503)
             page_size = self.db.execute("PRAGMA page_size").fetchone()[0]
             self.db.execute(f"PRAGMA max_page_count={128 * 1024 * 1024 // page_size}")
-            self.db.executescript("""
+            self.db.executescript(f"""
                 CREATE TABLE IF NOT EXISTS settings (
                     key TEXT PRIMARY KEY, revision INTEGER NOT NULL,
                     draft TEXT NOT NULL, applied_revision INTEGER NOT NULL,
@@ -173,7 +175,7 @@ class SettingsStore:
                     key TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL,
                     PRIMARY KEY(key, revision));
                 CREATE TABLE IF NOT EXISTS command_bindings (settings_key TEXT, handler TEXT, binding TEXT, PRIMARY KEY(settings_key,handler));
-                PRAGMA user_version=2;
+                PRAGMA user_version={SETTINGS_SCHEMA_VERSION};
             """)
         except BaseException:
             self.db.close()

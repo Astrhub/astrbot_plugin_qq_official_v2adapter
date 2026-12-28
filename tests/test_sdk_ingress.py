@@ -13,7 +13,7 @@ from test_messaging_state import NOW, chat_payload
 
 from v2.client import ClientState
 from v2.messaging.convert import convert_chat
-from v2.transport.inbox import RawInbox
+from v2.transport.inbox import INBOX_SCHEMA_VERSION, RawInbox
 
 pytest_plugins = ("test_lifecycle", "test_messaging_delivery")
 
@@ -474,7 +474,7 @@ def test_schema3_raw_inbox_migrates_context_without_erasing_pending(tmp_path):
     db.close()
     inbox = RawInbox(path)
     try:
-        assert inbox.db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert inbox.db.execute("PRAGMA user_version").fetchone()[0] == INBOX_SCHEMA_VERSION
         pending = inbox.core_pending("owner")
         assert pending[0]["payload"]["d"] == "" and pending[0]["transport"] is None
         inbox.core_done("owner", pending[0]["receipt"])

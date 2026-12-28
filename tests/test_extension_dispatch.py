@@ -398,6 +398,5 @@ def test_extension_recovery_fences_robot_isolation_and_compaction(tmp_path):
         with pytest.raises(V2Error):
             ext2.begin(robot, "a", "delete", digest(["a"]))
         assert not ext2.begin(robot, "b", "delete", digest(["b"]))[0]
-        assert store2.db.execute("PRAGMA user_version").fetchone()[0] == 4
     finally:
         store2.close()

@@ -12,6 +12,8 @@ from qq_v2_sdk import V2Error
 from qq_v2_sdk.protocol import CHAT_EVENTS
 
 
+INBOX_SCHEMA_VERSION = 4
+
 class RawInbox:
     def __init__(self, path, *, max_rows=1024, max_bytes=64 * 1024 * 1024, max_tombstones=32768, clock=time.time):
         if type(max_tombstones) is not int or max_tombstones < 1:
@@ -35,7 +37,7 @@ class RawInbox:
         self.db.row_factory = sqlite3.Row
         try:
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1, 2, 3, 4):
+            if version not in (0, 1, 2, 3, INBOX_SCHEMA_VERSION):
                 raise V2Error("inbox_corrupt", "Unsupported raw inbox schema.", status=503)
             self.db.execute("PRAGMA synchronous=FULL")
             page_size = self.db.execute("PRAGMA page_size").fetchone()[0]
@@ -51,7 +53,7 @@ class RawInbox:
             if version < 3:
                 self.db.execute("ALTER TABLE inbox ADD COLUMN disposition TEXT NOT NULL DEFAULT 'pending'")
                 self.db.execute("ALTER TABLE inbox ADD COLUMN reason TEXT")
-            if version < 4:
+            if version < INBOX_SCHEMA_VERSION:
                 for name, definition in (
                     ("transport", "TEXT"), ("shard_index", "INTEGER"), ("shard_count", "INTEGER"),
                     ("session_id", "TEXT"), ("received_generation", "TEXT"),
@@ -59,7 +61,7 @@ class RawInbox:
                     ("core_error", "TEXT"),
                 ):
                     self.db.execute(f"ALTER TABLE inbox ADD COLUMN {name} {definition}")
-            self.db.execute("PRAGMA user_version=4")
+            self.db.execute(f"PRAGMA user_version={INBOX_SCHEMA_VERSION}")
             self.db.execute("CREATE INDEX IF NOT EXISTS inbox_live_owner ON inbox(owner) WHERE body IS NOT NULL")
             self.db.execute("CREATE INDEX IF NOT EXISTS inbox_delivered_age ON inbox(delivered,row_id) WHERE body IS NULL")
             self.db.execute("CREATE INDEX IF NOT EXISTS inbox_core_owner ON inbox(owner,core_state,row_id) WHERE body IS NOT NULL AND disposition='pending'")

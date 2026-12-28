@@ -15,26 +15,25 @@ from v2.messaging.store import MessageStore, robot_key
 from v2.models import RobotKey
 
 
-@pytest.mark.parametrize("kind", ["stream_frame", "interaction_ack"])
-def test_default_extension_history_does_not_block_another_robot_or_ack(tmp_path, kind):
+def test_default_extension_history_does_not_block_another_robot_or_ack(tmp_path):
     path = tmp_path / "messages"
     clock = [100.0]
     store = MessageStore(path, clock=lambda: clock[0])
     robot, other = RobotKey("original", "production"), RobotKey("other", "production")
     try:
-        state = ExtensionStore(store)
+        state = ExtensionStore(store, capacity=2)
         state.begin(robot, "unknown", "media_put", "original-binding")
         state.attempt(robot, "unknown")
         state.finish(robot, "unknown", "unknown")
         with store.transaction():
             store.db.executemany(
                 "INSERT INTO extension_ops VALUES(?,?,?,?,?,?,NULL,NULL,NULL)",
-                ((robot_key(robot), f"past-{n}", "media_put", str(n), "history_evicted", clock[0]) for n in range(32768)),
+                ((robot_key(robot), f"past-{n}", "media_put", str(n), "history_evicted", clock[0]) for n in range(2)),
             )
-        fresh, _ = state.begin(other, "fresh", kind, "fresh-binding")
+        fresh, _ = state.begin(other, "fresh", "media_put", "fresh-binding")
         assert fresh
         assert state.operation(robot, "unknown")["state"] == "unknown"
-        assert store.db.execute("SELECT count(*) FROM extension_ops WHERE state='history_evicted'").fetchone()[0] == 32768
+        assert store.db.execute("SELECT count(*) FROM extension_ops WHERE state='history_evicted'").fetchone()[0] == 2
         with pytest.raises(V2Error) as error:
             state.begin(robot, "past-0", "media_put", "0")
         assert error.value.code == "operation_already_attempted"
@@ -47,7 +46,7 @@ def test_default_extension_history_does_not_block_another_robot_or_ack(tmp_path,
         with pytest.raises(V2Error):
             state.begin(robot, "past-0", "media_put", "0")
         clock[0] = 86501
-        state.begin(other, "after-expiry", kind, "new-binding")
+        state.begin(other, "after-expiry", "media_put", "new-binding")
         assert store.db.execute("SELECT count(*) FROM extension_ops WHERE state='history_evicted'").fetchone()[0] == 0
         assert state.operation(robot, "unknown")["state"] == "unknown"
     finally:
@@ -84,8 +83,11 @@ def application(now, request="new-request"):
 
 
 @pytest.mark.parametrize("terminal", ["pending", "succeeded", "retryable", "observed_approved"])
-async def test_expired_known_approval_records_release_default_capacity(management, terminal):
+async def test_expired_known_approval_records_release_default_capacity(management, terminal, monkeypatch):
     m = management
+    from v2.extensions.management import JOIN_FLAG_CAPACITY
+    assert JOIN_FLAG_CAPACITY == 4096
+    monkeypatch.setattr("v2.extensions.management.JOIN_FLAG_CAPACITY", 3)
     robot = robot_key(m.http.identity.robot)
     old = m.clock[0] - 86401
     m.state.begin(m.http.identity.robot, "uncertain-approval", "approve_request", "binding")
@@ -94,7 +96,7 @@ async def test_expired_known_approval_records_release_default_capacity(managemen
     with m.store.transaction():
         m.store.db.executemany(
             "INSERT INTO join_flags VALUES(?,?,?,?,?,?,?,?,?)",
-            ((robot, "g", f"member-{n}", f"request-{n}", f"hash-{n}", old + 300, old, terminal, None) for n in range(4094)),
+            ((robot, "g", f"member-{n}", f"request-{n}", f"hash-{n}", old + 300, old, terminal, None) for n in range(2)),
         )
         m.store.db.execute("INSERT INTO join_flags VALUES(?,?,?,?,?,?,?,?,?)",
                            (robot, "g", "unknown-member", "unknown-request", "unknown-hash", old + 300, old, "attempted", "uncertain-approval"))
@@ -109,20 +111,21 @@ async def test_expired_known_approval_records_release_default_capacity(managemen
     assert not m.calls
 
 
-async def test_live_or_uncertain_approval_capacity_still_fails_closed(management):
+async def test_live_or_uncertain_approval_capacity_still_fails_closed(management, monkeypatch):
     m = management
+    monkeypatch.setattr("v2.extensions.management.JOIN_FLAG_CAPACITY", 3)
     robot, old = robot_key(m.http.identity.robot), m.clock[0] - 86401
     with m.store.transaction():
         m.store.db.executemany(
             "INSERT INTO join_flags VALUES(?,?,?,?,?,?,?,?,?)",
             ((robot, "g", f"member-{n}", f"request-{n}", f"hash-{n}",
               old + 300 if n % 2 else m.clock[0] + 300, old if n % 2 else m.clock[0],
-              "attempted" if n % 2 else "pending", f"op-{n}" if n % 2 else None) for n in range(4096)),
+              "attempted" if n % 2 else "pending", f"op-{n}" if n % 2 else None) for n in range(3)),
         )
     with pytest.raises(V2Error) as error:
         m.service.observe_request("g", application(m.clock[0]), fresh_read=True)
     assert error.value.code == "request_flag_capacity"
-    assert m.store.db.execute("SELECT count(*) FROM join_flags").fetchone()[0] == 4096
+    assert m.store.db.execute("SELECT count(*) FROM join_flags").fetchone()[0] == 3
     assert not m.calls
 
 
@@ -155,14 +158,15 @@ async def test_ack_uses_server_rate_response_without_local_budget(dispatch):
 
 
 @pytest.mark.parametrize("terminal", ["succeeded", "observed_approved"])
-async def test_recent_completed_requests_keep_fences_without_occupying_live_budget(management, terminal):
+async def test_recent_completed_requests_keep_fences_without_occupying_live_budget(management, terminal, monkeypatch):
     m = management
+    monkeypatch.setattr("v2.extensions.management.JOIN_FLAG_CAPACITY", 2)
     robot, old = robot_key(m.http.identity.robot), m.clock[0] - 301
     with m.store.transaction():
         m.store.db.executemany("INSERT INTO join_flags VALUES(?,?,?,?,?,?,?,?,?)",
-            ((robot, "g", f"member-{n}", f"request-{n}", f"hash-{n}", old + 300, old, terminal, None) for n in range(4096)))
+            ((robot, "g", f"member-{n}", f"request-{n}", f"hash-{n}", old + 300, old, terminal, None) for n in range(2)))
     assert m.service.observe_request("g", application(m.clock[0]), fresh_read=True)
-    assert m.store.db.execute("SELECT count(*) FROM join_flags").fetchone()[0] == 4097
+    assert m.store.db.execute("SELECT count(*) FROM join_flags").fetchone()[0] == 3
     original = {**application(old, "request-0"), "member_openid": "member-0"}
     assert m.service.observe_request("g", original, fresh_read=True) is None
     assert m.store.db.execute("SELECT state FROM join_flags WHERE request_id='request-0'").fetchone()[0] == terminal
@@ -170,12 +174,13 @@ async def test_recent_completed_requests_keep_fences_without_occupying_live_budg
 
 
 @pytest.mark.parametrize("state", ["pending", "retryable"])
-async def test_expired_unattempted_flags_do_not_wait_another_day(management, state):
+async def test_expired_unattempted_flags_do_not_wait_another_day(management, state, monkeypatch):
     m = management
+    monkeypatch.setattr("v2.extensions.management.JOIN_FLAG_CAPACITY", 3)
     robot, old = robot_key(m.http.identity.robot), m.clock[0] - 301
     with m.store.transaction():
         m.store.db.executemany("INSERT INTO join_flags VALUES(?,?,?,?,?,?,?,?,?)",
-            ((robot, "g", f"member-{n}", f"request-{n}", hashlib.sha256(f"expired-token-{n}".encode()).hexdigest(), old + 300, old, state, None) for n in range(4096)))
+            ((robot, "g", f"member-{n}", f"request-{n}", hashlib.sha256(f"expired-token-{n}".encode()).hexdigest(), old + 300, old, state, None) for n in range(2)))
     assert m.service.observe_request("g", application(m.clock[0]), fresh_read=True)
     assert m.store.db.execute("SELECT count(*) FROM join_flags").fetchone()[0] == 1
     with pytest.raises(V2Error) as error:

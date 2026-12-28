@@ -15,6 +15,8 @@ from ..messaging.cards import portable_keyboard
 from ..messaging.store import robot_key
 from ..models import SessionRoute, text_id
 
+KEYBOARD_TICKET_CAPACITY = 4096
+
 MENU_NAVIGATE_HANDLER = "qq-v2-menu-navigate"
 
 
@@ -67,7 +69,7 @@ class TicketStore:
         token = "qv2." + secrets.token_urlsafe(24)
         with self.store.transaction():
             self.store.db.execute("DELETE FROM keyboard_tickets WHERE expires<=?", (self.store.now(),))
-            if self.store.db.execute("SELECT count(*) FROM keyboard_tickets").fetchone()[0] >= 4096:
+            if self.store.db.execute("SELECT count(*) FROM keyboard_tickets").fetchone()[0] >= KEYBOARD_TICKET_CAPACITY:
                 raise V2Error("ticket_capacity", "Keyboard tickets reached their bounded capacity.", status=429)
             self.store.db.execute("INSERT INTO keyboard_tickets VALUES(?,?,?,?,?)", (hashlib.sha256(token.encode()).hexdigest(), robot_key(route.robot), expires, 0, json.dumps(body)))
         return token

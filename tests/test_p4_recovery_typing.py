@@ -14,10 +14,10 @@ from test_streaming import streaming as streaming
 from v2.commands import binding_fingerprint
 from v2.extensions.state import ExtensionStore
 from v2.messaging.convert import convert_chat
-from v2.messaging.store import MessageStore, robot_key
+from v2.messaging.store import MESSAGE_SCHEMA_VERSION, MessageStore, robot_key
 from v2.messaging.typing import TypingCore
 from v2.models import InstanceKey
-from v2.settings import DEFAULTS, SettingsStore
+from v2.settings import DEFAULTS, SETTINGS_SCHEMA_VERSION, SettingsStore
 
 
 def test_real_host_partial_binding_and_unknown_callables_do_not_execute():
@@ -53,13 +53,13 @@ def test_p3_state_upgrade_keeps_unknown_charges_and_rejects_forward_schema(tmp_p
     store.db.commit()
     store.close()
     restored = MessageStore(path, clock=lambda: NOW)
-    assert restored.db.execute("PRAGMA user_version").fetchone()[0] == 4
+    assert restored.db.execute("PRAGMA user_version").fetchone()[0] == MESSAGE_SCHEMA_VERSION
     assert restored.operation(identity.robot, "legacy-operation")["state"] == "unknown"
     assert restored.db.execute("SELECT used FROM sources").fetchone()[0] == 1
     assert restored.db.execute("SELECT count(*) FROM charges").fetchone()[0] > 0
     with pytest.raises(V2Error):
         restored.reserve(chat.route, chat.source, "binding", "legacy-operation")
-    restored.db.execute("PRAGMA user_version=5")
+    restored.db.execute(f"PRAGMA user_version={MESSAGE_SCHEMA_VERSION + 1}")
     restored.db.commit()
     restored.close()
     with pytest.raises(V2Error) as error:
@@ -67,7 +67,7 @@ def test_p3_state_upgrade_keeps_unknown_charges_and_rejects_forward_schema(tmp_p
     assert error.value.code == "message_state_corrupt"
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT state FROM operations").fetchone()[0] == "unknown"
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert db.execute("PRAGMA user_version").fetchone()[0] == MESSAGE_SCHEMA_VERSION + 1
 
 
 def test_legacy_settings_normalize_without_losing_selections_or_history(tmp_path):
@@ -82,7 +82,7 @@ def test_legacy_settings_normalize_without_losing_selections_or_history(tmp_path
         store.db.execute("INSERT INTO settings VALUES(?,?,?,?,?,?)", ("key", 3, body, 3, body, "legacy"))
         store.db.execute("INSERT INTO versions VALUES(?,?,?)", ("key", 3, body))
     current = store.get("key")
-    assert current["revision"] == 3 and current["draft"]["schema_version"] == 2
+    assert current["revision"] == 3 and current["draft"]["schema_version"] == SETTINGS_SCHEMA_VERSION
     assert current["draft"]["panels"]["group"]["selected"] == ["real-handler"]
     assert not current["applied"]["extensions"]["panel_writes"]
     assert store.versions("key") == [3]
