@@ -159,3 +159,37 @@ async def test_confirmed_stream_result_survives_generator_cleanup_failure(stream
     assert result["cleanup_error"] == "generator_close_failed" and "private" not in str(result)
     assert s.store.operation(chat.route.robot, "sent-with-warning")["state"] == "sent"
     assert not s.core.tasks and len(s.calls) == 2
+@pytest.mark.parametrize("slot", [0, 1, 2])
+async def test_stream_timeouts_at_every_fragment_remain_unknown(streaming, slot):
+    s = streaming
+    chat = s.observe()
+    deadline = asyncio.timeout(None)
+    s.core.timeout_factory = lambda seconds: deadline
+    s.modes[:] = ["ok"] * slot + ["wait"]
+    task = asyncio.create_task(s.core.send(chat.route, chains("first", "second"), source=chat.source, operation_id="timeout-stream"))
+    await asyncio.wait_for(s.entered.wait(), 2)
+    deadline.reschedule(asyncio.get_running_loop().time() - 1)
+    with pytest.raises(V2Error) as error:
+        await task
+    assert error.value.phase == "result_unknown"
+    assert s.store.operation(chat.route.robot, "timeout-stream")["state"] == "unknown"
+    assert len(s.calls) == slot + 1 and not s.core.tasks
+
+
+async def test_stream_generation_rotation_stops_continuations(streaming):
+    s = streaming
+    chat = s.observe()
+    def rotated():
+        raise V2Error("stale_generation", "Fixture rotated.")
+    async def changed():
+        yield from_here("first")
+        s.sender.guard = rotated
+        yield from_here("second")
+    def from_here(text):
+        from astrbot.core.message.components import Plain
+        from astrbot.core.message.message_event_result import MessageChain
+        return MessageChain([Plain(text)])
+    with pytest.raises(V2Error) as error:
+        await s.core.send(chat.route, changed(), source=chat.source, operation_id="rotated")
+    assert error.value.code == "stale_generation" and error.value.phase == "result_unknown"
+    assert len(s.calls) == 1

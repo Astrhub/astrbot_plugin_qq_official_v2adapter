@@ -143,3 +143,26 @@ async def test_control_profile_api_requires_admin(monkeypatch, tmp_path):
     payload = parse(response)
     assert response.status_code == 403 and payload["code"] == "management_auth_required"
     store.close()
+@pytest.mark.parametrize("broken", [None, "closed", "sqlite_unreadable", "malformed_fields"])
+def test_profile_find_known_members_preserves_group_scope_and_storage_fault_checks(tmp_path, broken):
+    robot = RobotKey("app")
+    profiles = ProfileStore(tmp_path / "profiles.sqlite3", clock=lambda: 10000)
+    try:
+        profiles.merge(robot, "group", "g", "u", {"nickname": "Repeated"}, source="chat_history", as_of=9999)
+        profiles.merge(robot, "group", "g", "v", {"nickname": "Repeated"}, source="chat_history", as_of=9998)
+        profiles.merge(robot, "group", "other", "x", {"nickname": "Repeated"}, source="chat_history", as_of=9998)
+        if broken is None:
+            found = profiles.find_known_members(robot, "g", "Repeated")
+            assert {item["member_openid"] for item in found["candidates"]} == {"u", "v"}
+            return
+        if broken == "closed":
+            profiles.close()
+        elif broken == "sqlite_unreadable":
+            profiles.db.close()
+        else:
+            profiles.db.execute("UPDATE profiles SET fields='[]' WHERE subject='u'")
+        with pytest.raises(V2Error) as fault:
+            profiles.find_known_members(robot, "g", "Missing")
+        assert fault.value.code == ("service_stopped" if broken == "closed" else "profile_storage_unavailable")
+    finally:
+        profiles.close()

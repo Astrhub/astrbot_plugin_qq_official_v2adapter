@@ -4,12 +4,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 from astrbot.core.platform import PlatformMetadata
-from qq_v2_sdk import V2Error
+from qq_v2_sdk import RawEnvelope, V2Error
 from support.delivery_fixtures import streaming as streaming
 
+from support.payloads import chat_payload
 from v2.client import V2Client
 from v2.event import V2MessageEvent
 from v2.messaging.typing import TypingCore
+from v2.messaging.convert import convert_chat
 
 
 @pytest.fixture
@@ -101,11 +103,13 @@ async def test_automatic_typing_reads_current_setting_and_keeps_source_and_lease
     assert len(t.wire.calls) == 1
     assert t.wire.store.db.execute("SELECT used FROM sources").fetchone()[0] == 1
 
+    with pytest.raises(V2Error):
+        await t.core.start(event.route, None)
 
 @pytest.mark.parametrize("failure,code", [
     ("stopped", "service_stopped"), ("generation", "stale_generation"),
     ("source", "passive_source_required"), ("permission", "permission_denied"),
-    ("network", "network_failure"),
+    ("network", "network_failure"), ("ambiguous", None),
 ])
 async def test_enabled_automatic_typing_propagates_errors(typing_events, monkeypatch, failure, code):
     t = typing_events
@@ -117,15 +121,30 @@ async def test_enabled_automatic_typing_propagates_errors(typing_events, monkeyp
         await t.client.close()
     elif failure == "source":
         event.bot._source = None
+    elif failure == "ambiguous":
+        t.wire.modes[:] = ["ambiguous"]
     else:
         async def failed_request(*args, **kwargs):
             raise V2Error(code, "fixture", status=403 if failure == "permission" else 503)
         monkeypatch.setattr(t.wire.http, "request", failed_request)
     with pytest.raises(V2Error) as error:
-        await event.send_typing()
-    assert error.value.code == code
+        if failure == "ambiguous":
+            await t.core.start(event.route, event.bot._source)
+        else:
+            await event.send_typing()
+    if code is not None:
+        assert error.value.code == code
+    if failure == "ambiguous":
+        assert error.value.business_code == 50055001 and error.value.phase == "result_unknown"
     await event.stop_typing()
-    assert not t.core.jobs and not t.wire.calls
+    assert not t.core.jobs
+    if failure == "ambiguous":
+        from v2.extensions.state import digest
+        op_id = "typing-" + digest([event.route.encode(), event.bot._source.message_id, None])
+        assert t.wire.store.db.execute("SELECT used FROM sources").fetchone()[0] == 1
+        assert t.wire.store.operation(event.route.robot, op_id)["state"] == "unknown"
+    else:
+        assert not t.wire.calls
 
 
 @pytest.mark.parametrize("cancel_via", ["caller", "stop_hook"])
@@ -314,3 +333,130 @@ async def test_typing_wire_401_refresh_sends_once_and_succeeds(typing_events, mo
     op_id = "typing-" + digest([chat.route.encode(), chat.source.message_id, None])
     assert t.wire.store.operation(chat.route.robot, op_id)["state"] == "sent"
     assert t.wire.store.db.execute("SELECT count(*) FROM attempts").fetchone()[0] == 2
+
+
+async def test_typing_expiry_after_token_wait_keeps_not_sent(typing_events, monkeypatch):
+    from qq_v2_sdk import RawEnvelope
+    from support.payloads import chat_payload
+    from v2.extensions.state import digest
+    from v2.messaging.convert import convert_chat
+
+    t = typing_events
+    t.settings["typing_enabled"] = True
+    chat = t.wire.observe()
+    original = t.wire.http.token
+
+    async def slow_token(**kwargs):
+        token = await original(**kwargs)
+        t.wire.clock[0] += 10
+        return token
+
+    monkeypatch.setattr(t.wire.http, "token", slow_token)
+    with pytest.raises(V2Error) as error:
+        await t.core.start(chat.route, chat.source, seconds=10)
+    assert error.value.code == "typing_expired" and error.value.phase == "not_sent"
+    assert not t.wire.calls
+    op_id = "typing-" + digest([chat.route.encode(), chat.source.message_id, None])
+    assert t.wire.store.operation(chat.route.robot, op_id)["state"] == "not_sent"
+    assert t.wire.store.db.execute("SELECT used FROM sources").fetchone()[0] == 0
+
+    async def failing_token(**kwargs):
+        raise V2Error("network_failure", "token unreachable", status=503, phase="result_unknown")
+
+    monkeypatch.setattr(t.wire.http, "token", failing_token)
+    chat2 = convert_chat(t.wire.sender.identity, RawEnvelope(chat_payload("C2C_MESSAGE_CREATE", message_id="msg-two"), t.wire.clock[0]))
+    t.wire.store.observe(chat2)
+    with pytest.raises(V2Error) as token_error:
+        await t.core.start(chat2.route, chat2.source, seconds=10)
+    assert token_error.value.code == "network_failure" and token_error.value.phase == "not_sent"
+    assert not t.wire.calls
+    op_id2 = "typing-" + digest([chat2.route.encode(), chat2.source.message_id, None])
+    assert t.wire.store.operation(chat2.route.robot, op_id2)["state"] == "not_sent"
+    assert t.wire.store.db.execute("SELECT coalesce(sum(used),0) FROM sources").fetchone()[0] == 0
+    assert t.wire.store.db.execute("SELECT count(*) FROM attempts").fetchone()[0] == 0
+
+
+async def test_typing_is_one_passive_notification_with_no_fabricated_id(streaming):
+    s = streaming
+    typing = TypingCore(s.sender, settings=lambda: {"typing_enabled": True})
+    chat = s.observe()
+    try:
+        result = await typing.start(chat.route, chat.source, seconds=10)
+        assert result["kind"] == "typing" and "message_id" not in result
+        assert s.calls[0][1]["input_notify"] == {"input_type": 1, "input_second": 10}
+        assert s.calls[0][1]["msg_type"] == 6 and s.calls[0][1]["msg_id"] == "msg-one"
+        await typing.stop(chat.route, source=chat.source)
+        await typing.start(chat.route, chat.source, seconds=10)
+        assert len(s.calls) == 1 and s.store.db.execute("SELECT used FROM sources").fetchone()[0] == 1
+        with pytest.raises(V2Error):
+            await typing.start(chat.route, None)
+    finally:
+        await typing.close()
+    assert not typing.jobs
+
+
+async def test_typing_checks_fixed_deadline_after_token_wait(streaming, monkeypatch):
+    s = streaming
+    typing = TypingCore(s.sender, settings=lambda: {"typing_enabled": True})
+    chat = s.observe()
+    original = s.http.token
+
+    async def slow_token(**kwargs):
+        token = await original(**kwargs)
+        s.clock[0] += 10
+        return token
+
+    monkeypatch.setattr(s.http, "token", slow_token)
+    try:
+        with pytest.raises(V2Error) as error:
+            await typing.start(chat.route, chat.source, seconds=10)
+        assert error.value.code == "typing_expired" and error.value.phase == "not_sent" and not s.calls
+        assert s.store.db.execute("SELECT used FROM sources").fetchone()[0] == 0
+        from v2.extensions.state import digest
+        op_id = "typing-" + digest([chat.route.encode(), chat.source.message_id, None])
+        assert s.store.operation(chat.route.robot, op_id)["state"] == "not_sent"
+        async def failing_token(**kwargs):
+            raise V2Error("network_failure", "token unreachable", status=503, phase="result_unknown")
+
+        monkeypatch.setattr(s.http, "token", failing_token)
+        chat2 = convert_chat(s.sender.identity, RawEnvelope(chat_payload("C2C_MESSAGE_CREATE", message_id="msg-two"), s.clock[0]))
+        s.store.observe(chat2)
+        with pytest.raises(V2Error) as token_error:
+            await typing.start(chat2.route, chat2.source, seconds=10)
+        assert token_error.value.code == "network_failure" and token_error.value.phase == "not_sent"
+        assert not s.calls
+        op_id2 = "typing-" + digest([chat2.route.encode(), chat2.source.message_id, None])
+        assert s.store.operation(chat2.route.robot, op_id2)["state"] == "not_sent"
+        assert s.store.db.execute("SELECT coalesce(sum(used),0) FROM sources").fetchone()[0] == 0
+        assert s.store.db.execute("SELECT count(*) FROM attempts").fetchone()[0] == 0
+    finally:
+        await typing.close()
+
+
+async def test_typing_stop_cancels_owned_wire_and_preserves_unknown(streaming):
+    s = streaming
+    typing = TypingCore(s.sender, settings=lambda: {"typing_enabled": True})
+    chat = s.observe()
+    s.modes[:] = ["wait"]
+    task = asyncio.create_task(typing.start(chat.route, chat.source))
+    await asyncio.wait_for(s.entered.wait(), 2)
+    await typing.close()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not typing.jobs and len(s.calls) == 1
+    assert s.store.db.execute("SELECT state FROM operations").fetchone()[0] == "unknown"
+
+
+async def test_typing_ambiguous_business_failure_does_not_refund(streaming):
+    s = streaming
+    chat = s.observe()
+    s.modes[:] = ["ambiguous"]
+    typing = TypingCore(s.sender, settings=lambda: {"typing_enabled": True})
+    try:
+        with pytest.raises(V2Error) as error:
+            await typing.start(chat.route, chat.source)
+        assert error.value.business_code == 50055001 and error.value.phase == "result_unknown"
+        assert s.store.db.execute("SELECT used FROM sources").fetchone()[0] == 1
+        assert s.store.db.execute("SELECT state FROM operations").fetchone()[0] == "unknown"
+    finally:
+        await typing.close()

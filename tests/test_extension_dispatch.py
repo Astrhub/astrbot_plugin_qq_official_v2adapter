@@ -1,18 +1,23 @@
 import asyncio
+import sqlite3
 import json
 from types import SimpleNamespace
 
 import pytest
 from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
-from qq_v2_sdk import RawEnvelope
+from qq_v2_sdk import RawEnvelope, V2Error
 from support.interaction_fixtures import authorization_notice, interaction
 from support.host_harness import plugin_module as plugin_module
 from support.delivery_fixtures import accept
 from support.delivery_fixtures import receiver as receiver
 from support.payloads import NOW
 from support.extension_fixtures import dispatch as dispatch
+from support.delivery_fixtures import streaming as streaming
+from v2.extensions.state import ExtensionStore
 from support.extension_fixtures import settle
+from v2.messaging.store import MessageStore, robot_key
+from v2.models import InstanceKey, RobotKey
 
 
 async def test_ack_lane_preempts_backpressure_and_uses_inner_id_without_chat_identity(dispatch):
@@ -351,3 +356,57 @@ def test_extension_recovery_fences_robot_isolation_and_compaction(tmp_path):
         assert not ext2.begin(robot, "b", "delete", digest(["b"]))[0]
     finally:
         store2.close()
+def test_extension_lanes_recovery_and_secret_free_fences(tmp_path, config):
+    identity = InstanceKey.from_config(config)
+    store = MessageStore(tmp_path / "messages", clock=lambda: NOW)
+    state = ExtensionStore(store, capacity=1)
+    state.begin(identity.robot, "ordinary", "management", "digest")
+    state.attempt(identity.robot, "ordinary")
+    state.begin(identity.robot, "priority", "interaction_ack", "digest")
+    state.attempt(identity.robot, "priority")
+    state2 = ExtensionStore(store, capacity=1)
+    assert state2.operation(identity.robot, "ordinary")["state"] == "unknown"
+    assert state2.operation(identity.robot, "priority")["state"] == "unknown"
+    with pytest.raises(V2Error):
+        state2.begin(identity.robot, "ordinary", "management", "digest")
+    store.close()
+async def test_extension_disk_error_after_wire_stops_new_mutations(streaming, monkeypatch):
+    from qq_v2_sdk import RequestSpec
+    s = streaming
+    def unavailable(*args, **kwargs):
+        raise sqlite3.OperationalError("fixture disk failure")
+    monkeypatch.setattr(s.state, "finish", unavailable)
+    spec = RequestSpec("production", "POST", "/channels/c/messages", json_body={"content": "fixture"})
+    with pytest.raises(V2Error) as error:
+        await s.state.execute(s.http, spec, op_id="disk-failure", kind="fixture")
+    assert error.value.code == "extension_storage_unavailable" and error.value.phase == "result_unknown"
+    assert s.state.operation(s.http.identity.robot, "disk-failure")["state"] == "in_flight"
+    with pytest.raises(V2Error):
+        await s.state.execute(s.http, spec, op_id="another", kind="fixture")
+    assert len(s.calls) == 1
+async def test_ack_uses_server_rate_response_without_local_budget(dispatch):
+    s = dispatch
+    clock = [s.owner.messages.now()]
+    s.owner.messages.clock = lambda: clock[0]
+    robot = s.service.robot
+    other = robot_key(RobotKey("another-app", "production"))
+    with s.owner.messages.transaction():
+        s.owner.messages.db.executemany("INSERT INTO extension_rates VALUES(?,?,?)",
+            [(robot, "interaction_ack", clock[0])] * 49 + [(other, "interaction_ack", clock[0])] * 50)
+    for number in (50, 51):
+        if number == 51:
+            s.modes.append("server_429")
+        payload = interaction(s.config, kind=12, interaction_id=f"ack-{number}", event_id=f"event-{number}")
+        assert s.service.accept(payload, clock[0])
+        await settle(s)
+    assert s.calls == [("PUT", "/interactions/ack-50", {"code": 0}),
+                       ("PUT", "/interactions/ack-51", {"code": 0})]
+    record = next(row for row in s.service.records() if row["metadata"]["interaction_id"] == "ack-51")
+    assert record["ack"] == "rejected" and record["business"] == "not_executed"
+    assert record["error"]["code"] == "qq_rate_limited"
+    assert record["error"]["business_code"] == 50002
+    assert record["error"]["retry_after"] == "3" and record["error"]["trace_id"] == "ack-rate-trace"
+    clock[0] += 1.01
+    assert s.service.accept(interaction(s.config, kind=12, interaction_id="next-window", event_id="next-event"), clock[0])
+    await settle(s)
+    assert s.calls[-1] == ("PUT", "/interactions/next-window", {"code": 0}) and len(s.calls) == 3

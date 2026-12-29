@@ -3,7 +3,7 @@ import base64
 from dataclasses import replace
 
 import pytest
-from astrbot.core.message.components import Plain
+from astrbot.core.message.components import Json, Plain
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.platform.astrbot_message import AstrBotMessage, MessageMember
 from astrbot.core.platform.message_session import MessageSession
@@ -63,6 +63,18 @@ async def test_standard_and_legacy_sessions_send_to_observed_actual_http_target(
     assert sending.calls == [(path, {"content": "active", **({"msg_type": 0} if name in {"GROUP_MESSAGE_CREATE", "C2C_MESSAGE_CREATE"} else {})})]
     assert sending.http.session.calls[-1][1] == "https://api.bot.qq.com" + (path.replace("same:id/one", "same%3Aid%2Fone"))
     assert sending.store.db.execute("SELECT source FROM operations").fetchone()[0] is None
+
+
+async def test_bound_session_card_send_preserves_keyboard_without_chat_identity(sending, adapter):
+    chat, _ = sending.observe()
+    card = {"msg_type": 2, "markdown": {"content": "## active card"}, "keyboard": {"id": "fixture-template"}}
+    await adapter.send_by_session(
+        MessageSession("test-v2", MessageType.GROUP_MESSAGE, chat.route.encode()),
+        MessageChain([Json(card)]),
+    )
+    body = sending.calls[0][1]
+    assert body["msg_type"] == 2 and body["markdown"] == card["markdown"]
+    assert body["keyboard"] == card["keyboard"] and "msg_id" not in body and "event_id" not in body
 
 
 async def test_serialized_isolated_session_resolves_observed_member_after_another_sender(sending, adapter):

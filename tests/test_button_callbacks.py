@@ -5,6 +5,7 @@ import functools
 import importlib
 import json
 import secrets
+from types import SimpleNamespace
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Protocol
@@ -18,6 +19,7 @@ from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.pipeline.whitelist_check.stage import WhitelistCheckStage
 from astrbot.core.star.base import Star
 from astrbot.core.star.star import star_map, star_registry
+from astrbot.core.star.filter.button_action import ButtonActionFilter
 from astrbot.core.star.star_handler import star_handlers_registry
 from astrbot.core.utils.plugin_scope import plugin_scope
 from qq_v2_sdk import V2Error
@@ -29,6 +31,7 @@ from support.media_fixtures import media as media
 from support.delivery_fixtures import accept
 from support.delivery_fixtures import receiver as receiver
 from support.payloads import NOW
+from v2.commands import binding_fingerprint
 from transport_assembly import MappedSession, upstream
 
 
@@ -974,3 +977,28 @@ def test_command_handler_fingerprint_stability_and_const_change():
                                                         for value in fn2.__code__.co_consts))
     handler.handler = functools.partial(fn2, inst_obj)
     assert binding_fingerprint(plugin, handler, [], []) != before
+def test_real_host_partial_binding_and_unknown_callables_do_not_execute():
+    class Owner:
+        def __repr__(self):
+            raise AssertionError("private state must not be represented")
+    owner = Owner()
+    plugin = SimpleNamespace(name="fixture", star_cls=owner)
+    def function(self, event):
+        raise AssertionError("not executable during collection")
+    handler = SimpleNamespace(handler=function, handler_module_path="fixture", handler_full_name="fixture.command")
+    original = binding_fingerprint(plugin, handler, [], [])
+    handler.handler = functools.partial(function, owner)
+    assert binding_fingerprint(plugin, handler, [], []) == original
+    for unsafe in [functools.partial(function, object()), functools.partial(function, owner, token="private"), lambda: None]:
+        handler.handler = unsafe
+        if isinstance(unsafe, functools.partial):
+            assert binding_fingerprint(plugin, handler, [], []) is None
+        else:
+            assert binding_fingerprint(plugin, handler, [], []) != original
+def test_owned_button_uses_button_action_filter(plugin_module):
+    assert any(
+        handler.handler_module_path == plugin_module.__name__
+        and handler.handler_name == "owned_button"
+        and any(isinstance(item, ButtonActionFilter) for item in handler.event_filters)
+        for handler in star_handlers_registry
+    )

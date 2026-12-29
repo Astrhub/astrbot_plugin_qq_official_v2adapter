@@ -39,15 +39,16 @@ CI 仅在 `main.py`、`api.py`、`v2`、`contract`、依赖或类型检查配置
 
 | 主题 | 重点测试 |
 | --- | --- |
-| 装配与生命周期 | `test_assembly.py`, `test_lifecycle.py`, `test_connection_settings.py` |
-| 网关与收件箱 | `test_transport_receive.py`, `test_gateway_shards.py`, `test_shard_supervision.py`, `test_inbox_capacity.py` |
+| 装配与生命周期 | `test_assembly.py`, `test_lifecycle.py`, `test_connection_settings.py`, `test_onboarding.py` |
+| 网关与收件箱 | `test_transport_receive.py`, `test_gateway_shards.py`, `test_shard_supervision.py`, `test_inbox_capacity.py`, `inbox_assembly.py` 的全宿主收件箱冒烟 |
 | 插件服务与独立消费方 | `test_service_runtime.py`、`test_service_native.py`、`test_service_events.py`、`test_service_transfers.py`；`test_assembly.py` 通过 `services_assembly.py` 装配消费插件 |
 | 平台事件与 SDK | `test_sdk_ingress.py`（含入站消息写入历史记录时的 `Reply.time`） |
-| 消息与来源 | `test_messaging_delivery.py`, `test_messaging_faults.py`, `test_reply_fallback.py`, `test_streaming.py` |
-| 媒体 | `test_media_contract.py`, `test_media_boundary.py`, `test_media_faults.py`, `test_media_upload.py` |
-| 互动与管理 | `test_button_callbacks.py`, `test_extension_dispatch.py`, `test_management.py`, `test_group_tools_boundary.py` |
+| 消息、来源与流式 | `test_messaging_delivery.py`, `test_messaging_faults.py`, `test_reply_fallback.py`, `test_streaming.py`, `test_session_compat.py`, `test_session_fallback.py` |
+| 存储迁移与状态策略 | `test_store_migrations.py`, `test_message_state_policy.py`, `test_operation_history.py`, `test_source_expiry.py` |
+| 互动、资料库与管理 | `test_button_callbacks.py`, `test_extension_dispatch.py`, `test_management.py`, `test_profile_policy.py` |
+| 帮助、菜单与面板 | `test_messaging_help_panels.py`, `test_messaging_wakeup.py`, `test_panel_ledger.py`, `test_panel_resilience.py` |
 | 进程内 OneBot 兼容 | `test_sdk_compat_dispatch.py`, `test_onebot_config_instances.py`, `test_sdk_onebot_profiles.py` |
-| Pages | `test_page.py`（单个 Node 进程检查 API 状态、扫码轮询和事件订阅对话框）、`test_panel_ledger.py`、`test_panel_resilience.py`、`test_web_api.py` |
+| Pages 与控制 API | `test_page.py`（单个 Node 进程检查 API 状态、扫码轮询和事件订阅对话框）、`test_web_api.py` |
 
 Vue 控制页面的源码在 `dash/`，正式构建产物是单文件页面 `pages/control/index.html`。修改 `dash/` 后执行：
 

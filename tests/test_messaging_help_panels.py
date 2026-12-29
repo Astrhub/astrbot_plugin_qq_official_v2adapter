@@ -4,10 +4,17 @@ from types import SimpleNamespace
 
 import pytest
 from qq_v2_sdk import V2Error
+from support.handler_fixtures import HandlerList
+from support.host_harness import plugin_module as plugin_module
+from support.service_fixtures import bind, publish, runtime
 from support.panel_fixtures import enable
 from support.panel_fixtures import panel_env as panel_env
 from support.settings_fixtures import fixtures
 
+from v2 import PLUGIN_NAME
+from v2.messaging.convert import ReplySource
+from v2.models import SessionRoute
+from v2.services.extension import ExtensionService
 from v2.commands import PANEL_MENU_ID, collect_catalog
 from v2.help import node_token, render_help, text_link
 from v2.messaging.store import robot_key
@@ -457,3 +464,143 @@ async def test_export_panel_snapshot_blockers_auth_and_standalone_menu_pins(pane
     event.send = send_async
     await deliver_navigation_menu(e.owner, event, {"node_command": "/v2menu", "command": "/v2menu kb home 0", "actor": "u1"}, FakeTickets())
     assert sent and 'show="plugin"' in sent[-1]
+def test_catalog_marks_no_handler_as_menu_entry():
+    handlers, plugins, add, _, _ = fixtures()
+    add("v2menu", module="data.plugins.provider.main", method="menu")
+    plugins["data.plugins.provider.main"].name = PLUGIN_NAME
+    add("extra", module="data.plugins.ext.main", method="menu")
+    plugins["data.plugins.ext.main"].name = "astrbot_plugin_qq_official_v2extensions"
+    add("plain", module="data.plugins.other.main", method="menu")
+    plugins["data.plugins.other.main"].name = "other-plugin"
+    catalog = collect_catalog({"wake_prefix": ["/"]}, "group", handlers=handlers, plugins=plugins)
+    assert not any(node["menu_entry"] for node in catalog["nodes"])
+    assert catalog["panel_menu"]["command"] == "/v2menu"
+    assert "/v2menu system 0" in render_help(catalog, DEFAULTS, "home 0")["text"]
+
+def _menu_service(host, monkeypatch, settings, configs, *, bindings=None):
+    handlers, plugins, _, _, _ = fixtures()
+    for module, plugin in plugins.items():
+        plugin.module_path = module
+        plugin.plugin_id = "fixture-catalog:" + module
+    monkeypatch.setattr("v2.commands.star_handlers_registry", HandlerList(handlers))
+    seen = {}
+
+    def get_config(umo=None):
+        seen["umo"] = umo
+        return configs(umo)
+
+    def get(key):
+        seen["key"] = key
+        return {"applied": copy.deepcopy(settings)}
+
+    def command_bindings(key):
+        seen["bindings"] = key
+        return dict(bindings or {})
+
+    host.owner.context.get_config = get_config
+    stars = list(host.owner.context.get_all_stars())
+    host.owner.context.get_all_stars = lambda: [*stars, *plugins.values()]
+    host.owner.store = type("Store", (), {"get": staticmethod(get), "command_bindings": staticmethod(command_bindings)})()
+    host.owner.panels = None
+    return ExtensionService(host), handlers, plugins, seen
+
+
+def _expected(handlers, plugins, settings, query, *, admin, markdown=False):
+    catalog = collect_catalog({"wake_prefix": ["/"], "admins_id": ["user-one"]}, "group", handlers=handlers, plugins=plugins)
+    return {"text": render_help(catalog, copy.deepcopy(settings), query, admin=admin, markdown=markdown)["text"], "markdown": markdown}
+
+
+async def test_menu_page_admin_comes_from_the_verified_source(monkeypatch):
+    host, client = runtime()
+    meta, consumer = publish(host)
+    token = await bind(host, meta, consumer)
+    origin = "p:GroupMessage:group-one"
+
+    def configs(umo=None):
+        admins = ["user-one"] if umo == origin else []
+        return {"wake_prefix": ["/"], "admins_id": admins}
+
+    service, handlers, plugins, seen = _menu_service(host, monkeypatch, DEFAULTS, configs)
+    ref = {"platform_id": "p", "generation": client.identity.generation, "owner_token": token}
+    plain = await service.menu_page(ref, "group", "system", {"unified_msg_origin": origin})
+    assert plain == _expected(handlers, plugins, DEFAULTS, "system", admin=False)
+    assert seen == {"umo": origin, "key": client.identity.settings_key}
+    route = SessionRoute(client.identity.robot, "group", "group-one", "user-one")
+    source = ReplySource(route, client.identity.generation, "message", "dispatch", None, "index", 100, 101)
+    binding = host.binding({"owner_token": token})
+    admin_ref = host.reference(client.identity, route, source, "user-one", binding=binding)
+    other_ref = host.reference(client.identity, route, source, "other-user", binding=binding)
+    admin_page = await service.menu_page(admin_ref, "group", "system", {"unified_msg_origin": origin})
+    assert admin_page != plain
+    assert admin_page == _expected(handlers, plugins, DEFAULTS, "system", admin=True)
+    other_page = await service.menu_page(other_ref, "group", "system", {"unified_msg_origin": origin})
+    assert other_page == _expected(handlers, plugins, DEFAULTS, "system", admin=False)
+    default_page = await service.menu_page(admin_ref, "group", "system", {})
+    assert default_page == _expected(handlers, plugins, DEFAULTS, "system", admin=False)
+    markdown = await service.menu_page(admin_ref, "group", "md system", {"unified_msg_origin": origin})
+    assert markdown == _expected(handlers, plugins, DEFAULTS, "system", admin=True, markdown=True)
+    forced = await service.menu_page(admin_ref, "group", "md system", {"unified_msg_origin": origin, "plain": True})
+    assert forced == _expected(handlers, plugins, DEFAULTS, "system", admin=True, markdown=False)
+
+
+async def test_menu_page_rejects_keyboard_unbound_stale_and_self_reported_admin(monkeypatch):
+    host, client = runtime()
+    meta, consumer = publish(host)
+    token = await bind(host, meta, consumer)
+
+    def configs(umo=None):
+        return {"wake_prefix": ["/"], "admins_id": []}
+
+    service, _, _, seen = _menu_service(host, monkeypatch, DEFAULTS, configs)
+    ref = {"platform_id": "p", "generation": client.identity.generation, "owner_token": token}
+    with pytest.raises(V2Error) as keyboard:
+        await service.menu_page(ref, "group", "kb system", {"unified_msg_origin": "p:GroupMessage:group-one"})
+    assert keyboard.value.code == "invalid_params"
+    assert "key" not in seen
+    def reject_keyboard(*args, **kwargs):
+        raise AssertionError("menu_page must not issue a keyboard")
+
+    monkeypatch.setattr("v2.extensions.keyboard.make_keyboard", reject_keyboard)
+    await service.menu_page(ref, "group", "system")
+    with pytest.raises(V2Error) as missing:
+        await service.menu_page({"platform_id": "p", "generation": client.identity.generation}, "group", "")
+    assert missing.value.code == "stale_owner"
+    with pytest.raises(V2Error) as stale:
+        await service.menu_page({**ref, "generation": "previous"}, "group", "")
+    assert stale.value.code == "stale_generation"
+    with pytest.raises(V2Error) as claimed:
+        await service.menu_page(ref, "group", "system", {"admin": True})
+    assert claimed.value.code == "invalid_params"
+    with pytest.raises(V2Error) as flag:
+        await service.menu_page(ref, "group", "", {"plain": 1})
+    assert flag.value.code == "invalid_params"
+    with pytest.raises(V2Error) as query:
+        await service.menu_page(ref, "group", None)
+    assert query.value.code == "invalid_params"
+    route = SessionRoute(client.identity.robot, "group", "group-one", "user-one")
+    source = ReplySource(route, client.identity.generation, "message", "dispatch", None, "index", 100, 101)
+    signed = host.reference(client.identity, route, source, "user-one", binding=host.binding({"owner_token": token}))
+    with pytest.raises(V2Error) as scene:
+        await service.menu_page(signed, "c2c", "system")
+    assert scene.value.code == "stale_source"
+
+
+async def test_menu_page_filters_custom_pins_without_panel_service(monkeypatch):
+    host, client = runtime()
+    meta, consumer = publish(host)
+    token = await bind(host, meta, consumer)
+    handlers, plugins, _, _, _ = fixtures()
+    catalog = collect_catalog({"wake_prefix": ["/"]}, "group", handlers=handlers, plugins=plugins)
+    plugin_node = next(n for n in catalog["nodes"] if n["name"] == "plugin")
+    sys_node = next(n for n in catalog["nodes"] if n["system"] and not n["group"])
+    settings = copy.deepcopy(DEFAULTS)
+    settings["panels"]["group"] = {"mode": "custom", "selected": [plugin_node["id"], sys_node["id"]]}
+
+    service, _, _, seen = _menu_service(
+        host, monkeypatch, settings, lambda umo=None: {"wake_prefix": ["/"], "admins_id": []},
+        bindings={plugin_node["id"]: plugin_node["binding"], sys_node["id"]: "stale-binding"},
+    )
+    ref = {"platform_id": "p", "generation": client.identity.generation, "owner_token": token}
+    home = await service.menu_page(ref, "group", "home 0")
+    assert seen["bindings"] == client.identity.settings_key
+    assert "\nplugin\n" in home["text"] and "\nhelp\n" not in home["text"]

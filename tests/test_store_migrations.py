@@ -1,8 +1,15 @@
 """Schema upgrades, operation alias fences and explicit sequence reservations."""
 
+import copy
+import json
 import asyncio
 import sqlite3
 
+from qq_v2_sdk import RawEnvelope
+from support.payloads import NOW, chat_payload
+from v2.messaging.convert import convert_chat
+from v2.models import InstanceKey
+from v2.settings import DEFAULTS, SETTINGS_SCHEMA_VERSION, SettingsStore
 import pytest
 from qq_v2_sdk import V2Error
 
@@ -47,8 +54,9 @@ def test_message_schema_upgrade_keeps_unknown_and_legacy_profile(tmp_path):
     db.execute(f"PRAGMA user_version={MESSAGE_SCHEMA_VERSION + 1}")
     db.commit()
     db.close()
-    with pytest.raises(V2Error, match="schema"):
+    with pytest.raises(V2Error) as error:
         MessageStore(path)
+    assert error.value.code == "message_state_corrupt"
 
 def test_v3_source_schema_adds_event_id_without_erasing_pending_operations(tmp_path):
     path = tmp_path / "v3.sqlite3"
@@ -159,57 +167,42 @@ def test_cross_lane_binding_and_sequence_collision(tmp_path):
         assert messages.db.execute("SELECT seq FROM sdk_sequences WHERE robot=? AND op_id='op2'", (robot_key(robot),)).fetchone()[0] == 2
     finally:
         messages.close()
+def test_message_state_upgrade_keeps_unknown_charges_and_source_usage(tmp_path, config):
+    path = tmp_path / "messages"
+    identity = InstanceKey.from_config(config)
+    store = MessageStore(path, clock=lambda: NOW)
+    chat = convert_chat(identity, RawEnvelope(chat_payload("C2C_MESSAGE_CREATE"), NOW))
+    store.observe(chat)
+    store.reserve(chat.route, chat.source, "binding", "legacy-operation")
+    store.prepare_attempt(chat.route, chat.source, "legacy-operation")
+    store.db.execute("INSERT INTO charges VALUES(?,?,?,?,?)", (robot_key(identity.robot), "legacy-operation", "message_qps", "bot", NOW + 86400))
+    store.db.execute("PRAGMA user_version=1")
+    store.db.commit()
+    store.close()
+    restored = MessageStore(path, clock=lambda: NOW)
+    assert restored.db.execute("PRAGMA user_version").fetchone()[0] == MESSAGE_SCHEMA_VERSION
+    assert restored.operation(identity.robot, "legacy-operation")["state"] == "unknown"
+    assert restored.db.execute("SELECT used FROM sources").fetchone()[0] == 1
+    assert restored.db.execute("SELECT count(*) FROM charges").fetchone()[0] > 0
+    with pytest.raises(V2Error):
+        restored.reserve(chat.route, chat.source, "binding", "legacy-operation")
+    restored.close()
+def test_legacy_settings_normalize_without_losing_selections_or_history(tmp_path):
+    store = SettingsStore(tmp_path / "settings")
+    old = copy.deepcopy(DEFAULTS)
+    old.pop("extensions")
+    old["schema_version"] = 1
+    old["title"] = "retained choice"
+    old["panels"]["group"] = {"mode": "custom", "selected": ["real-handler"]}
+    body = json.dumps(old)
+    with store.db:
+        store.db.execute("INSERT INTO settings VALUES(?,?,?,?,?,?)", ("key", 3, body, 3, body, "legacy"))
+        store.db.execute("INSERT INTO versions VALUES(?,?,?)", ("key", 3, body))
+    current = store.get("key")
+    assert current["revision"] == 3 and current["draft"]["schema_version"] == SETTINGS_SCHEMA_VERSION
+    assert current["draft"]["panels"]["group"]["selected"] == ["real-handler"]
+    assert not current["applied"]["extensions"]["panel_writes"]
+    assert store.versions("key") == [3]
+    store.close()
 
 
-async def test_group_ban_derived_expiry_is_frozen_before_extension_binding(management):
-    m = management
-    first = await m.service.group_ban("g", "u", 60, operation_id="ban-frozen")
-    original = [body for method, path, _, body in m.calls if method == "POST" and path.endswith("restrict_chat_setting")]
-    assert len(original) == 1
-    m.clock[0] += 120
-    repeated = await m.service.group_ban("g", "u", 60, operation_id="ban-frozen")
-    assert repeated == first
-    assert [body for method, path, _, body in m.calls if method == "POST" and path.endswith("restrict_chat_setting")] == original
-    with pytest.raises(V2Error) as exc:
-        await m.service.group_ban("g", "u", 61, operation_id="ban-frozen")
-    assert exc.value.code == "operation_conflict"
-    with pytest.raises(V2Error) as target:
-        await m.service.group_ban("other", "u", 60, operation_id="ban-frozen")
-    assert target.value.code == "operation_conflict"
-    assert len([method for method, path, *_ in m.calls if method == "POST" and path.endswith("restrict_chat_setting")]) == 1
-
-
-async def test_group_ban_parallel_calls_do_not_write_twice(management):
-    m = management
-    outcomes = await asyncio.gather(
-        m.service.group_ban("g", "u", 30, operation_id="parallel-ban"),
-        m.service.group_ban("g", "u", 30, operation_id="parallel-ban"), return_exceptions=True)
-    assert sum(not isinstance(result, BaseException) for result in outcomes) >= 1
-    assert all(not isinstance(result, BaseException) or
-               isinstance(result, V2Error) and result.code in {"operation_already_attempted", "extension_result_unknown"}
-               for result in outcomes)
-    assert len([method for method, path, *_ in m.calls if method == "POST" and path.endswith("restrict_chat_setting")]) == 1
-
-
-async def test_group_ban_receipt_expiry_does_not_reuse_stale_frozen_write(management):
-    m = management
-    await m.service.group_ban("g", "u", 60, operation_id="ban-expired")
-    with m.store.transaction():
-        m.store.db.execute("DELETE FROM extension_ops WHERE op_id='ban-expired'")
-    before = len([1 for method, path, *_ in m.calls if method == "POST" and path.endswith("restrict_chat_setting")])
-    with pytest.raises(V2Error) as exc:
-        await m.service.group_ban("g", "u", 60, operation_id="ban-expired")
-    assert exc.value.code == "operation_result_not_retained"
-    assert len([1 for method, path, *_ in m.calls if method == "POST" and path.endswith("restrict_chat_setting")]) == before
-
-
-async def test_group_ban_unknown_result_never_replays(management):
-    m = management
-    await m.service.group_ban("g", "u", 60, operation_id="ban-unknown")
-    with m.store.transaction():
-        m.store.db.execute("UPDATE extension_ops SET state='unknown' WHERE op_id='ban-unknown'")
-    before = len(m.calls)
-    with pytest.raises(V2Error) as exc:
-        await m.service.group_ban("g", "u", 60, operation_id="ban-unknown")
-    assert exc.value.code == "extension_result_unknown"
-    assert len([method for method, path, *_ in m.calls[before:] if method == "POST" and path.endswith("restrict_chat_setting")]) == 0

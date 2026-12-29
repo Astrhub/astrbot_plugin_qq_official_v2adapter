@@ -19,6 +19,8 @@ from support.media_fixtures import sending_core
 
 from v2.client import NativeView, V2Client
 from v2.extensions.management import NATIVE_ACTIONS
+from v2.extensions.state import ExtensionStore
+from v2.messaging.store import MessageStore
 from v2.models import InstanceKey, RobotKey
 from v2.services.native import NativeService, OneBotService, QQNative, QQOneBot
 
@@ -302,3 +304,47 @@ async def test_live_objects_and_nonfinite_numbers_cannot_cross_either_service():
     with pytest.raises(V2Error) as bad_onebot:
         await OneBotService(runtime).call_action(runtime.ref, "get_login_info", {})
     assert bad_native.value.code == bad_onebot.value.code == "invalid_service_result"
+
+
+async def test_native_group_apis_and_extension_ledger_stay_available_without_adapter_llm_tools(tmp_path):
+    required = {
+        "group_info",
+        "group_member",
+        "get_group_member_list",
+        "group_mutes",
+        "set_group_restrict_chat_setting",
+        "group_kick",
+        "batch_remove_group_members",
+        "get_group_member_blacklist",
+        "set_group_member_blacklist",
+        "get_group_join_requests",
+        "approve_group_join_request",
+        "get_join_approval_strategies",
+        "extension_status",
+        "capabilities",
+    }
+    assert required <= set(vars(QQNative))
+    assert all(callable(getattr(NativeService, name, None)) for name in required)
+
+    path = tmp_path / "messages.sqlite3"
+    robot = RobotKey("app")
+    messages = MessageStore(path)
+    extension = ExtensionStore(messages)
+    try:
+        extension.begin(robot, "kept-unknown", "group_kick", "group:g/member:u")
+        with messages.transaction():
+            messages.db.execute("UPDATE extension_ops SET state='unknown' WHERE op_id='kept-unknown'")
+        extension.claim_tool(robot, "tool-op", "p", "g", "actor", "p:GroupMessage:g", "mute_members", {"members": ["u"]})
+        assert extension.tool_owner(robot, "tool-op", "p", "g", "actor", "p:GroupMessage:g") == "mute_members"
+    finally:
+        await extension.close()
+        messages.close()
+
+    reopened = MessageStore(path)
+    restored = ExtensionStore(reopened)
+    try:
+        assert restored.operation(robot, "kept-unknown")["state"] == "unknown"
+        assert restored.tool_owner(robot, "tool-op", "p", "g", "actor", "p:GroupMessage:g") == "mute_members"
+    finally:
+        await restored.close()
+        reopened.close()
