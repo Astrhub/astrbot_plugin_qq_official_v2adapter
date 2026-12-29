@@ -6,9 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from qq_v2_sdk import V2Error
-from test_messaging_state import NOW
-
-pytest_plugins = ("test_lifecycle", "test_messaging_delivery")
+from support.payloads import NOW
 
 
 def interaction(instance, kind, identifier):

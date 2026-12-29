@@ -8,11 +8,8 @@ from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.platform.message_session import MessageSession
 from astrbot.core.platform.message_type import MessageType
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_interactions import interaction
-from test_media_upload import media as media
-from test_messaging_send import sending as sending
-from test_messaging_state import NOW, chat_payload
-from test_session_compat import adapter as adapter
+from support.interaction_fixtures import interaction
+from support.payloads import NOW, chat_payload
 
 from v2.media.types import MediaInput
 from v2.messaging.convert import convert_chat

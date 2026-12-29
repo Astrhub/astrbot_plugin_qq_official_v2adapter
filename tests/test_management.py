@@ -1,74 +1,12 @@
 import asyncio
-from types import SimpleNamespace
 
+import hashlib
+from datetime import UTC, datetime
 import pytest
-from aiohttp import web
 from qq_v2_sdk import V2Error
-from qq_v2_sdk.transport.http import HTTPTransport
-from test_messaging_state import NOW
 from transport_assembly import MappedSession, upstream
 
-from v2.extensions.state import ExtensionStore
-from v2.messaging.store import MessageStore, robot_key
-from v2.models import InstanceKey
-
-
-@pytest.fixture
-async def management(config, tmp_path):
-    from v2.extensions.management import Management
-    identity = InstanceKey.from_config(config)
-    clock, calls, modes = [NOW], [], []
-    store = MessageStore(tmp_path / "state", clock=lambda: clock[0])
-    state = ExtensionStore(store)
-    async def handle(request):
-        if request.path == "/app/getAppAccessToken":
-            return web.json_response({"access_token": "management-fixture", "expires_in": 7200})
-        assert request.headers["Authorization"] == "QQBot management-fixture"
-        if request.method == "DELETE" and "/messages/" in request.path:
-            calls.append((request.method, request.path, dict(request.query), None))
-            if modes and modes[0] == "delete_unknown":
-                return web.json_response({"code": 50000}, status=500)
-            return web.Response(status=204)
-        body = await request.json() if request.can_read_body else None
-        calls.append((request.method, request.path, dict(request.query), body))
-        if modes and modes[0] == "denied":
-            return web.json_response({"code": 11253})
-        if modes and modes[0] == "admin_denied" and not request.path.endswith("bot_state"):
-            return web.json_response({"code": 11282})
-        if request.path.endswith("bot_state"):
-            return web.json_response({"member_openid": "real-bot", "member_role": "admin", "allow_proactive_msg": False})
-        if request.path.endswith("restrict_chat_setting"):
-            return web.json_response({"members": [{"member_openid": "u", "mute_expire_at": "2027-01-15T09:00:00+08:00"}], "global_rule": {"mode": "none"}} if request.method == "GET" else {})
-        if request.path.endswith("batch_remove_members"):
-            return web.json_response({} if modes and modes[0] == "malformed" else {"remove_members_result": "success"})
-        if "/approval_join_request/" in request.path:
-            return web.json_response({})
-        if request.path.endswith("join_request_list"):
-            return web.json_response({"list": [{"member_openid": "u", "join_request_id": "actual-request", "apply_at": "2027-01-15T08:00:00+08:00", "apply_source": "self_apply"}], "next_cursor": ""})
-        if request.path.endswith("members") and request.path.startswith("/v2"):
-            cursor = request.query.get("cursor", "")
-            return web.json_response({"members": [{"member_openid": "u" if not cursor else "v", "username": "same name", "member_role": "member", "bot": False}],
-                                      "next_cursor": "repeat" if modes and modes[0] == "cycle" else "opaque &+" if not cursor else ""})
-        if "/members/" in request.path:
-            return web.json_response({"member_openid": "u", "username": "actual name", "member_role": "member", "bot": False})
-        if request.path == "/v2/generate_url_link":
-            return web.json_response({"data": {"url": "https://qun.qq.com/qunpro/robot/qunshare?robot_appid=real"}})
-        if request.path == "/users/@me":
-            return web.json_response({"id": "actual-bot-id", "username": "actual-bot-name", "bot": True})
-        if request.path.endswith("/info"):
-            return web.json_response({"group_openid": "g", "group_name": "actual-group", "group_member_num": 2,
-                                      "owner_openid": "owner-openid", "owner_union_openid": "owner-union"})
-        raise AssertionError(request.path)
-    async with upstream(handle) as base:
-        http = HTTPTransport(identity, config["secret"], session_factory=lambda: MappedSession(base))
-        service = Management(identity, http, state, store)
-        try:
-            yield SimpleNamespace(service=service, calls=calls, modes=modes, clock=clock, store=store, state=state, http=http)
-        finally:
-            await service.close()
-            await state.close()
-            await http.close()
-            store.close()
+from v2.messaging.store import robot_key
 
 
 async def test_complete_members_query_cursor_and_no_chat_identity_pollution(management):
@@ -420,3 +358,136 @@ async def test_bot_state_optional_admin_permissions_are_validated(management):
         assert error.value.code == "invalid_management_response"
     m.service.invalidate_bot_state("never-cached")
     assert "never-cached" not in m.service._role_epoch
+def application(now, request="new-request"):
+    return {"member_openid": "new-member", "join_request_id": request,
+            "apply_at": datetime.fromtimestamp(now, UTC).isoformat(), "apply_source": "self_apply"}
+
+
+@pytest.mark.parametrize("terminal", ["pending", "succeeded", "retryable", "observed_approved"])
+async def test_expired_known_approval_records_release_default_capacity(management, terminal, monkeypatch):
+    m = management
+    from v2.extensions.management import JOIN_FLAG_CAPACITY
+    assert JOIN_FLAG_CAPACITY == 4096
+    monkeypatch.setattr("v2.extensions.management.JOIN_FLAG_CAPACITY", 3)
+    robot = robot_key(m.http.identity.robot)
+    old = m.clock[0] - 86401
+    m.state.begin(m.http.identity.robot, "uncertain-approval", "approve_request", "binding")
+    m.state.attempt(m.http.identity.robot, "uncertain-approval")
+    m.state.finish(m.http.identity.robot, "uncertain-approval", "unknown")
+    with m.store.transaction():
+        m.store.db.executemany(
+            "INSERT INTO join_flags VALUES(?,?,?,?,?,?,?,?,?)",
+            ((robot, "g", f"member-{n}", f"request-{n}", f"hash-{n}", old + 300, old, terminal, None) for n in range(2)),
+        )
+        m.store.db.execute("INSERT INTO join_flags VALUES(?,?,?,?,?,?,?,?,?)",
+                           (robot, "g", "unknown-member", "unknown-request", "unknown-hash", old + 300, old, "attempted", "uncertain-approval"))
+        m.store.db.execute("INSERT INTO join_flags VALUES(?,?,?,?,?,?,?,?,?)",
+                           (robot, "g", "live-member", "live-request", "live-hash", m.clock[0] + 300, m.clock[0], "pending", None))
+    flag = m.service.observe_request("g", application(m.clock[0]), fresh_read=True)
+    assert isinstance(flag, str) and flag
+    remaining = {(row[0], row[1]) for row in m.store.db.execute("SELECT member,state FROM join_flags")}
+    assert remaining == {("unknown-member", "attempted"), ("live-member", "pending"), ("new-member", "pending")}
+    assert m.state.operation(m.http.identity.robot, "uncertain-approval")["state"] == "unknown"
+    assert m.store.db.execute("SELECT count(*) FROM identities").fetchone()[0] == 0
+    assert not m.calls
+
+
+async def test_live_or_uncertain_approval_capacity_still_fails_closed(management, monkeypatch):
+    m = management
+    monkeypatch.setattr("v2.extensions.management.JOIN_FLAG_CAPACITY", 3)
+    robot, old = robot_key(m.http.identity.robot), m.clock[0] - 86401
+    with m.store.transaction():
+        m.store.db.executemany(
+            "INSERT INTO join_flags VALUES(?,?,?,?,?,?,?,?,?)",
+            ((robot, "g", f"member-{n}", f"request-{n}", f"hash-{n}",
+              old + 300 if n % 2 else m.clock[0] + 300, old if n % 2 else m.clock[0],
+              "attempted" if n % 2 else "pending", f"op-{n}" if n % 2 else None) for n in range(3)),
+        )
+    with pytest.raises(V2Error) as error:
+        m.service.observe_request("g", application(m.clock[0]), fresh_read=True)
+    assert error.value.code == "request_flag_capacity"
+    assert m.store.db.execute("SELECT count(*) FROM join_flags").fetchone()[0] == 3
+    assert not m.calls
+@pytest.mark.parametrize("terminal", ["succeeded", "observed_approved"])
+async def test_recent_completed_requests_keep_fences_without_occupying_live_budget(management, terminal, monkeypatch):
+    m = management
+    monkeypatch.setattr("v2.extensions.management.JOIN_FLAG_CAPACITY", 2)
+    robot, old = robot_key(m.http.identity.robot), m.clock[0] - 301
+    with m.store.transaction():
+        m.store.db.executemany("INSERT INTO join_flags VALUES(?,?,?,?,?,?,?,?,?)",
+            ((robot, "g", f"member-{n}", f"request-{n}", f"hash-{n}", old + 300, old, terminal, None) for n in range(2)))
+    assert m.service.observe_request("g", application(m.clock[0]), fresh_read=True)
+    assert m.store.db.execute("SELECT count(*) FROM join_flags").fetchone()[0] == 3
+    original = {**application(old, "request-0"), "member_openid": "member-0"}
+    assert m.service.observe_request("g", original, fresh_read=True) is None
+    assert m.store.db.execute("SELECT state FROM join_flags WHERE request_id='request-0'").fetchone()[0] == terminal
+    assert not m.calls
+
+
+@pytest.mark.parametrize("state", ["pending", "retryable"])
+async def test_expired_unattempted_flags_do_not_wait_another_day(management, state, monkeypatch):
+    m = management
+    monkeypatch.setattr("v2.extensions.management.JOIN_FLAG_CAPACITY", 3)
+    robot, old = robot_key(m.http.identity.robot), m.clock[0] - 301
+    with m.store.transaction():
+        m.store.db.executemany("INSERT INTO join_flags VALUES(?,?,?,?,?,?,?,?,?)",
+            ((robot, "g", f"member-{n}", f"request-{n}", hashlib.sha256(f"expired-token-{n}".encode()).hexdigest(), old + 300, old, state, None) for n in range(2)))
+    assert m.service.observe_request("g", application(m.clock[0]), fresh_read=True)
+    assert m.store.db.execute("SELECT count(*) FROM join_flags").fetchone()[0] == 1
+    with pytest.raises(V2Error) as error:
+        await m.service.approve("expired-token-0", approve=True)
+    assert error.value.code == "request_flag_invalid" and not m.calls
+
+
+async def test_group_ban_derived_expiry_is_frozen_before_extension_binding(management):
+    m = management
+    first = await m.service.group_ban("g", "u", 60, operation_id="ban-frozen")
+    original = [body for method, path, _, body in m.calls if method == "POST" and path.endswith("restrict_chat_setting")]
+    assert len(original) == 1
+    m.clock[0] += 120
+    repeated = await m.service.group_ban("g", "u", 60, operation_id="ban-frozen")
+    assert repeated == first
+    assert [body for method, path, _, body in m.calls if method == "POST" and path.endswith("restrict_chat_setting")] == original
+    with pytest.raises(V2Error) as exc:
+        await m.service.group_ban("g", "u", 61, operation_id="ban-frozen")
+    assert exc.value.code == "operation_conflict"
+    with pytest.raises(V2Error) as target:
+        await m.service.group_ban("other", "u", 60, operation_id="ban-frozen")
+    assert target.value.code == "operation_conflict"
+    assert len([method for method, path, *_ in m.calls if method == "POST" and path.endswith("restrict_chat_setting")]) == 1
+
+
+async def test_group_ban_parallel_calls_do_not_write_twice(management):
+    m = management
+    outcomes = await asyncio.gather(
+        m.service.group_ban("g", "u", 30, operation_id="parallel-ban"),
+        m.service.group_ban("g", "u", 30, operation_id="parallel-ban"), return_exceptions=True)
+    assert sum(not isinstance(result, BaseException) for result in outcomes) >= 1
+    assert all(not isinstance(result, BaseException) or
+               isinstance(result, V2Error) and result.code in {"operation_already_attempted", "extension_result_unknown"}
+               for result in outcomes)
+    assert len([method for method, path, *_ in m.calls if method == "POST" and path.endswith("restrict_chat_setting")]) == 1
+
+
+async def test_group_ban_receipt_expiry_does_not_reuse_stale_frozen_write(management):
+    m = management
+    await m.service.group_ban("g", "u", 60, operation_id="ban-expired")
+    with m.store.transaction():
+        m.store.db.execute("DELETE FROM extension_ops WHERE op_id='ban-expired'")
+    before = len([1 for method, path, *_ in m.calls if method == "POST" and path.endswith("restrict_chat_setting")])
+    with pytest.raises(V2Error) as exc:
+        await m.service.group_ban("g", "u", 60, operation_id="ban-expired")
+    assert exc.value.code == "operation_result_not_retained"
+    assert len([1 for method, path, *_ in m.calls if method == "POST" and path.endswith("restrict_chat_setting")]) == before
+
+
+async def test_group_ban_unknown_result_never_replays(management):
+    m = management
+    await m.service.group_ban("g", "u", 60, operation_id="ban-unknown")
+    with m.store.transaction():
+        m.store.db.execute("UPDATE extension_ops SET state='unknown' WHERE op_id='ban-unknown'")
+    before = len(m.calls)
+    with pytest.raises(V2Error) as exc:
+        await m.service.group_ban("g", "u", 60, operation_id="ban-unknown")
+    assert exc.value.code == "extension_result_unknown"
+    assert len([method for method, path, *_ in m.calls[before:] if method == "POST" and path.endswith("restrict_chat_setting")]) == 0

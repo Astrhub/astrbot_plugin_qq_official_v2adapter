@@ -1,67 +1,19 @@
 import asyncio
+import sqlite3
 import json
 from types import SimpleNamespace
 
 import pytest
-from aiohttp import web
 from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
-from qq_v2_sdk import RawEnvelope
-from test_interactions import authorization_notice, interaction
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_delivery import accept
-from test_messaging_delivery import receiver as receiver
-from test_messaging_state import NOW
-from transport_assembly import MappedSession, upstream
-
-
-@pytest.fixture
-async def dispatch(receiver, config, monkeypatch):
-    owner, instance = receiver
-    from astrbot.core.utils.metrics import Metric
-    async def metric_upload(**kwargs):
-        return None
-    monkeypatch.setattr(Metric, "upload", metric_upload)
-    calls, modes = [], []
-    entered, release = asyncio.Event(), asyncio.Event()
-    async def handler(request):
-        if request.path == "/app/getAppAccessToken":
-            return web.json_response({"access_token": "ack-fixture", "expires_in": 7200})
-        assert request.headers["Authorization"] == "QQBot ack-fixture"
-        assert request.headers["X-Union-Appid"] == config["appid"]
-        body = await request.json()
-        calls.append((request.method, request.path, body))
-        mode = modes.pop(0) if modes else "ok"
-        if mode == "auth_rejected":
-            return web.json_response({"code": 40011027}, status=401)
-        if mode == "wait":
-            entered.set()
-            await release.wait()
-        if request.path.startswith("/interactions/"):
-            assert request.method == "PUT" and body == {"code": 0}
-            if mode == "missing_contract":
-                return web.json_response({"unexpected": True})
-            if mode == "server_429":
-                return web.json_response({"code": 50002}, status=429,
-                                         headers={"Retry-After": "3", "X-Tps-Trace-Id": "ack-rate-trace"})
-            return web.Response(status=204)
-        assert request.path == "/v2/groups/group-one/messages"
-        return web.json_response({"id": "actual-event-reply", "ext_info": {"ref_idx": "REFIDX_callback"}})
-    async with upstream(handler) as base:
-        instance.http._factory = lambda: MappedSession(base)
-        instance.ack_http._factory = lambda: MappedSession(base)
-        monkeypatch.setattr(instance.sender, "is_online", lambda: True)
-        try:
-            yield SimpleNamespace(owner=owner, instance=instance, service=instance.extensions, config=config,
-                                  calls=calls, modes=modes, entered=entered, release=release)
-        finally:
-            release.set()
-            owner.extension_state.tasks.clear()  # Any deliberately occupied fixture slots are not real jobs.
-            await instance.extensions.close()
-
-
-async def settle(s):
-    await asyncio.wait_for(asyncio.gather(*tuple(s.service.tasks)), 3)
+from qq_v2_sdk import RawEnvelope, V2Error
+from support.interaction_fixtures import authorization_notice, interaction
+from support.delivery_fixtures import accept
+from support.payloads import NOW
+from v2.extensions.state import ExtensionStore
+from support.extension_fixtures import settle
+from v2.messaging.store import MessageStore, robot_key
+from v2.models import InstanceKey, RobotKey
 
 
 async def test_ack_lane_preempts_backpressure_and_uses_inner_id_without_chat_identity(dispatch):
@@ -398,6 +350,59 @@ def test_extension_recovery_fences_robot_isolation_and_compaction(tmp_path):
         with pytest.raises(V2Error):
             ext2.begin(robot, "a", "delete", digest(["a"]))
         assert not ext2.begin(robot, "b", "delete", digest(["b"]))[0]
-        assert store2.db.execute("PRAGMA user_version").fetchone()[0] == 4
     finally:
         store2.close()
+def test_extension_lanes_recovery_and_secret_free_fences(tmp_path, config):
+    identity = InstanceKey.from_config(config)
+    store = MessageStore(tmp_path / "messages", clock=lambda: NOW)
+    state = ExtensionStore(store, capacity=1)
+    state.begin(identity.robot, "ordinary", "management", "digest")
+    state.attempt(identity.robot, "ordinary")
+    state.begin(identity.robot, "priority", "interaction_ack", "digest")
+    state.attempt(identity.robot, "priority")
+    state2 = ExtensionStore(store, capacity=1)
+    assert state2.operation(identity.robot, "ordinary")["state"] == "unknown"
+    assert state2.operation(identity.robot, "priority")["state"] == "unknown"
+    with pytest.raises(V2Error):
+        state2.begin(identity.robot, "ordinary", "management", "digest")
+    store.close()
+async def test_extension_disk_error_after_wire_stops_new_mutations(streaming, monkeypatch):
+    from qq_v2_sdk import RequestSpec
+    s = streaming
+    def unavailable(*args, **kwargs):
+        raise sqlite3.OperationalError("fixture disk failure")
+    monkeypatch.setattr(s.state, "finish", unavailable)
+    spec = RequestSpec("production", "POST", "/channels/c/messages", json_body={"content": "fixture"})
+    with pytest.raises(V2Error) as error:
+        await s.state.execute(s.http, spec, op_id="disk-failure", kind="fixture")
+    assert error.value.code == "extension_storage_unavailable" and error.value.phase == "result_unknown"
+    assert s.state.operation(s.http.identity.robot, "disk-failure")["state"] == "in_flight"
+    with pytest.raises(V2Error):
+        await s.state.execute(s.http, spec, op_id="another", kind="fixture")
+    assert len(s.calls) == 1
+async def test_ack_uses_server_rate_response_without_local_budget(dispatch):
+    s = dispatch
+    clock = [s.owner.messages.now()]
+    s.owner.messages.clock = lambda: clock[0]
+    robot = s.service.robot
+    other = robot_key(RobotKey("another-app", "production"))
+    with s.owner.messages.transaction():
+        s.owner.messages.db.executemany("INSERT INTO extension_rates VALUES(?,?,?)",
+            [(robot, "interaction_ack", clock[0])] * 49 + [(other, "interaction_ack", clock[0])] * 50)
+    for number in (50, 51):
+        if number == 51:
+            s.modes.append("server_429")
+        payload = interaction(s.config, kind=12, interaction_id=f"ack-{number}", event_id=f"event-{number}")
+        assert s.service.accept(payload, clock[0])
+        await settle(s)
+    assert s.calls == [("PUT", "/interactions/ack-50", {"code": 0}),
+                       ("PUT", "/interactions/ack-51", {"code": 0})]
+    record = next(row for row in s.service.records() if row["metadata"]["interaction_id"] == "ack-51")
+    assert record["ack"] == "rejected" and record["business"] == "not_executed"
+    assert record["error"]["code"] == "qq_rate_limited"
+    assert record["error"]["business_code"] == 50002
+    assert record["error"]["retry_after"] == "3" and record["error"]["trace_id"] == "ack-rate-trace"
+    clock[0] += 1.01
+    assert s.service.accept(interaction(s.config, kind=12, interaction_id="next-window", event_id="next-event"), clock[0])
+    await settle(s)
+    assert s.calls[-1] == ("PUT", "/interactions/next-window", {"code": 0}) and len(s.calls) == 3

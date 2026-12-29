@@ -18,6 +18,8 @@ from ..messaging.store import robot_key
 from ..models import text_id
 from .state import digest
 
+JOIN_FLAG_CAPACITY = 4096
+
 MANAGEMENT_ACTIONS = {"get_group_info", "get_group_member_info", "get_group_member_list", "get_login_info",
                       "set_group_ban", "set_group_kick", "set_group_add_request", "delete_msg",
                       "set_group_kick_members", "get_group_shut_list", "_qq_get_group_blacklist",
@@ -345,7 +347,7 @@ class Management:
             if old and (old["state"] not in {"pending", "retryable"} or not fresh_read):
                 return None
             # Settled request fences do not occupy the live/uncertain approval budget.
-            if not old and self.store.db.execute("SELECT count(*) FROM join_flags WHERE state NOT IN ('succeeded','observed_approved')").fetchone()[0] >= 4096:
+            if not old and self.store.db.execute("SELECT count(*) FROM join_flags WHERE state NOT IN ('succeeded','observed_approved')").fetchone()[0] >= JOIN_FLAG_CAPACITY:
                 raise V2Error("request_flag_capacity", "Request flags hold capacity; attempted approvals were retained.", status=503)
             flag = secrets.token_urlsafe(24)
             self.store.db.execute("INSERT OR REPLACE INTO join_flags VALUES(?,?,?,?,?,?,?,?,?)", (*key, hashlib.sha256(flag.encode()).hexdigest(), received + 300, received, "pending", None))

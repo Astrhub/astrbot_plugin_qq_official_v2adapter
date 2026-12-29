@@ -8,10 +8,8 @@ import pytest
 from aiohttp import web
 from astrbot.core.message.components import ButtonInteraction
 from astrbot.core.platform.button_interaction import BUTTON_ACTION_EXPIRED_MESSAGE, encode_button_callback
-from test_interactions import interaction
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_delivery import receiver as receiver
-from test_messaging_state import NOW
+from support.interaction_fixtures import interaction
+from support.payloads import NOW
 from transport_assembly import MappedSession, upstream
 
 

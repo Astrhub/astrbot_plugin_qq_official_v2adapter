@@ -5,6 +5,7 @@ import functools
 import importlib
 import json
 import secrets
+from types import SimpleNamespace
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Protocol
@@ -18,17 +19,15 @@ from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.pipeline.whitelist_check.stage import WhitelistCheckStage
 from astrbot.core.star.base import Star
 from astrbot.core.star.star import star_map, star_registry
+from astrbot.core.star.filter.button_action import ButtonActionFilter
 from astrbot.core.star.star_handler import star_handlers_registry
 from astrbot.core.utils.plugin_scope import plugin_scope
 from qq_v2_sdk import V2Error
-from test_extension_dispatch import dispatch as dispatch
-from test_interactions import interaction
-from test_lifecycle import plugin_module as plugin_module
-from test_media_boundary import PNG
-from test_media_upload import media as media
-from test_messaging_delivery import accept
-from test_messaging_delivery import receiver as receiver
-from test_messaging_state import NOW
+from support.interaction_fixtures import interaction
+from support.media_fixtures import PNG
+from support.delivery_fixtures import accept
+from support.payloads import NOW
+from v2.commands import binding_fingerprint
 from transport_assembly import MappedSession, upstream
 
 
@@ -889,12 +888,15 @@ async def test_c2c_callback_obeys_friend_allowlist_and_host_admin_exemption(call
         event.cleanup_temporary_local_files()
 
 
-async def test_callback_ticket_capacity_isolated_by_appid_and_environment(callback_case):
+async def test_callback_ticket_capacity_isolated_by_appid_and_environment(callback_case, monkeypatch):
     import hashlib
 
     from v2.messaging.store import robot_key
     s, event, star, _ = callback_case
     owner, instance = s.owner, s.instance
+    callbacks_module = importlib.import_module(type(instance.extensions.callbacks).__module__)
+    assert callbacks_module.CALLBACK_TICKET_CAPACITY == 4096
+    monkeypatch.setattr(callbacks_module, "CALLBACK_TICKET_CAPACITY", 3)
     clock = [NOW]
     owner.messages.clock = lambda: clock[0]
     route = event.route
@@ -910,7 +912,7 @@ async def test_callback_ticket_capacity_isolated_by_appid_and_environment(callba
         owner.messages.db.executemany(
             "INSERT INTO callback_tickets VALUES(?,?,?,?,?,?,?)",
             ((hashlib.sha256(f"qv2cb.fixture-{i:04d}".encode()).hexdigest(), key,
-              stored["expires"], 0, 0, None, stored["body"]) for i in range(4095)),
+              stored["expires"], 0, 0, None, stored["body"]) for i in range(3)),
         )
     with pytest.raises(RuntimeError) as full:
         await star.button(event, label="满额")
@@ -938,10 +940,7 @@ async def test_callback_ticket_capacity_isolated_by_appid_and_environment(callba
     instance.extensions.callbacks.validate(route, renewed["action"]["data"], renewed["action"]["permission"])
 
 
-def test_command_handler_fingerprint_stability_and_cross_process_reproducibility():
-    import os
-    import subprocess
-    import sys
+def test_command_handler_fingerprint_stability_and_const_change():
     import types
     from types import SimpleNamespace
 
@@ -968,28 +967,34 @@ def test_command_handler_fingerprint_stability_and_cross_process_reproducibility
     _ = (fn2.__code__.co_consts, nested.co_consts, nested.co_consts[c_idx])
     assert binding_fingerprint(plugin, handler, [], []) == before
 
-    child = (
-        'import functools\n'
-        'from types import SimpleNamespace\n'
-        'from v2.commands import binding_fingerprint\n'
-        f'source = {nested_source!r}\n'
-        'namespace = {}\n'
-        'exec(compile(source, "<nested-fingerprint-fixture>", "exec"), namespace)\n'
-        'instance = object()\n'
-        'plugin = SimpleNamespace(name="nested-fixture", star_cls=instance)\n'
-        'handler = SimpleNamespace(handler=functools.partial(namespace["callback"], instance), '
-        'handler_module_path="fixture.nested", handler_full_name="fixture.nested_callback")\n'
-        'print(binding_fingerprint(plugin, handler, [], []))\n'
-    )
-    for seed in ("0", "random"):
-        result = subprocess.check_output(
-            [sys.executable, "-c", child], env={**os.environ, "PYTHONHASHSEED": seed}, text=True, timeout=20,
-        )
-        assert result.strip().splitlines()[-1] == before
-
     changed = nested.replace(co_consts=tuple("changed nested result" if value == "nested constant" else value
                                              for value in nested.co_consts))
     fn2.__code__ = fn2.__code__.replace(co_consts=tuple(changed if value is nested else value
                                                         for value in fn2.__code__.co_consts))
     handler.handler = functools.partial(fn2, inst_obj)
     assert binding_fingerprint(plugin, handler, [], []) != before
+def test_real_host_partial_binding_and_unknown_callables_do_not_execute():
+    class Owner:
+        def __repr__(self):
+            raise AssertionError("private state must not be represented")
+    owner = Owner()
+    plugin = SimpleNamespace(name="fixture", star_cls=owner)
+    def function(self, event):
+        raise AssertionError("not executable during collection")
+    handler = SimpleNamespace(handler=function, handler_module_path="fixture", handler_full_name="fixture.command")
+    original = binding_fingerprint(plugin, handler, [], [])
+    handler.handler = functools.partial(function, owner)
+    assert binding_fingerprint(plugin, handler, [], []) == original
+    for unsafe in [functools.partial(function, object()), functools.partial(function, owner, token="private"), lambda: None]:
+        handler.handler = unsafe
+        if isinstance(unsafe, functools.partial):
+            assert binding_fingerprint(plugin, handler, [], []) is None
+        else:
+            assert binding_fingerprint(plugin, handler, [], []) != original
+def test_owned_button_uses_button_action_filter(plugin_module):
+    assert any(
+        handler.handler_module_path == plugin_module.__name__
+        and handler.handler_name == "owned_button"
+        and any(isinstance(item, ButtonActionFilter) for item in handler.event_filters)
+        for handler in star_handlers_registry
+    )

@@ -19,10 +19,8 @@ from astrbot.core.utils.quoted_message import (
     extract_quoted_message_text,
 )
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_host_message_compat import make_event
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_delivery import receiver as receiver
-from test_messaging_state import NOW, chat_payload
+from support.compat_fixtures import make_event
+from support.payloads import NOW, chat_payload
 from transport_assembly import upstream
 
 from v2.messaging.convert import convert_chat

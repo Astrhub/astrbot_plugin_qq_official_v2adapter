@@ -6,9 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 from qq_v2_sdk import RequestSpec, V2Error
-from test_messaging_help_panels import enable
-from test_messaging_help_panels import panel_env as panel_env
-from test_panel_resilience import worker_ticks
+from support.panel_fixtures import enable
+from support.panel_fixtures import worker_ticks
 
 from v2.extensions.state import digest as ledger_digest
 from v2.messaging.store import robot_key

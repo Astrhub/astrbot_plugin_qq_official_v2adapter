@@ -7,13 +7,13 @@ import weakref
 from types import SimpleNamespace
 
 import pytest
+from astrbot.core.message.components import Reply
 from qq_v2_sdk import EventBus, RawEnvelope
-from test_messaging_state import NOW, chat_payload
+from support.payloads import NOW, chat_payload
 
 from v2.client import ClientState
-from v2.transport.inbox import RawInbox
-
-pytest_plugins = ("test_lifecycle", "test_messaging_delivery")
+from v2.messaging.convert import convert_chat
+from v2.transport.inbox import INBOX_SCHEMA_VERSION, RawInbox
 
 
 async def test_member_state_and_observer_progress_while_host_queue_full(receiver):
@@ -181,17 +181,30 @@ async def test_profile_capacity_degrades_core_without_blocking_host_chat(receive
     assert owner.messages.db.execute("SELECT count(*) FROM deliveries").fetchone()[0] == 1
 
 
-async def test_nested_history_only_fills_profile_without_reviving_member(receiver):
+async def test_ingress_fills_reply_time_and_profile_without_reviving_member(receiver, monkeypatch):
     owner, instance = receiver
     robot = instance.identity.robot
+    prior = chat_payload(message_id="prior", sender="former", text="old body", timestamp=NOW - 60)
+    assert owner.history.record(convert_chat(instance.identity, RawEnvelope(prior, NOW)))
+
+    # Capture the ingress value before host delivery converts the envelope again.
+    recorded_replies = []
+    record = owner.history.record
+
+    def record_with_reply(chat):
+        recorded_replies.extend((reply.id, reply.time) for reply in chat.message.message if isinstance(reply, Reply))
+        return record(chat)
+
+    monkeypatch.setattr(owner.history, "record", record_with_reply)
     owner.profiles.member_event(robot, "group", "group-one", "former", "left", int(NOW) - 10)
     payload = chat_payload(message_id="history")
     payload["d"]["message_type"] = 103
-    payload["d"]["message_scene"]["ext"].append("ref_msg_idx=ref-history")
+    payload["d"]["message_scene"]["ext"].append("ref_msg_idx=REFIDX_prior")
     payload["d"]["msg_elements"] = [{"author": {"member_openid": "former", "username": "Old Nick"},
-                                   "timestamp": "2020-01-01T00:00:00Z", "msg_idx": "ref-history", "content": "old body"}]
+                                   "timestamp": "2020-01-01T00:00:00Z", "msg_idx": "REFIDX_prior", "content": "old body"}]
     owner.inbox.accept(instance.identity.settings_key, RawEnvelope(payload, NOW))
     assert instance.core.step()
+    assert recorded_replies == [("REFIDX_prior", int(NOW) - 60)]
     member = owner.profiles.get_member(robot, "group", "group-one", "former")
     assert member["membership"] == "left"
     assert member["fields"]["nickname"]["value"] == "Old Nick"
@@ -459,7 +472,7 @@ def test_schema3_raw_inbox_migrates_context_without_erasing_pending(tmp_path):
     db.close()
     inbox = RawInbox(path)
     try:
-        assert inbox.db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert inbox.db.execute("PRAGMA user_version").fetchone()[0] == INBOX_SCHEMA_VERSION
         pending = inbox.core_pending("owner")
         assert pending[0]["payload"]["d"] == "" and pending[0]["transport"] is None
         inbox.core_done("owner", pending[0]["receipt"])

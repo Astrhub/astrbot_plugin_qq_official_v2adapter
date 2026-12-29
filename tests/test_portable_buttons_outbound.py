@@ -4,9 +4,7 @@ from aiohttp import web
 from astrbot.core.message.components import ActionRow, Button, Json, Plain
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.platform.button_interaction import decode_button_callback
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_delivery import accept
-from test_messaging_delivery import receiver as receiver
+from support.delivery_fixtures import accept
 from transport_assembly import MappedSession, upstream
 
 

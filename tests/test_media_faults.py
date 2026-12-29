@@ -5,10 +5,9 @@ from dataclasses import replace
 import pytest
 from aiohttp import web
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_media_boundary import PNG
-from test_media_upload import AssetSession
-from test_media_upload import media as media
-from test_messaging_state import NOW, chat_payload
+from support.media_fixtures import PNG
+from support.media_fixtures import AssetSession
+from support.payloads import NOW, chat_payload
 from transport_assembly import upstream
 
 from v2.media.io import BlobPool, UploadTransfer

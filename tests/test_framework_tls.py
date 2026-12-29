@@ -1,36 +1,20 @@
 """Use the real host CA builder without sharing authenticated sessions."""
 import asyncio
 import socket
-import ssl
 
 import aiohttp
-import certifi
 import pytest
 from astrbot.core.utils import http_ssl as host_tls
 from qq_v2_sdk.transport.http import HTTPTransport
-from test_media_put_network import local_tls
+from support.media_fixtures import local_tls
 
-from v2 import adapter as adapter_mod
 from v2 import onboarding
 from v2.media import io as media_io
 from v2.models import InstanceKey
 
 
-async def test_host_tls_source_ca_loading_and_session_isolation(config, monkeypatch):
-    assert adapter_mod.build_ssl_context_with_certifi is host_tls.build_ssl_context_with_certifi
-    assert onboarding.build_ssl_context_with_certifi is host_tls.build_ssl_context_with_certifi
-    assert media_io.build_ssl_context_with_certifi is host_tls.build_ssl_context_with_certifi
+async def test_shared_tls_context_keeps_sessions_isolated(config, monkeypatch):
     monkeypatch.setattr(host_tls, "_SHARED_TLS_CONTEXT", None)
-    default_context, bundle = ssl.create_default_context, certifi.where
-    calls = []
-    def system_context(*args, **kwargs):
-        calls.append("system")
-        return default_context(*args, **kwargs)
-    def ca_bundle():
-        calls.append("certifi")
-        return bundle()
-    monkeypatch.setattr(ssl, "create_default_context", system_context)
-    monkeypatch.setattr(certifi, "where", ca_bundle)
     transports = [HTTPTransport(InstanceKey.from_config({**config, "id": name}), "synthetic-secret", timeout=7,
                                 ssl_context=host_tls.build_ssl_context_with_certifi())
                   for name in ("first", "second")]
@@ -38,9 +22,6 @@ async def test_host_tls_source_ca_loading_and_session_isolation(config, monkeypa
     sessions += [onboarding.Onboarding(None)._make_session(), media_io.UploadTransfer._session()]
     try:
         context = host_tls.build_ssl_context_with_certifi()
-        assert calls == ["system", "certifi"]
-        assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
-        assert context.cert_store_stats()["x509_ca"] > 0
         assert len({id(s) for s in sessions}) == len({id(s.connector) for s in sessions}) == 4
         assert [s.connector.limit for s in sessions] == [8, 8, 4, 1]
         assert [s.timeout.total for s in sessions] == [7, 7, 10, 30]

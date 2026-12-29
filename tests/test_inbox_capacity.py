@@ -3,9 +3,7 @@ import sqlite3
 
 import pytest
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_delivery import receiver as receiver
-from test_messaging_state import NOW, chat_payload
+from support.payloads import NOW, chat_payload
 
 from v2.transport.inbox import RawInbox
 
@@ -26,16 +24,17 @@ def accept_and_ack(inbox, owner, event_id):
 async def test_consumed_stream_exceeds_live_capacity_without_backpressure(receiver):
     owner, instance = receiver
     inbox = owner.inbox
+    inbox.max_rows = 8
     inbox.clock = lambda: NOW
     key = instance.identity.settings_key
-    for number in range(1030):
+    for number in range(12):
         payload = chat_payload(message_id=f"throughput-{number}")
         assert inbox.accept(key, RawEnvelope(payload, NOW))
         assert instance.consumer.step()
         event = instance._event_queue.get_nowait()
         event.cleanup_temporary_local_files()
         assert inbox.count(key) == 0
-    assert inbox.db.execute("SELECT count(*) FROM inbox WHERE body IS NULL").fetchone()[0] == 1030
+    assert inbox.db.execute("SELECT count(*) FROM inbox WHERE body IS NULL").fetchone()[0] == 12
     assert not inbox.accept(key, RawEnvelope(chat_payload(message_id="throughput-0"), NOW))
     assert not owner.delivery_slots.events
 
@@ -140,10 +139,6 @@ def test_per_owner_limit_still_counts_all_unprocessed_dispositions(tmp_path):
 def test_tombstone_capacity_must_be_a_positive_integer(tmp_path, limit):
     with pytest.raises(ValueError):
         RawInbox(tmp_path / "raw.sqlite3", max_tombstones=limit)
-
-
-
-pytest_plugins = ("test_lifecycle", "test_messaging_delivery")
 
 
 def _retain_item(inbox, owner, number, invalid=False):

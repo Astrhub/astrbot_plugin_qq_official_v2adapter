@@ -54,11 +54,14 @@ def private_file(path):
     path.chmod(0o600)
 
 
+MESSAGE_SCHEMA_VERSION = 4
+MESSAGE_OPERATION_CAPACITY = 32768
+
 MESSAGE_POLICY_DEFAULTS = {
     "retention_seconds": 7 * 86400,
     "identity_capacity": 4096,
     "source_capacity": 16384,
-    "operation_capacity": 32768,
+    "operation_capacity": MESSAGE_OPERATION_CAPACITY,
 }
 MESSAGE_POLICY_BOUNDS = {
     "retention_seconds": (3600, 30 * 86400),
@@ -89,7 +92,7 @@ class MessageStore:
     source_capacity: int
     operation_capacity: int
 
-    def __init__(self, path, *, clock=time.time, identity_capacity=4096, operation_capacity=32768, source_capacity=16384,
+    def __init__(self, path, *, clock=time.time, identity_capacity=4096, operation_capacity=MESSAGE_OPERATION_CAPACITY, source_capacity=16384,
                  retention_seconds=None):
         self.clock = clock
         self._delivery_pins = {}
@@ -115,12 +118,12 @@ class MessageStore:
                 failure("message_state_in_use", "Another owner holds this message-state directory.", 503)
             self.db = sqlite3.connect(path, timeout=0.1)
             self.db.row_factory = sqlite3.Row
-            if self.db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1, 2, 3, 4):
+            if self.db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1, 2, 3, MESSAGE_SCHEMA_VERSION):
                 failure("message_state_corrupt", "Unsupported message-state schema; data was not reset.", 503)
             self.db.execute("PRAGMA synchronous=FULL")
             page_size = self.db.execute("PRAGMA page_size").fetchone()[0]
             self.db.execute(f"PRAGMA max_page_count={128 * 1024 * 1024 // page_size}")
-            self.db.executescript("""
+            self.db.executescript(f"""
                 CREATE TABLE IF NOT EXISTS clock_guard (id INTEGER PRIMARY KEY, value REAL NOT NULL);
                 INSERT OR IGNORE INTO clock_guard VALUES(1, 0);
                 CREATE TABLE IF NOT EXISTS identities (robot TEXT, kind TEXT, scope TEXT, subject TEXT,
@@ -179,7 +182,7 @@ class MessageStore:
                     retention_seconds INTEGER NOT NULL, identity_capacity INTEGER NOT NULL,
                     source_capacity INTEGER NOT NULL, operation_capacity INTEGER NOT NULL, updated REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS delivery_gaps (robot TEXT PRIMARY KEY, stamp REAL NOT NULL);
-                PRAGMA user_version=4;
+                PRAGMA user_version={MESSAGE_SCHEMA_VERSION};
             """)
             # Pre-upgrade bindings have no reliable attempt history.
             binding_columns = {row[1] for row in self.db.execute("PRAGMA table_info(sdk_bindings)")}

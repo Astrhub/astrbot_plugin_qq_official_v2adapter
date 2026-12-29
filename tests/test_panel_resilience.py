@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_messaging_help_panels import enable
-from test_messaging_help_panels import panel_env as panel_env
-from test_messaging_state import NOW, chat_payload
+from support.panel_fixtures import enable
+from support.panel_fixtures import worker_ticks
+from support.payloads import NOW, chat_payload
 
 from v2.client import ClientState, V2Client
 from v2.extensions.management import Management
@@ -29,26 +29,6 @@ def native_panel_client(env):
                          settings=lambda: {"panel_writes": True})
     state.management = manager
     return V2Client(env.instance.identity, state=state), manager, extension
-
-async def worker_ticks(env, service=None):
-    service = service or env.service
-    paused, resume = asyncio.Queue(), asyncio.Queue()
-
-    async def scheduler(delay):
-        assert delay == 5
-        paused.put_nowait(None)
-        await resume.get()
-
-    service.sleep = scheduler
-    service.start()
-    await asyncio.wait_for(paused.get(), 2)
-
-    async def tick(seconds=120):
-        env.clock[0] += seconds
-        resume.put_nowait(None)
-        await asyncio.wait_for(paused.get(), 2)
-
-    return tick
 
 
 def test_retired_sdk_retry_codes_are_not_scheduled(panel_env):

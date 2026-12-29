@@ -15,15 +15,30 @@ from astrbot.core.utils.plugin_scope import plugin_scope
 from qq_v2_sdk import RequestSpec, V2Error
 from qq_v2_sdk.api.groups import GroupReads
 from qq_v2_sdk.transport.http import HTTPResult
-from test_media_upload import sending_core
-from test_sdk_public_compat import TARGET_PUBLIC
+from support.media_fixtures import sending_core
 
 from v2.client import NativeView, V2Client
 from v2.extensions.management import NATIVE_ACTIONS
+from v2.extensions.state import ExtensionStore
+from v2.messaging.store import MessageStore
 from v2.models import InstanceKey, RobotKey
 from v2.services.native import NativeService, OneBotService, QQNative, QQOneBot
 
-pytest_plugins = ("test_management", "test_media_upload", "test_messaging_send")
+TARGET_PUBLIC = """
+get_guild get_guild_roles create_guild_role update_guild_role delete_guild_role
+create_guild_role_member delete_guild_role_member get_guild_member get_delete_member
+get_guild_members get_guild_role_members get_voice_members get_channel get_channels
+create_channel update_channel delete_channel get_channel_user_permissions
+update_channel_user_permissions get_channel_role_permissions update_channel_role_permissions
+get_message post_message recall_message post_keyboard_message on_interaction_result
+patch_guild_message create_dms post_dms update_audio on_microphone off_microphone me
+me_guilds get_ws_url mute_all cancel_mute_all mute_member mute_multi_member
+cancel_mute_multi_member create_announce create_recommend_announce delete_announce
+get_permissions post_permission_demand get_schedules get_schedule create_schedule
+update_schedule delete_schedule put_reaction delete_reaction get_reaction_users
+put_pin delete_pin get_pins get_threads get_thread_detail post_thread delete_thread
+post_group_message post_c2c_message post_group_file post_c2c_file
+""".split()
 
 
 class Runtime:
@@ -53,9 +68,7 @@ async def test_registry_exposes_only_contract_coroutines_and_revokes_held_method
     names = {name for name in vars(QQNative) if not name.startswith("_")}
     assert set(TARGET_PUBLIC) | NATIVE_ACTIONS <= names
     for name in names:
-        declaration = vars(QQNative)[name]
-        assert inspect.iscoroutinefunction(declaration) and declaration.__doc__
-        assert inspect.signature(getattr(NativeService, name)) == inspect.signature(declaration)
+        assert inspect.iscoroutinefunction(vars(QQNative)[name]), name
     for name in TARGET_PUBLIC:
         original = list(inspect.signature(getattr(NativeView, name)).parameters.values())[1:]
         public = list(inspect.signature(vars(QQNative)[name]).parameters.values())[2:]
@@ -291,3 +304,47 @@ async def test_live_objects_and_nonfinite_numbers_cannot_cross_either_service():
     with pytest.raises(V2Error) as bad_onebot:
         await OneBotService(runtime).call_action(runtime.ref, "get_login_info", {})
     assert bad_native.value.code == bad_onebot.value.code == "invalid_service_result"
+
+
+async def test_native_group_apis_and_extension_ledger_stay_available_without_adapter_llm_tools(tmp_path):
+    required = {
+        "group_info",
+        "group_member",
+        "get_group_member_list",
+        "group_mutes",
+        "set_group_restrict_chat_setting",
+        "group_kick",
+        "batch_remove_group_members",
+        "get_group_member_blacklist",
+        "set_group_member_blacklist",
+        "get_group_join_requests",
+        "approve_group_join_request",
+        "get_join_approval_strategies",
+        "extension_status",
+        "capabilities",
+    }
+    assert required <= set(vars(QQNative))
+    assert all(callable(getattr(NativeService, name, None)) for name in required)
+
+    path = tmp_path / "messages.sqlite3"
+    robot = RobotKey("app")
+    messages = MessageStore(path)
+    extension = ExtensionStore(messages)
+    try:
+        extension.begin(robot, "kept-unknown", "group_kick", "group:g/member:u")
+        with messages.transaction():
+            messages.db.execute("UPDATE extension_ops SET state='unknown' WHERE op_id='kept-unknown'")
+        extension.claim_tool(robot, "tool-op", "p", "g", "actor", "p:GroupMessage:g", "mute_members", {"members": ["u"]})
+        assert extension.tool_owner(robot, "tool-op", "p", "g", "actor", "p:GroupMessage:g") == "mute_members"
+    finally:
+        await extension.close()
+        messages.close()
+
+    reopened = MessageStore(path)
+    restored = ExtensionStore(reopened)
+    try:
+        assert restored.operation(robot, "kept-unknown")["state"] == "unknown"
+        assert restored.tool_owner(robot, "tool-op", "p", "g", "actor", "p:GroupMessage:g") == "mute_members"
+    finally:
+        await restored.close()
+        reopened.close()

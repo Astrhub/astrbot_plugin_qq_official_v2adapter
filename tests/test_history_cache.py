@@ -2,9 +2,7 @@ import sqlite3
 
 import pytest
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_delivery import receiver as receiver
-from test_messaging_state import NOW, chat_payload, observed
+from support.payloads import NOW, chat_payload, observed
 
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore
 

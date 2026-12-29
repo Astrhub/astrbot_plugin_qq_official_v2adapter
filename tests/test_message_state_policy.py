@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 from qq_v2_sdk import V2Error
 
+from v2.extensions.state import ExtensionStore, digest
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore, robot_key
 from v2.models import RobotKey
 from v2.web_api import ControlAPI
@@ -75,3 +76,61 @@ def test_control_message_state_api_is_plugin_scoped(tmp_path):
     assert saved["policy"]["retention_seconds"] == 7200
     assert store.retention_seconds == 7200
     store.close()
+def test_default_extension_history_does_not_block_another_robot_or_ack(tmp_path):
+    path = tmp_path / "messages"
+    clock = [100.0]
+    store = MessageStore(path, clock=lambda: clock[0])
+    robot, other = RobotKey("original", "production"), RobotKey("other", "production")
+    try:
+        state = ExtensionStore(store, capacity=2)
+        state.begin(robot, "unknown", "media_put", "original-binding")
+        state.attempt(robot, "unknown")
+        state.finish(robot, "unknown", "unknown")
+        with store.transaction():
+            store.db.executemany(
+                "INSERT INTO extension_ops VALUES(?,?,?,?,?,?,NULL,NULL,NULL)",
+                ((robot_key(robot), f"past-{n}", "media_put", str(n), "history_evicted", clock[0]) for n in range(2)),
+            )
+        fresh, _ = state.begin(other, "fresh", "media_put", "fresh-binding")
+        assert fresh
+        assert state.operation(robot, "unknown")["state"] == "unknown"
+        assert store.db.execute("SELECT count(*) FROM extension_ops WHERE state='history_evicted'").fetchone()[0] == 2
+        with pytest.raises(V2Error) as error:
+            state.begin(robot, "past-0", "media_put", "0")
+        assert error.value.code == "operation_already_attempted"
+        assert store.db.execute("PRAGMA max_page_count").fetchone()[0] * store.db.execute("PRAGMA page_size").fetchone()[0] == 128 * 1024 * 1024
+        store.close()
+        clock[0] = 50
+        store = MessageStore(path, clock=lambda: clock[0])
+        state = ExtensionStore(store)
+        assert state.operation(robot, "unknown")["state"] == "unknown"
+        with pytest.raises(V2Error):
+            state.begin(robot, "past-0", "media_put", "0")
+        clock[0] = 86501
+        state.begin(other, "after-expiry", "media_put", "new-binding")
+        assert store.db.execute("SELECT count(*) FROM extension_ops WHERE state='history_evicted'").fetchone()[0] == 0
+        assert state.operation(robot, "unknown")["state"] == "unknown"
+    finally:
+        store.close()
+def test_extension_pending_and_unknown_budgets_remain_independent(tmp_path):
+    store = MessageStore(tmp_path / "messages", clock=lambda: 100)
+    robot = RobotKey("fixture", "production")
+    try:
+        state = ExtensionStore(store, capacity=1)
+        state.begin(robot, "unknown", "media_put", "binding")
+        state.attempt(robot, "unknown")
+        state.finish(robot, "unknown", "unknown")
+        with pytest.raises(V2Error) as error:
+            state.begin(robot, "another", "media_put", "other")
+        assert error.value.code == "extension_state_full"
+        for n in range(128):
+            op = f"ack-{n}"
+            assert state.begin(robot, op, "interaction_ack", digest(n))[0]
+            state.attempt(robot, op)
+            state.finish(robot, op, "unknown")
+        with pytest.raises(V2Error) as error:
+            state.begin(robot, "ack-overflow", "interaction_ack", "overflow")
+        assert error.value.code == "extension_state_full"
+        assert store.db.execute("SELECT count(*) FROM extension_ops WHERE state='unknown'").fetchone()[0] == 129
+    finally:
+        store.close()

@@ -21,7 +21,7 @@ from astrbot.core.message.components import (
     Video,
 )
 from qq_v2_sdk import RawEnvelope
-from test_messaging_state import NOW, chat_payload
+from support.payloads import NOW, chat_payload
 
 from v2.messaging.convert import convert_chat, decode_faces
 from v2.models import InstanceKey

@@ -3,18 +3,12 @@ import asyncio
 import base64
 import socket
 import ssl
-from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
 
 import pytest
 from aiohttp import web
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.x509.oid import NameOID
 from qq_v2_sdk import V2Error
-from test_media_boundary import PNG
-from test_media_upload import media as media
+from support.media_fixtures import PNG
+from support.media_fixtures import local_tls
 from transport_assembly import upstream
 
 from v2.media.io import BlobPool, UploadTransfer
@@ -55,39 +49,6 @@ async def test_official_put_accepts_fake_ip_without_local_resolution_gate(media,
         assert "fixture%2Fprivate" not in "\n".join(m.store.db.iterdump())
     finally:
         prepared.close()
-
-
-@asynccontextmanager
-async def local_tls(tmp_path):
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "fixture.invalid")])
-    now = datetime.now(UTC)
-    cert = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject).public_key(key.public_key())
-            .serial_number(x509.random_serial_number()).not_valid_before(now - timedelta(minutes=1))
-            .not_valid_after(now + timedelta(days=1)).add_extension(x509.SubjectAlternativeName([x509.DNSName("cos.test")]), critical=False)
-            .sign(key, hashes.SHA256()))
-    certificate, private_key = tmp_path / "test.pem", tmp_path / "test.key"
-    certificate.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-    private_key.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
-    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    server.load_cert_chain(certificate, private_key)
-    calls = []
-    async def handle(request):
-        assert request.method == "PUT" and request.host == "cos.test:" + str(port)
-        assert not {"authorization", "cookie", "x-union-appid"} & {k.lower() for k in request.headers}
-        calls.append(await request.read())
-        return web.Response()
-    app = web.Application()
-    app.router.add_route("*", "/{path:.*}", handle)
-    runner = web.AppRunner(app, access_log=None)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0, ssl_context=server)
-    await site.start()
-    port = site._server.sockets[0].getsockname()[1]
-    try:
-        yield port, certificate, calls
-    finally:
-        await runner.cleanup()
 
 
 @pytest.mark.parametrize("trusted,hostname", [(False, "cos.test"), (True, "wrong.test"), (True, "cos.test")])
@@ -131,7 +92,7 @@ async def test_production_put_uses_system_resolver_and_verifies_tls(tmp_path, mo
 
 
 async def test_upload_timeout_is_unknown_not_replayed_and_closes_session(tmp_path):
-    from test_media_upload import AssetSession
+    from support.media_fixtures import AssetSession
     entered, release = asyncio.Event(), asyncio.Event()
     async def handle(request):
         await request.read()

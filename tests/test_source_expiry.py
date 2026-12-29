@@ -1,8 +1,6 @@
 import pytest
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_messaging_state import chat_payload, observed
-from test_messaging_state import clock as clock
-from test_messaging_state import state as state
+from support.payloads import chat_payload, observed
 
 from v2.extensions.events import EventReplySource
 from v2.messaging.convert import convert_chat

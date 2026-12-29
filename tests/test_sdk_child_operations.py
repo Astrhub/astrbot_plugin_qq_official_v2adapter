@@ -4,10 +4,7 @@ import base64
 import hashlib
 
 import pytest
-from test_media_boundary import PNG
-from test_sdk_event_convenience import event_media as event_media
-
-pytest_plugins = ("test_media_upload",)
+from support.media_fixtures import PNG
 
 
 def expected_child(parent, suffix):

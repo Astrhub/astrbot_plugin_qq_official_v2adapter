@@ -7,7 +7,7 @@ from astrbot.core.message.components import Image, Json, Plain
 from astrbot.core.message.message_event_result import MessageChain
 from qq_v2_sdk import RawEnvelope, V2Error
 from qq_v2_sdk.transport.http import HTTPTransport
-from test_messaging_state import NOW, chat_payload
+from support.payloads import NOW, chat_payload
 from transport_assembly import MappedSession, upstream
 
 from v2.client import V2Client

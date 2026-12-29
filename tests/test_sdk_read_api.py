@@ -11,8 +11,6 @@ from transport_assembly import MappedSession, upstream
 from v2.client import ClientState, V2Client
 from v2.models import InstanceKey, RobotKey
 
-pytest_plugins = ("test_lifecycle", "test_messaging_delivery")
-
 
 @pytest.fixture
 def client():

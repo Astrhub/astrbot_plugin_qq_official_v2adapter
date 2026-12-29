@@ -14,8 +14,7 @@ from fastapi import Request
 from qq_v2_sdk import RawEnvelope, V2Error
 from qq_v2_sdk.transport.http import HTTPTransport
 from qq_v2_sdk.transport.webhook import signing_key
-from test_lifecycle import context
-from test_lifecycle import plugin_module as plugin_module
+from support.host_harness import context
 from transport_assembly import event
 
 from v2 import PLATFORM_TYPE, WEBHOOK_TYPE
@@ -27,11 +26,11 @@ from v2.transport.inbox import Ingress, RawInbox
 async def plugin_owner(plugin_module):
     ctx = context()
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         yield owner, ctx
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 def webhook_config(config, platform_id, appid, secret="fixture-secret"):

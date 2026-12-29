@@ -1,77 +1,15 @@
 import asyncio
-from types import SimpleNamespace
 
 import pytest
-from aiohttp import web
 from astrbot.core.message.components import At, Plain, Reply
 from astrbot.core.message.message_event_result import MessageChain
 from qq_v2_sdk import RawEnvelope, RequestSpec, V2Error
-from qq_v2_sdk.transport.http import HTTPTransport
-from test_messaging_state import NOW, chat_payload
-from transport_assembly import MappedSession, upstream
+from support.payloads import NOW, chat_payload
 
-from v2.client import V2Client
 from v2.messaging.convert import convert_chat
-from v2.messaging.outbound import SendingCore, parse_message
-from v2.messaging.store import IdentityView, MessageStore
-from v2.models import InstanceKey
+from v2.messaging.outbound import parse_message
 
 
-@pytest.fixture
-async def sending(config, tmp_path, monkeypatch):
-    from astrbot.core.utils.metrics import Metric
-    async def metric_upload(**kwargs):
-        return None
-    monkeypatch.setattr(Metric, "upload", metric_upload)
-    clock = [NOW]
-    store = MessageStore(tmp_path / "state", clock=lambda: clock[0])
-    identity = InstanceKey.from_config(config)
-    calls, modes = [], []
-    entered, release = asyncio.Event(), asyncio.Event()
-    async def handle(request):
-        assert request.method == "POST"
-        data = await request.json()
-        if request.path == "/app/getAppAccessToken":
-            return web.json_response({"access_token": "send-fixture", "expires_in": 7200})
-        assert request.headers["Authorization"] == "QQBot send-fixture"
-        calls.append((request.path, data))
-        mode = modes.pop(0) if modes else "ok"
-        if mode == "wait":
-            entered.set()
-            await release.wait()
-        elif mode == "401":
-            return web.json_response({"code": 40011027}, status=401)
-        elif mode == "legacy_401":
-            return web.json_response({"code": 11244}, status=401)
-        elif mode == "ambiguous_429":
-            return web.json_response({"code": 50055001}, status=429, headers={"Retry-After": "7"})
-        elif mode == "429":
-            return web.Response(status=429, headers={"Retry-After": "7", "X-Tps-Trace-Id": "wire-rate-trace"})
-        elif mode == "no-id":
-            return web.json_response({"code": 0})
-        elif mode == "500":
-            return web.json_response({"code": 50055001}, status=500)
-        elif isinstance(mode, tuple):
-            return web.json_response({"code": mode[1]}, status=mode[0])
-        elif isinstance(mode, int):
-            return web.json_response({"code": mode}, headers={"X-Tps-Trace-Id": "fixture-trace", "Retry-After": "7"})
-        return web.json_response({"id": f"real-format-{len(calls)}", "timestamp": "2027-01-15T08:00:00+08:00", "ext_info": {"ref_idx": f"REFIDX_sent{len(calls)}"}})
-    async with upstream(handle) as base:
-        http = HTTPTransport(identity, config["secret"], session_factory=lambda: MappedSession(base))
-        core = SendingCore(identity, http, store, is_online=lambda: True, ws_online=lambda: True)
-        client = V2Client(identity)
-        client._state.http, client._state.sender, client._state.cache = http, core, IdentityView(store, identity.robot)
-        def observe(event="GROUP_AT_MESSAGE_CREATE", **kwargs):
-            chat = convert_chat(identity, RawEnvelope(chat_payload(event, **kwargs), clock[0]))
-            store.observe(chat)
-            return chat, client.bind(chat.route, source=chat.source)
-        try:
-            yield SimpleNamespace(clock=clock, store=store, core=core, client=client, http=http, calls=calls, modes=modes, observe=observe, entered=entered, release=release)
-        finally:
-            release.set()
-            await core.close()
-            await http.close()
-            store.close()
 
 
 @pytest.mark.parametrize("event,path", [("GROUP_AT_MESSAGE_CREATE", "/v2/groups/group-one/messages"),

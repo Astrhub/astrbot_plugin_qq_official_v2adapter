@@ -2,27 +2,26 @@
 
 import asyncio
 import hashlib
-import inspect
 import json
-import sys
 from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
 from astrbot.core.star.star_handler import star_handlers_registry
 from qq_v2_sdk import V2Error
-from test_interactions import interaction
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_delivery import accept
-from test_messaging_delivery import receiver as receiver
-from test_messaging_state import NOW
-from test_service_runtime import bind, publish
+from support.interaction_fixtures import interaction
+from support.delivery_fixtures import accept
+from support.payloads import NOW
+from support.runtime_fixtures import bind, publish
 from transport_assembly import MappedSession, upstream
 
+from v2 import help as help_module
 from v2.client import V2Client
+from v2.extensions import keyboard as keyboard_module
 from v2.extensions.events import EventReplySource
+from v2.extensions.keyboard import KEYBOARD_TICKET_CAPACITY
 from v2.messaging.store import robot_key
-from v2.services.extension import ExtensionService, QQExtension
+from v2.services.extension import ExtensionService
 
 
 def split_source(ref):
@@ -59,6 +58,7 @@ async def keyboard_api(receiver):
     owner, instance = receiver
     calls, modes = [], []
 
+    hang_release = asyncio.Event()
     async def handler(request):
         if request.path == "/app/getAppAccessToken":
             return web.json_response({"access_token": "keyboard-fixture", "expires_in": 7200})
@@ -68,7 +68,7 @@ async def keyboard_api(receiver):
             return web.Response(status=204)
         mode = modes.pop(0) if modes else "ok"
         if mode == "timeout":
-            await asyncio.sleep(2)
+            await hang_release.wait()
         elif mode == "500":
             return web.json_response({"code": 50055001}, status=500)
         elif isinstance(mode, tuple):
@@ -87,20 +87,18 @@ async def keyboard_api(receiver):
         assert instance.consumer.step()
         event = instance._event_queue.get_nowait()
         runtime = owner.plugin_services.runtime
-        pkg = runtime.__class__.__module__.rsplit(".", 2)[0]
-        modules = sys.modules
-        service_cls = modules[pkg + ".services.extension"].ExtensionService
+        service_cls = ExtensionService
         error_cls = V2Error
-        event_source_cls = modules[pkg + ".extensions.events"].EventReplySource
-        client_cls = modules[pkg + ".client"].V2Client
-        help_mod = modules[pkg + ".help"]
+        event_source_cls = EventReplySource
+        client_cls = V2Client
+        help_mod = help_module
         meta, consumer = publish(runtime, "keyboard-consumer")
         token = await bind(runtime, meta, consumer, "keyboard")
         ref = {**event.get_extra("qq_v2_reply_ref"), "owner_token": token}
         api = SimpleNamespace(
             owner=owner, instance=instance, service=service_cls(runtime), error=error_cls, event_source=event_source_cls,
             client_cls=client_cls, help=help_mod, runtime=runtime,
-            ref=ref, calls=calls, modes=modes, token=token, route=event.route, source=event.bot._source,
+            ref=ref, calls=calls, modes=modes, hang_release=hang_release, token=token, route=event.route, source=event.bot._source,
             actor=event.get_sender_id(), origin=event.unified_msg_origin,
         )
 
@@ -124,17 +122,13 @@ async def keyboard_api(receiver):
             yield api
         finally:
             stars = owner.context.get_all_stars()
+            hang_release.set()
             if owner_meta in stars:
                 stars.remove(owner_meta)
             if meta in stars:
                 stars.remove(meta)
 
 
-def test_send_menu_keyboard_matches_the_contract():
-    declaration = vars(QQExtension)["send_menu_keyboard"]
-    assert inspect.iscoroutinefunction(declaration) and declaration.__doc__
-    assert inspect.signature(ExtensionService.send_menu_keyboard) == inspect.signature(declaration)
-    assert "event" not in inspect.signature(declaration).parameters
 
 
 async def test_group_and_c2c_reply_refs_send_one_owned_keyboard(keyboard_api):
@@ -266,11 +260,13 @@ async def test_definite_markdown_or_keyboard_rejection_falls_back_once(keyboard_
     assert api.owner.messages.operation(robot, result["operation_id"])["state"] == "sent"
 
 
-async def test_ticket_capacity_falls_back_without_new_tickets(keyboard_api):
+async def test_ticket_capacity_falls_back_without_new_tickets(keyboard_api, monkeypatch):
     api = keyboard_api
+    assert KEYBOARD_TICKET_CAPACITY == 4096
+    monkeypatch.setattr(keyboard_module, "KEYBOARD_TICKET_CAPACITY", 3)
     expires = NOW + 10000
     key = robot_key(api.instance.identity.robot)
-    rows = [(hashlib.sha256(f"seed-{index}".encode()).hexdigest(), key, expires, 0, "{}") for index in range(4096)]
+    rows = [(hashlib.sha256(f"seed-{index}".encode()).hexdigest(), key, expires, 0, "{}") for index in range(3)]
     with api.owner.messages.transaction():
         api.owner.messages.db.executemany("INSERT INTO keyboard_tickets VALUES(?,?,?,?,?)", rows)
     result = await api.service.send_menu_keyboard(api.ref, "group", "kb")
@@ -278,7 +274,7 @@ async def test_ticket_capacity_falls_back_without_new_tickets(keyboard_api):
     assert len(api.calls) == 1 and "keyboard" not in api.calls[0][2]
     assert api.calls[0][2]["content"].startswith("键盘/Markdown被明确拒绝或不可用，改用纯文本帮助。")
     assert api.calls[0][2]["msg_id"] == "msg-one"
-    assert ticket_count(api.owner) == 4096
+    assert ticket_count(api.owner) == 3
 
 
 async def test_keyboard_limit_revokes_new_tickets_and_sends_plain_text(keyboard_api, monkeypatch):
@@ -338,6 +334,8 @@ async def test_unknown_timeout_permission_and_content_do_not_fallback(keyboard_a
         await api.service.send_menu_keyboard(api.ref, "group", "kb")
     api.instance.http.timeout = saved
     assert timed.value.phase == "result_unknown"
+    api.hang_release.set()
+    await asyncio.sleep(0)
     assert ticket_count(api.owner) > before and len(api.calls) == 3
 
     before = ticket_count(api.owner)

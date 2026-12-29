@@ -7,8 +7,6 @@ import pytest
 from aiohttp import web
 from transport_assembly import MappedSession, upstream
 
-pytest_plugins = ("test_lifecycle", "test_messaging_delivery")
-
 
 @pytest.fixture
 async def profile_wire(receiver):

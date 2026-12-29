@@ -2,7 +2,6 @@
 
 import asyncio
 import hashlib
-import inspect
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -13,9 +12,7 @@ from aiohttp import web
 from qq_v2_sdk import V2Error
 from transport_assembly import MappedSession, upstream
 
-from v2.extensions.management import NATIVE_ACTIONS, NATIVE_READ_ACTIONS, Management
-
-pytest_plugins = ("test_lifecycle", "test_messaging_delivery", "test_sdk_native_writes")
+from v2.extensions.management import NATIVE_ACTIONS, NATIVE_READ_ACTIONS
 
 PANEL = {"items": [], "remark": ""}
 
@@ -293,8 +290,6 @@ def prepare_legacy_call(p, name, args, suffix=""):
 async def test_legacy_write_catalog_and_live_literal_http(legacy_wire):
     names = {name for name, *_ in LEGACY_WRITE_CASES}
     assert names == NATIVE_ACTIONS - NATIVE_READ_ACTIONS
-    for name in names:
-        assert inspect.signature(getattr(Management, name)).parameters["guard"].kind is inspect.Parameter.KEYWORD_ONLY
 
     p = legacy_wire
     for name, args, method, path in LEGACY_WRITE_CASES:

@@ -3,8 +3,7 @@ import sqlite3
 
 import pytest
 from qq_v2_sdk import V2Error, digest
-from test_messaging_send import sending as sending
-from test_messaging_state import NOW, observed
+from support.payloads import NOW, observed
 
 from v2.extensions.state import ExtensionStore
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore, robot_key
@@ -442,17 +441,18 @@ def test_finishing_transaction_rolls_back_compaction_on_failure(ledger, config):
 
 
 @pytest.mark.parametrize("outcome", ["sent", "not_sent"])
-def test_default_32768_result_limit_does_not_reject_next_send(ledger, config, outcome):
+def test_terminal_result_limit_evicts_oldest_by_outcome(ledger, config, outcome):
     store, _ = ledger
-    store.operation_capacity = 32768
+    store.operation_capacity = 3
+    assert MESSAGE_POLICY_DEFAULTS["operation_capacity"] == 32768
     chat = observed(config)
     store.observe(chat)
     robot = robot_key(chat.route.robot)
     with store.transaction():
         store.db.executemany("INSERT INTO operations VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             ((robot, f"old-{i}", "group", chat.route.target, None, "old-digest", None, outcome, NOW - 600, NOW - 600,
-              json.dumps({"message_id": f"historical-{i}"}) if outcome == "sent" else None, None) for i in range(32768)))
+              json.dumps({"message_id": f"historical-{i}"}) if outcome == "sent" else None, None) for i in range(3)))
     finish_send(store, chat, "next")
     assert store.operation(chat.route.robot, "next")["state"] == "sent"
-    assert store.db.execute("SELECT count(*) FROM operations WHERE state IN ('sent','rejected','not_sent')").fetchone()[0] == 32768
+    assert store.db.execute("SELECT count(*) FROM operations WHERE state IN ('sent','rejected','not_sent')").fetchone()[0] == 3
     assert store.db.execute("SELECT count(*) FROM operations WHERE state='history_evicted'").fetchone()[0] == (1 if outcome == "sent" else 0)

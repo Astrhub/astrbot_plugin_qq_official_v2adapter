@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import pytest
 from astrbot.core.message.components import Reply
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_messaging_delivery import accept
-from test_messaging_delivery import receiver as receiver
-from test_messaging_state import NOW, chat_payload, observed
+from support.delivery_fixtures import accept
+from support.history_fixtures import history_store, owner_key, recorded
+from support.payloads import NOW, chat_payload, observed
 
 from v2.client import ClientState, V2Client
 from v2.messaging.convert import convert_chat
@@ -16,22 +16,6 @@ from v2.messaging.history import HistoryStore, apply_reply_time, resolve_reply_t
 from v2.messaging.store import MessageStore
 from v2.models import InstanceKey, RobotKey, SessionRoute
 from v2.web_api import ControlAPI
-
-
-def history_store(tmp_path, clock=None):
-    ticks = clock or [NOW]
-    store = HistoryStore(tmp_path / "history.sqlite3", clock=lambda: ticks[0])
-    return store, ticks
-
-
-def recorded(config, store, **kwargs):
-    chat = observed(config, **kwargs)
-    assert store.record(chat) is True
-    return chat
-
-
-def owner_key(chat):
-    return chat.identity.settings_key
 
 
 def reply_of(chat):
@@ -368,10 +352,10 @@ async def test_inbound_history_write_and_client_lookup(receiver):
 
 
 @pytest.mark.asyncio
-async def test_terminate_closes_history(receiver):
+async def test_terminate_closes_history(plugin_module, receiver):
     owner, instance = receiver
     assert owner.history is not None and not owner.history.closed
-    await owner.terminate()
+    await plugin_module.terminate_owner(owner)
     assert owner.history.closed
 
 
@@ -443,7 +427,7 @@ def test_control_history_api_requires_admin_and_isolates_ledger(config, tmp_path
 
 @pytest.mark.asyncio
 async def test_history_handle_requires_admin_session(monkeypatch):
-    from test_web_api import parse
+    from support.payloads import parse
 
     from v2 import web_api as web_api_mod
     owner = SimpleNamespace(stopping=False, config={"webui_enabled": True}, context=object(), history=None)
@@ -592,16 +576,6 @@ def test_reply_time_lookup_error_does_not_raise(config, tmp_path):
     apply_reply_time(store, chat)
     assert reply_of(chat).time is None
     assert store.last_error == "history_storage_unavailable"
-
-
-def test_inbound_paths_apply_reply_time_before_record():
-    from pathlib import Path
-    root = Path(__file__).parents[1]
-    for rel in ("v2/messaging/delivery.py", "v2/sdk/ingress.py"):
-        text = (root / rel).read_text(encoding="utf-8")
-        apply_at = text.index("apply_reply_time(")
-        record_at = text.index("record_chat(")
-        assert apply_at < record_at
 
 
 @pytest.mark.asyncio

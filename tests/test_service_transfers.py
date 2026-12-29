@@ -7,8 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_messaging_state import chat_payload
-from test_sdk_native_writes import native
+from support.payloads import chat_payload
 
 from v2.client import V2Client
 from v2.media.io import BlobPool

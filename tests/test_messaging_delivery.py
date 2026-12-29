@@ -1,33 +1,10 @@
 import asyncio
-import copy
 import sqlite3
 
 import pytest
 from qq_v2_sdk import RawEnvelope
-from test_lifecycle import context
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_state import NOW, chat_payload
-
-
-@pytest.fixture
-async def receiver(plugin_module, config, monkeypatch, tmp_path):
-    monkeypatch.setattr(plugin_module.StarTools, "get_data_dir", lambda *args: tmp_path)
-    ctx = context()
-    ctx.get_config()["platform"].append(copy.deepcopy(config))
-    owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
-    owner.messages.clock = lambda: NOW
-    instance = owner.adapter_class(ctx.get_config()["platform"][0], {"unique_session": True}, asyncio.Queue())
-    try:
-        yield owner, instance
-    finally:
-        await owner.terminate()
-
-
-def accept(owner, instance, **kwargs):
-    payload = chat_payload(**kwargs)
-    owner.inbox.accept(instance.identity.settings_key, RawEnvelope(payload, NOW))
-    return payload
+from support.delivery_fixtures import accept
+from support.payloads import NOW, chat_payload
 
 
 async def test_delivery_bounded_even_when_host_queue_is_unbounded(receiver):

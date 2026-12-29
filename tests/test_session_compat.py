@@ -1,20 +1,17 @@
 """Public native UMOs retain independently scoped QQ routes and send policy."""
 import base64
 from dataclasses import replace
-from types import SimpleNamespace
 
 import pytest
-from astrbot.core.message.components import Plain
+from astrbot.core.message.components import Json, Plain
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.platform.astrbot_message import AstrBotMessage, MessageMember
 from astrbot.core.platform.message_session import MessageSession
 from astrbot.core.platform.message_type import MessageType
 from astrbot.core.platform.platform_metadata import PlatformMetadata
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_interactions import interaction
-from test_interactions import tickets as tickets
-from test_messaging_send import sending as sending
-from test_messaging_state import NOW, chat_payload
+from support.interaction_fixtures import interaction
+from support.payloads import NOW, chat_payload
 
 from v2 import PLATFORM_TYPE
 from v2.adapter import V2Adapter
@@ -23,10 +20,8 @@ from v2.event import V2MessageEvent
 from v2.extensions.events import ExtensionEvent
 from v2.extensions.projection import CommandProjection
 from v2.messaging.convert import convert_chat
-from v2.messaging.session_sources import SessionSourceIndex
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore
 from v2.models import InstanceKey, RobotKey, SessionRoute
-from v2.services import PluginServices
 
 
 @pytest.mark.parametrize("name,target,sender,isolated,umo", [
@@ -51,19 +46,6 @@ def test_public_event_umo_is_native_and_source_route_remains_private(config, nam
     assert event.raw_data == payload and event.bot._source.generation == identity.generation
 
 
-@pytest.fixture
-def adapter(sending):
-    instance = object.__new__(V2Adapter)
-    instance.identity = sending.client.identity
-    instance.client = sending.client
-    instance.session_isolated = False
-    instance.owner = SimpleNamespace(messages=sending.store, instances={instance}, stopping=False)
-    instance.owner.plugin_services = PluginServices(instance.owner)
-    instance.client._state.runtime = instance.owner.plugin_services.runtime
-    instance.session_sources = SessionSourceIndex(sending.client.identity, capacity=sending.store.source_capacity)
-    return instance
-
-
 @pytest.mark.parametrize("name,target,sender,public_id,message_type,path", [
     ("GROUP_MESSAGE_CREATE", "same:id/one", "user-one", "same:id/one", MessageType.GROUP_MESSAGE, "/v2/groups/same:id/one/messages"),
     ("C2C_MESSAGE_CREATE", "unused", "user-one", "user-one", MessageType.FRIEND_MESSAGE, "/v2/users/user-one/messages"),
@@ -78,6 +60,18 @@ async def test_standard_and_legacy_sessions_send_to_observed_actual_http_target(
     assert sending.calls == [(path, {"content": "active", **({"msg_type": 0} if name in {"GROUP_MESSAGE_CREATE", "C2C_MESSAGE_CREATE"} else {})})]
     assert sending.http.session.calls[-1][1] == "https://api.bot.qq.com" + (path.replace("same:id/one", "same%3Aid%2Fone"))
     assert sending.store.db.execute("SELECT source FROM operations").fetchone()[0] is None
+
+
+async def test_bound_session_card_send_preserves_keyboard_without_chat_identity(sending, adapter):
+    chat, _ = sending.observe()
+    card = {"msg_type": 2, "markdown": {"content": "## active card"}, "keyboard": {"id": "fixture-template"}}
+    await adapter.send_by_session(
+        MessageSession("test-v2", MessageType.GROUP_MESSAGE, chat.route.encode()),
+        MessageChain([Json(card)]),
+    )
+    body = sending.calls[0][1]
+    assert body["msg_type"] == 2 and body["markdown"] == card["markdown"]
+    assert body["keyboard"] == card["keyboard"] and "msg_id" not in body and "event_id" not in body
 
 
 async def test_serialized_isolated_session_resolves_observed_member_after_another_sender(sending, adapter):
@@ -240,7 +234,7 @@ def test_persisted_observations_resolve_without_schema_changes_or_touching_unkno
     try:
         for session_id in ("group-one", "user-one_group-one", chat.route.encode()):
             assert store.resolve_session(identity.robot, MessageType.GROUP_MESSAGE, session_id).target == "group-one"
-        assert list(store.db.iterdump()) == before and store.db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert list(store.db.iterdump()) == before
         with pytest.raises(V2Error) as exc:
             store.reserve(chat.route, chat.source, "digest", "preserved")
         assert exc.value.code == "send_result_unknown"

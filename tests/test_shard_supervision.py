@@ -8,11 +8,9 @@ from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.platform.manager import PlatformManager
 from astrbot.core.utils.metrics import Metric
-from test_gateway_shards import group_env as group_env
-from test_lifecycle import context
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_state import chat_payload
-from test_onboarding import HostConfig
+from support.host_harness import context
+from support.payloads import chat_payload
+from support.host_harness import HostConfig
 
 
 class FaultSocket:
@@ -60,7 +58,7 @@ async def test_retrying_shard_preserves_host_delivery_and_recovers_without_reloa
             self.ws_session = socket
     monkeypatch.setattr(ws_module.Gateway, "__init__", init)
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         await ctx.platform_manager.reload(host["platform"][0])
         instance = next(iter(owner.instances))
@@ -97,7 +95,7 @@ async def test_retrying_shard_preserves_host_delivery_and_recovers_without_reloa
     finally:
         gate.set()
         release.set()
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
     assert not owner.instances and not ctx.platform_manager.get_insts() and not owner.delivery_slots.events
     assert instance._run_task.done() and instance.gateway.session.closed and instance.ingress.worker.done()
     assert all(not g.tasks and g.ws is None for g in instance.gateway.gateways)

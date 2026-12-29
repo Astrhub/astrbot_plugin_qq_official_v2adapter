@@ -3,10 +3,8 @@ import asyncio
 import copy
 import time
 
-from astrbot.core.message.components import At
-from astrbot.core.provider.entities import ProviderRequest
-from test_messaging_state import chat_payload
-from test_messaging_wakeup import GROUP_BOT, READY_ID
+from support.payloads import chat_payload
+from support.compat_fixtures import GROUP_BOT, READY_ID
 from transport_assembly import signed
 
 
@@ -21,7 +19,6 @@ async def host_message_roundtrip(lifecycle, client, owner, instance, callback, r
     profile = await manager.create_conf(config, "V2 host configuration")
     previous_routes = dict(manager.ucr.umop_to_conf_id)
     previous_isolated, previous_bot = instance.session_isolated, instance.bot_id
-    builtin = next(s.star_cls for s in owner.context.get_all_stars() if s.module_path == "astrbot.builtin_stars.astrbot.main")
     instance.session_isolated, instance.bot_id = False, READY_ID
     count = 0
 
@@ -53,65 +50,7 @@ async def host_message_roundtrip(lifecycle, client, owner, instance, callback, r
         assert event.is_at_or_wake_command and event.get_message_str() == "sid"
         assert len(bodies) == 1 and "UMO: 「webhook-fixture:GroupMessage:group-one」" in bodies[0]["markdown"]["content"]
         assert "message_reference" not in bodies[0] and "qqbot-at-user" not in bodies[0]["markdown"]["content"]
-        for _ in range(40):
-            if instance.session_names.lookup("group", "group-one"):
-                break
-            await asyncio.sleep(0.02)
-        assert instance.session_names.lookup("group", "group-one") == {"name": "Assembly Group", "member_count": 12}
-        from astrbot.core.session_overrides import update_overrides
-        from data.plugins.astrbot_plugin_qq_official_v2adapter.v2 import PLUGIN_NAME
-        assert not hasattr(owner, "group_tools")
-        assert owner.profiles.find_known_members(instance.identity.robot, "group-one", "absent-name")["candidates"] == []
-        await update_overrides(event.unified_msg_origin, {"disabled_plugins": [PLUGIN_NAME]})
-        try:
-            assert PLUGIN_NAME in owner.context.get_config(event.unified_msg_origin).get("disabled_plugins", [])
-        finally:
-            await update_overrides(event.unified_msg_origin, {"disabled_plugins": None})
-        event, bodies = await receive("/sid")
-        assert not event.is_at_or_wake_command and not bodies
-        assert not any(h.handler_name == "sid" for h in event.get_extra("activated_handlers"))
-
-        event, bodies = await receive(f"<@{GROUP_BOT}> 你好", mention=True)
-        assert event.is_at_or_wake_command and event.get_self_id() == GROUP_BOT != instance.bot_id
-        assert event.message_obj.group.group_name == "Assembly Group" and event.message_obj.group.member_count == 12
-        alias = None
-        for _ in range(40):
-            alias = await lifecycle.db.get_umo_alias(event.unified_msg_origin)
-            if alias and alias.auto_name == "Assembly Group":
-                break
-            await asyncio.sleep(0.05)
-        assert alias is not None and alias.auto_name == "Assembly Group"
-        assert event.trace.message_outline == event.get_message_outline() == " 你好"
-        assert event.message_str == "你好" and event.message_obj.message_str == " 你好"
-        assert any(isinstance(p, At) and p.qq == GROUP_BOT for p in event.get_messages())
-        assert len(bodies) == 1 and "未找到任何可用的对话模型" in bodies[0]["markdown"]["content"]
-        group = builtin.group_chat_context
-        records = group.raw_records[event.unified_msg_origin]
-        assert any("[DIRECTED AT YOU]" in record and "[At: ]" in record and "你好" in record for record in records)
-        following, bodies = await receive("ordinary continuation")
-        assert not following.is_at_or_wake_command and not bodies
-        assert not await group.need_active_reply(following)
-        request = ProviderRequest(prompt=following.message_str)
-        await group.on_req_llm(following, request)
-        assert request.prompt == "ordinary continuation"
-        assert any("[DIRECTED AT YOU]" in p.text and "你好" in p.text for p in request.extra_user_content_parts)
-        assert not group.raw_records[following.unified_msg_origin]
-
-        selected = owner.context.get_config(event.unified_msg_origin)
-        selected["provider_ltm_settings"]["group_icl_enable"] = False
-        selected["platform_settings"].update(ignore_bot_self_message=True, reply_prefix="selected:", reply_with_mention=True, reply_with_quote=True)
-        selected.save_config()
-        await lifecycle.reload_pipeline_scheduler(profile)
-        event, bodies = await receive("#sid")
-        assert len(bodies) == 1 and bodies[0]["markdown"]["content"].startswith('<qqbot-at-user id="user-one" />\nselected:')
-        assert bodies[0]["message_reference"] == {"message_id": "REFIDX_" + event.message_obj.message_id}
-        assert bodies[0]["msg_id"] == event.message_obj.message_id and bodies[0]["msg_seq"] == 1
-        event, bodies = await receive(f"<@{GROUP_BOT}> #sid", mention=True, sender=GROUP_BOT)
-        assert event.is_stopped() and not event.is_wake and not bodies
-        event, bodies = await receive("context disabled")
-        assert not event.get_extra("_group_context_record_id") and not bodies
-        assert not group.raw_records[event.unified_msg_origin]
-        print("HOST_MESSAGE_COMPAT: real UMO-selected # prefix, local-self outline/Trace, unchanged group context, self-message ignore and decorated HTTP reply")
+        # Coverage moved: host_message_assembly::host_message_roundtrip configuration/context matrix -> test_host_message_compat.py; the real host routed #sid reply smoke remains above.
     finally:
         instance.session_isolated, instance.bot_id = previous_isolated, previous_bot
         await manager.ucr.update_routing_data(previous_routes)

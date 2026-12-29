@@ -188,7 +188,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbo
             assert catalog["panel_menu"]["command"] == "/v2menu"
             assert all(n["id"] for n in catalog["nodes"])
             from astrbot.core.star.star_handler import star_handlers_registry
-            from test_command_framework_reuse import freeze
+            from support.settings_fixtures import freeze
             sid_node = next(n for n in catalog["nodes"] if n["command"] == "/sid")
             sid_handler = star_handlers_registry.get_handler_by_full_name(sid_node["id"])
             assert sid_node["binding"]
@@ -372,52 +372,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbo
             assert not any(i.identity.platform_id == "template-hook" for i in new_owner.instances)
             new_owner.onboarding.clock = lambda: clock.now
             new_owner.onboarding.sleep = clock.sleep
-            # Native login must work without a plugin page session or browser lease renewal.
-            scan = dict(platform_form["config_template"]["qq_official_v2_webhook"])
-            scan.update(id="native-scan", enable=True, qq_v2_scan_login=True)
-            await bot_service.create_bot(scan)
-            pending = lifecycle.star_context.get_platform_inst(scan["id"])
-            _, resume = await asyncio.wait_for(clock.waits.get(), 2)
-            stats = next(s for s in bot_service.get_bot_stats()["platforms"] if s["id"] == scan["id"])
-            assert stats["qq_v2"]["qrcode_img_content"].startswith("https://q.qq.com/qqbot/openclaw/connect.html?")
-            assert pending.get_client() is None and pending not in new_owner.instances
-            assert not {"ticket", "key", "secret", "commit_handle"} & stats["qq_v2"].keys()
-            # Saving with QR off must cancel the first task and leave a reloadable bot.
-            unbound = bot_service.get_bot(scan["id"])["bot"]
-            unbound["qq_v2_scan_login"] = False
-            await bot_service.update_bot(scan["id"], unbound)
-            waiting = lifecycle.star_context.get_platform_inst(scan["id"])
-            await asyncio.wait_for(waiting.started.wait(), 2)
-            assert resume.cancelled() and not new_owner.onboarding.bindings
-            assert waiting.get_client() is None and not waiting.unified_webhook()
-            assert waiting in new_owner.pending_logins and pending not in new_owner.pending_logins
-            stats = next(s for s in bot_service.get_bot_stats()["platforms"] if s["id"] == scan["id"])
-            assert stats["status"] == "pending" and stats["error_count"] == 0
-            assert stats["qq_v2"]["state"] == "awaiting_credentials" and "qrcode_img_content" not in stats["qq_v2"]
-            retry = bot_service.get_bot(scan["id"])["bot"]
-            assert retry["enable"] and not retry["qq_v2_scan_login"] and not retry["appid"] and not retry["secret"]
-            retry["qq_v2_scan_login"] = True
-            await bot_service.update_bot(scan["id"], retry)
-            pending = lifecycle.star_context.get_platform_inst(scan["id"])
-            _, resume = await asyncio.wait_for(clock.waits.get(), 2)
-            assert waiting not in new_owner.pending_logins
-            assert pending.get_stats()["qq_v2"]["qrcode_img_content"]
-            clock.now += 35
-            resume.set_result(None)
-            await asyncio.wait_for(pending.ready.wait(), 3)
-            saved_scan = bot_service.get_bot(scan["id"])["bot"]
-            assert saved_scan["enable"] and saved_scan["appid"] == "new-fixture-app"
-            assert saved_scan["secret"] == "new-fixture-secret" and saved_scan["qq_v2_scan_login"] is True
-            assert pending.unified_webhook() and pending in new_owner.instances
-            assert not pending.get_stats()["qq_v2"]["qrcode_img_content"]
-            assert "new-fixture-secret" not in json.dumps(pending.get_stats())
-            # A later transport failure must not be reported as a failed QR setup.
-            pending.failure = "transport_failure"
-            failed = pending.get_stats()["qq_v2"]
-            assert failed["qr_error"] == "transport_failure" and "连接异常" in failed["qr_status"]
-            assert "启动失败" not in failed["qr_status"]
-            await bot_service.delete_bot(scan["id"])
-            assert pending.http.closed and not new_owner.pending_logins
+            # Coverage moved: test_assembly::test_real_astrbot_assembly native-scan matrix -> test_connection_settings.py::test_native_scan_cannot_write_after_stop_expiry_or_edit and test_onboarding.py::test_binding_failure_cleanup_keeps_original_config; the BotConfigService template-hook smoke remains above.
 
             boot2 = (await client.get(prefix + "/bootstrap", headers=headers)).json()
             target = "webhook-fixture"

@@ -8,9 +8,8 @@ from urllib.parse import urlsplit
 import pytest
 from astrbot.core.umo_alias import get_event_auto_name
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_lifecycle import context
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_state import NOW, chat_payload
+from support.host_harness import context
+from support.payloads import NOW, chat_payload
 
 from v2.messaging.convert import convert_chat
 from v2.models import InstanceKey
@@ -23,13 +22,13 @@ async def named_receiver(plugin_module, config, monkeypatch, tmp_path):
     ctx = context()
     ctx.get_config()["platform"].append(copy.deepcopy(config))
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     owner.messages.clock = lambda: NOW
     instance = owner.adapter_class(ctx.get_config()["platform"][0], {"unique_session": False}, asyncio.Queue())
     try:
         yield owner, instance
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 async def test_session_display_names_cache_coalesce_cooldown_and_eviction(config):

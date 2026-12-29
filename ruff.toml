@@ -1,0 +1,17 @@
+required-version = "0.15.20"
+target-version = "py312"
+
+[lint]
+extend-select = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api."logging"]
+msg = "Import logger from astrbot.api; logging imports are forbidden outside tests/."
+
+[lint.flake8-tidy-imports.banned-api."loguru"]
+msg = "Import logger from astrbot.api; loguru is forbidden outside tests/."
+
+[lint.flake8-tidy-imports.banned-api."structlog"]
+msg = "Import logger from astrbot.api; structlog is forbidden outside tests/."
+
+[lint.per-file-ignores]
+"tests/**" = ["TID251"]

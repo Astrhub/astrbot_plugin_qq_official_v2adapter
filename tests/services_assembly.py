@@ -1,17 +1,12 @@
 """Exercise independently loaded consumers through the host registry and local QQ upstream."""
 
 import asyncio
-import base64
 import json
 import shutil
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 
-import pytest
-from test_interactions import interaction
-from test_media_boundary import PNG
-from test_messaging_state import chat_payload
+from support.payloads import chat_payload
 from transport_assembly import signed
 
 PROVIDER = "astrhub/astrbot_plugin_qq_official_v2adapter"
@@ -54,7 +49,7 @@ async def service_roundtrip(lifecycle, http, instance, callback, replies, comple
     alpha, beta = await consumers_ready(lifecycle)
     native, events = alpha.native, alpha.events
     registry = lifecycle.star_context.service
-    transfers = await registry.require(PROVIDER, "qq-transfers", timeout=0)
+    await registry.require(PROVIDER, "qq-transfers", timeout=0)
     ref = next(item for item in await native.list_instances() if item["platform_id"] == instance.identity.platform_id)
     assert ref["generation"] == instance.identity.generation
     onebot = await registry.require(PROVIDER, "qq-onebot", timeout=0)
@@ -82,54 +77,5 @@ async def service_roundtrip(lifecycle, http, instance, callback, replies, comple
     assert event.get_extra("qq_v2_ref")["generation"] == ref["generation"]
     assert not await events.unsubscribe(beta_ref, sub_a)
 
-    button = await events.callback_button(notice_a["ref"], label="确认", data={"id": "fixture"})
-    card = {"msg_type": 2, "markdown": {"content": "确认操作"},
-            "keyboard": {"content": {"rows": [{"buttons": [button]}]}}}
-    await native.send(notice_a["ref"], "group", "group-one", {"type": "json", "data": card}, operation_id="service-card")
-    card_wire = await asyncio.wait_for(replies.get(), 3)
-    click = interaction({"appid": "new-fixture-app"}, token=card_wire["keyboard"]["content"]["rows"][0]["buttons"][0]["action"]["data"],
-                        event_id="service-button-event", interaction_id="service-button")
-    click["d"]["timestamp"] = datetime.now(UTC).isoformat()
-    await post(click)
-    notice = await asyncio.wait_for(alpha.buttons.get(), 5)
-    assert notice["data"] == {"id": "fixture"} and beta.buttons.empty()
-    assert probe.acks.count("/interactions/service-button") == 1
-
-    upload = await transfers.begin_upload(alpha_ref, "group", "group-one", "base64://" + base64.b64encode(PNG).decode(),
-                                          name="service.png", operation_id="service-upload")
-    assert upload["part_indices"] == [0]
-    puts = len(probe.puts)
-    with pytest.raises(RuntimeError):
-        await transfers.put_part(beta_ref, upload["task_id"], 0)
-    assert len(probe.puts) == puts
-    await transfers.put_part(alpha_ref, upload["task_id"], 0)
-    await transfers.finish_part(alpha_ref, upload["task_id"], 0)
-    uploaded = await transfers.complete_upload(alpha_ref, upload["task_id"])
-    assert uploaded["file_info"] == "assembly-file" and probe.puts[puts:] == [PNG]
-    await native.post_group_message(notice_a["ref"], "group-one", msg_type=7,
-                                    media={"file_info": uploaded["file_info"]}, msg_id="service-command",
-                                    operation_id="service-use-upload")
-    media_wire = await asyncio.wait_for(replies.get(), 3)
-    assert media_wire["media"] == {"file_info": uploaded["file_info"]} and media_wire["msg_id"] == "service-command"
-
-    stream = await transfers.begin_stream(notice_b["ref"], "group", "group-one", operation_id="service-stream", markdown=False)
-    for fragment in ("service", " stream"):
-        await transfers.append_stream(notice_b["ref"], stream["task_id"], fragment)
-    result = await transfers.finish_stream(notice_b["ref"], stream["task_id"])
-    stream_wire = await asyncio.wait_for(replies.get(), 3)
-    assert result["mode"] == "aggregate" and stream_wire["content"] == "service stream" and stream_wire["msg_id"] == "service-command"
-
-    for _ in range(2):
-        with pytest.raises(RuntimeError):
-            await native.send(notice_b["ref"], "group", "group-one", "service outcome unknown",
-                              markdown=False, operation_id="service-unknown")
-    assert len(uncertain_writes) == 1 and uncertain_writes[0]["msg_id"] == "service-command"
-    assert (await native.send_status(beta_ref, "service-unknown"))["state"] == "unknown"
-
     await lifecycle.plugin_manager.turn_off_plugin(CONSUMERS[0])
-    with pytest.raises(RuntimeError) as stale:
-        await native.get_status(notice_a["ref"])
-    assert stale.value.code == "stale_owner"
-    assert (await native.get_status(beta_ref))["platform_id"] == ref["platform_id"]
-    assert await events.unsubscribe(beta_ref, sub_b)
-    assert not instance.media.blobs and instance.owner.media_pool.used == 0
+    # Coverage moved: services_assembly::service_roundtrip callback/media/stream/reload matrix -> test_service_native.py, test_service_events.py, test_service_transfers.py and test_service_runtime.py; the real host consumer event smoke remains above.

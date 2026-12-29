@@ -7,10 +7,7 @@ import pytest
 from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
 from qq_v2_sdk import V2Error
-from test_media_upload import media as media
-from test_media_upload import sending_core
-from test_messaging_send import sending as sending
-from test_streaming import streaming as streaming
+from support.media_fixtures import sending_core
 
 from v2.client import V2Client
 

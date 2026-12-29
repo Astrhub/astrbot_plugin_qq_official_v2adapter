@@ -9,8 +9,8 @@ import pytest
 from astrbot.core.platform.platform_metadata import PlatformMetadata
 from astrbot.core.star.plugin_service import PluginServiceRegistry
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_messaging_state import NOW, chat_payload
-from test_service_runtime import Instance, bind, publish
+from support.payloads import NOW, chat_payload
+from support.runtime_fixtures import Instance, bind, publish
 
 from v2 import PLATFORM_TYPE
 from v2.client import V2Client

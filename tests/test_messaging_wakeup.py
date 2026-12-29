@@ -10,18 +10,15 @@ from astrbot.core.platform.platform_metadata import PlatformMetadata
 from astrbot.core.star.filter.command import CommandFilter
 from astrbot.core.star.star_handler import StarHandlerRegistry
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_messaging_state import NOW, chat_payload
+from support.compat_fixtures import GROUP_BOT, GROUP_MEMBER, READY_ID
+from support.payloads import NOW, chat_payload
 
 from v2 import PLATFORM_TYPE, PLUGIN_NAME
 from v2.client import V2Client
 from v2.event import V2MessageEvent
 from v2.messaging.convert import convert_chat
-from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore
+from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MESSAGE_SCHEMA_VERSION, MessageStore
 from v2.models import InstanceKey, SessionRoute
-
-READY_ID = "1234567890123456789"
-GROUP_BOT = "0123456789ABCDEF0123456789ABCDEF"
-GROUP_MEMBER = "FEDCBA9876543210FEDCBA9876543210"
 
 
 @pytest.fixture
@@ -327,6 +324,6 @@ def test_v4_upgrade_backfills_from_self_from_sent_operations(config, tmp_path):
         assert state.is_self_reference(chat.route, "REFIDX_bot-msg")
         assert not state.is_self_reference(chat.route, "REFIDX_incoming")
         assert not state.is_self_reference(chat.route, "REFIDX_mate-msg")
-        assert state.db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert state.db.execute("PRAGMA user_version").fetchone()[0] == MESSAGE_SCHEMA_VERSION
     finally:
         state.close()
