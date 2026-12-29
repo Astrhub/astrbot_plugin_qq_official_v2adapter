@@ -5,9 +5,7 @@ import pytest
 from aiohttp import web
 from astrbot.core.message.components import Json, Plain
 from astrbot.core.message.message_event_result import MessageChain
-from support.host_harness import plugin_module as plugin_module
 from support.delivery_fixtures import accept
-from support.delivery_fixtures import receiver as receiver
 from transport_assembly import MappedSession, upstream
 
 

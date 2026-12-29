@@ -10,9 +10,7 @@ from astrbot.core.utils.plugin_scope import plugin_scope
 from qq_v2_sdk import RequestSpec, V2Error
 from qq_v2_sdk.api.groups import GroupReads
 from qq_v2_sdk.transport.http import HTTPResult
-from support.delivery_fixtures import sending as sending
 from support.runtime_fixtures import Consumer, Instance, Receiver, bind, publish
-from support.runtime_fixtures import runtime as runtime
 
 from v2.client import V2Client
 from v2.extensions.events import EventReplySource

@@ -4,16 +4,10 @@ import pytest
 from astrbot.core.message.components import At, Plain, Reply
 from astrbot.core.message.message_event_result import MessageChain
 from qq_v2_sdk import RawEnvelope, RequestSpec, V2Error
-from qq_v2_sdk.transport.http import HTTPTransport
 from support.payloads import NOW, chat_payload
-from transport_assembly import MappedSession, upstream
-from support.delivery_fixtures import sending
 
-from v2.client import V2Client
 from v2.messaging.convert import convert_chat
-from v2.messaging.outbound import SendingCore, parse_message
-from v2.messaging.store import IdentityView, MessageStore
-from v2.models import InstanceKey
+from v2.messaging.outbound import parse_message
 
 
 

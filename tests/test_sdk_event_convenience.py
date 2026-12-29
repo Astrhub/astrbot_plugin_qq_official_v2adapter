@@ -4,7 +4,6 @@ import base64
 
 import pytest
 from qq_v2_sdk import V2Error
-from support.compat_fixtures import event_media as event_media
 from support.media_fixtures import PNG
 
 from v2.event import V2MediaReceipt

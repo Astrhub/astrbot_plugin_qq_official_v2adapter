@@ -8,9 +8,7 @@ from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.platform.manager import PlatformManager
 from astrbot.core.utils.metrics import Metric
-from support.gateway_fixtures import group_env as group_env
 from support.host_harness import context
-from support.host_harness import plugin_module as plugin_module
 from support.payloads import chat_payload
 from support.host_harness import HostConfig
 

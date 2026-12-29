@@ -6,7 +6,6 @@ import shutil
 import time
 from pathlib import Path
 
-import pytest
 from support.payloads import chat_payload
 from transport_assembly import signed
 
@@ -50,7 +49,7 @@ async def service_roundtrip(lifecycle, http, instance, callback, replies, comple
     alpha, beta = await consumers_ready(lifecycle)
     native, events = alpha.native, alpha.events
     registry = lifecycle.star_context.service
-    transfers = await registry.require(PROVIDER, "qq-transfers", timeout=0)
+    await registry.require(PROVIDER, "qq-transfers", timeout=0)
     ref = next(item for item in await native.list_instances() if item["platform_id"] == instance.identity.platform_id)
     assert ref["generation"] == instance.identity.generation
     onebot = await registry.require(PROVIDER, "qq-onebot", timeout=0)

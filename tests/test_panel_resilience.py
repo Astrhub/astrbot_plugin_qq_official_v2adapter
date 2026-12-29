@@ -5,7 +5,6 @@ from types import SimpleNamespace
 import pytest
 from qq_v2_sdk import RawEnvelope, V2Error
 from support.panel_fixtures import enable
-from support.panel_fixtures import panel_env as panel_env
 from support.panel_fixtures import worker_ticks
 from support.payloads import NOW, chat_payload
 

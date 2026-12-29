@@ -5,7 +5,6 @@ import json
 
 import pytest
 from qq_v2_sdk import V2Error
-from support.native_fixtures import native as native
 
 from v2.extensions.state import digest
 from v2.messaging.store import robot_key

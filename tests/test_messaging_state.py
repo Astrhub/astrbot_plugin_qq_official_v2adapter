@@ -6,7 +6,7 @@ from qq_v2_sdk import RawEnvelope, V2Error
 from v2.messaging.convert import convert_chat
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore
 from v2.models import InstanceKey, RobotKey, SessionRoute
-from support.payloads import NOW, chat_payload, clock, observed, state
+from support.payloads import NOW, chat_payload, observed
 
 
 @pytest.mark.parametrize("event,scene", [("GROUP_AT_MESSAGE_CREATE", "group"), ("GROUP_MESSAGE_CREATE", "group"),

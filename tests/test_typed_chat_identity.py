@@ -2,8 +2,6 @@
 import pytest
 from astrbot.core.message.components import At, Reply
 from qq_v2_sdk import RawEnvelope
-from support.host_harness import plugin_module as plugin_module
-from support.delivery_fixtures import receiver as receiver
 from support.payloads import NOW, chat_payload
 
 from v2.messaging.convert import convert_chat

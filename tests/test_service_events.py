@@ -11,8 +11,6 @@ from astrbot.api.star import Star, service_contract
 from astrbot.core.star.star import StarMetadata, star_registry
 from astrbot.core.utils.plugin_scope import current_plugin_id, plugin_scope
 from qq_v2_sdk import RawEnvelope
-from support.host_harness import plugin_module as plugin_module
-from support.delivery_fixtures import receiver as receiver
 from support.payloads import NOW, chat_payload
 
 from v2.sdk.ingress import CoreConsumer

@@ -3,7 +3,7 @@ import sqlite3
 
 import pytest
 from qq_v2_sdk import RawEnvelope
-from support.delivery_fixtures import accept, receiver
+from support.delivery_fixtures import accept
 from support.payloads import NOW, chat_payload
 
 

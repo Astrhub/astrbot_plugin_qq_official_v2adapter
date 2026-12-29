@@ -8,12 +8,8 @@ from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
 from qq_v2_sdk import RawEnvelope, V2Error
 from support.interaction_fixtures import authorization_notice, interaction
-from support.host_harness import plugin_module as plugin_module
 from support.delivery_fixtures import accept
-from support.delivery_fixtures import receiver as receiver
 from support.payloads import NOW
-from support.extension_fixtures import dispatch as dispatch
-from support.delivery_fixtures import streaming as streaming
 from v2.extensions.state import ExtensionStore
 from support.extension_fixtures import settle
 from v2.messaging.store import MessageStore, robot_key

@@ -20,8 +20,6 @@ from astrbot.core.utils.quoted_message import (
 )
 from qq_v2_sdk import RawEnvelope, V2Error
 from support.compat_fixtures import make_event
-from support.host_harness import plugin_module as plugin_module
-from support.delivery_fixtures import receiver as receiver
 from support.payloads import NOW, chat_payload
 from transport_assembly import upstream
 

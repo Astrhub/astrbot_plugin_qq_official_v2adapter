@@ -3,7 +3,6 @@ import sqlite3
 
 import pytest
 from qq_v2_sdk import V2Error, digest
-from support.delivery_fixtures import sending as sending
 from support.payloads import NOW, observed
 
 from v2.extensions.state import ExtensionStore

@@ -5,8 +5,6 @@ import sqlite3
 import pytest
 from qq_v2_sdk import RawEnvelope, V2Error
 from support.panel_fixtures import enable
-from support.panel_fixtures import panel_env as panel_env
-from support.delivery_fixtures import sending as sending
 from support.payloads import NOW, chat_payload
 
 from v2.commands import collect_catalog

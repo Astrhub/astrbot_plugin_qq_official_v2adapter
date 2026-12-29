@@ -1,7 +1,7 @@
 import pytest
 
 from qq_v2_sdk import V2Error
-from support.interaction_fixtures import authorization_notice, interaction, tickets
+from support.interaction_fixtures import authorization_notice, interaction
 from support.payloads import NOW
 
 from v2.extensions.events import ExtensionEvent

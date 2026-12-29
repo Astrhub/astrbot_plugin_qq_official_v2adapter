@@ -4,7 +4,6 @@ import hashlib
 from datetime import UTC, datetime
 import pytest
 from qq_v2_sdk import V2Error
-from support.management_fixtures import management as management
 from transport_assembly import MappedSession, upstream
 
 from v2.messaging.store import robot_key

@@ -8,8 +8,6 @@ from astrbot.core.platform.astr_message_event import AstrMessageEvent
 from qq_v2_sdk import RawEnvelope
 from support.compat_fixtures import GROUP_BOT, READY_ID, make_event
 from support.host_harness import context as host_context
-from support.host_harness import plugin_module as plugin_module
-from support.delivery_fixtures import sending as sending
 from support.payloads import NOW, chat_payload
 
 from v2 import PLATFORM_TYPE, WEBHOOK_TYPE

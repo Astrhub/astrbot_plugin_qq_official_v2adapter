@@ -2,7 +2,6 @@
 
 import copy
 import json
-import asyncio
 import sqlite3
 
 from qq_v2_sdk import RawEnvelope

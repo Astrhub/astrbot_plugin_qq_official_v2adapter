@@ -18,7 +18,6 @@ from v2.settings import DEFAULTS, SettingsStore, merge_patch, validate_settings
 
 from support.media_fixtures import PNG
 
-from support.media_fixtures import media as media  # noqa: E402
 from support.media_fixtures import sending_core  # noqa: E402
 
 

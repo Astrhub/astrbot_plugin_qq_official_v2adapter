@@ -7,7 +7,6 @@ import pytest
 from astrbot.core.message.components import Reply
 from qq_v2_sdk import RawEnvelope, V2Error
 from support.delivery_fixtures import accept
-from support.delivery_fixtures import receiver as receiver
 from support.history_fixtures import history_store, owner_key, recorded
 from support.payloads import NOW, chat_payload, observed
 

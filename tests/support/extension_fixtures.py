@@ -3,7 +3,6 @@ from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
-from support.delivery_fixtures import receiver as receiver
 from transport_assembly import MappedSession, upstream
 
 

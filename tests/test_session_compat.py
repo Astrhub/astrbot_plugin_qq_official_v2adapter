@@ -10,10 +10,7 @@ from astrbot.core.platform.message_session import MessageSession
 from astrbot.core.platform.message_type import MessageType
 from astrbot.core.platform.platform_metadata import PlatformMetadata
 from qq_v2_sdk import RawEnvelope, V2Error
-from support.compat_fixtures import adapter as adapter
 from support.interaction_fixtures import interaction
-from support.interaction_fixtures import tickets as tickets
-from support.delivery_fixtures import sending as sending
 from support.payloads import NOW, chat_payload
 
 from v2 import PLATFORM_TYPE

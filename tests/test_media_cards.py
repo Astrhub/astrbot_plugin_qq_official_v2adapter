@@ -6,7 +6,6 @@ from astrbot.core.message.components import File, Image, Json, Plain, Record, Vi
 from astrbot.core.message.message_event_result import MessageChain
 from qq_v2_sdk import V2Error
 from support.media_fixtures import PNG, sending_core
-from support.media_fixtures import media as media
 
 from v2.media.types import MediaInput
 from v2.messaging.cards import media_card

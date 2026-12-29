@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 from qq_v2_sdk import V2Error
-from support.native_fixtures import native as native
 
 from v2.client import (
     ACTION_PARAMS,

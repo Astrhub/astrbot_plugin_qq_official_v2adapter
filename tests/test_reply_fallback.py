@@ -1,8 +1,6 @@
 """Active fallback requires observed sources and a definite passive rejection."""
 import pytest
-from support.delivery_fixtures import sending as sending
 from support.delivery_fixtures import chains
-from support.delivery_fixtures import streaming as streaming
 
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS
 

@@ -23,13 +23,9 @@ from astrbot.core.star.filter.button_action import ButtonActionFilter
 from astrbot.core.star.star_handler import star_handlers_registry
 from astrbot.core.utils.plugin_scope import plugin_scope
 from qq_v2_sdk import V2Error
-from support.extension_fixtures import dispatch as dispatch
 from support.interaction_fixtures import interaction
-from support.host_harness import plugin_module as plugin_module
 from support.media_fixtures import PNG
-from support.media_fixtures import media as media
 from support.delivery_fixtures import accept
-from support.delivery_fixtures import receiver as receiver
 from support.payloads import NOW
 from v2.commands import binding_fingerprint
 from transport_assembly import MappedSession, upstream

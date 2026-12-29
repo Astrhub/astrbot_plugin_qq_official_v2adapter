@@ -4,7 +4,6 @@ import hashlib
 
 import pytest
 from qq_v2_sdk import V2Error
-from support.media_fixtures import media as media
 from support.media_fixtures import sending_core
 
 from v2.media.service import PreparedMedia

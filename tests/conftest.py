@@ -12,9 +12,19 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 
 pytest_plugins = (
-    "support.management_fixtures",
-    "support.media_fixtures",
+    "support.host_harness",
+    "support.payloads",
+    "support.interaction_fixtures",
     "support.delivery_fixtures",
+    "support.media_fixtures",
+    "support.onboarding_fixtures",
+    "support.gateway_fixtures",
+    "support.panel_fixtures",
+    "support.management_fixtures",
+    "support.extension_fixtures",
+    "support.runtime_fixtures",
+    "support.native_fixtures",
+    "support.compat_fixtures",
 )
 if os.environ.get("V2_TEST_SANDBOX") != "1" or os.environ.get("ASTRBOT_ROOT") != "/work":
     raise RuntimeError("Use bash scripts/test-isolated.sh (isolated root and network namespace required).")

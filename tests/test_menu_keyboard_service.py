@@ -10,9 +10,7 @@ from aiohttp import web
 from astrbot.core.star.star_handler import star_handlers_registry
 from qq_v2_sdk import V2Error
 from support.interaction_fixtures import interaction
-from support.host_harness import plugin_module as plugin_module
 from support.delivery_fixtures import accept
-from support.delivery_fixtures import receiver as receiver
 from support.payloads import NOW
 from support.runtime_fixtures import bind, publish
 from transport_assembly import MappedSession, upstream

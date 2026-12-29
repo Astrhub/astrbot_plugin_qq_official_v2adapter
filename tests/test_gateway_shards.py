@@ -7,9 +7,7 @@ import pytest
 from qq_v2_sdk import RawEnvelope
 from qq_v2_sdk.transport.shards import ShardIngress
 from qq_v2_sdk.transport.websocket import Gateway
-from support.gateway_fixtures import group_env as group_env
 from support.host_harness import context
-from support.host_harness import plugin_module as plugin_module
 from transport_assembly import (
     HELLO,
     READY,

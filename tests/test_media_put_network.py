@@ -9,7 +9,6 @@ from aiohttp import web
 from qq_v2_sdk import V2Error
 from support.media_fixtures import PNG
 from support.media_fixtures import local_tls
-from support.media_fixtures import media as media
 from transport_assembly import upstream
 
 from v2.media.io import BlobPool, UploadTransfer

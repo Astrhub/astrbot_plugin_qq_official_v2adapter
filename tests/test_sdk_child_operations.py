@@ -5,7 +5,6 @@ import hashlib
 
 import pytest
 from support.media_fixtures import PNG
-from support.compat_fixtures import event_media as event_media
 
 
 def expected_child(parent, suffix):

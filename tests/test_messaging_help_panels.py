@@ -5,10 +5,8 @@ from types import SimpleNamespace
 import pytest
 from qq_v2_sdk import V2Error
 from support.handler_fixtures import HandlerList
-from support.host_harness import plugin_module as plugin_module
 from support.service_fixtures import bind, publish, runtime
 from support.panel_fixtures import enable
-from support.panel_fixtures import panel_env as panel_env
 from support.settings_fixtures import fixtures
 
 from v2 import PLUGIN_NAME

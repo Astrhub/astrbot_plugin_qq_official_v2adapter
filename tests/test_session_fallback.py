@@ -9,10 +9,7 @@ from astrbot.core.platform.message_session import MessageSession
 from astrbot.core.platform.message_type import MessageType
 from qq_v2_sdk import RawEnvelope, V2Error
 from support.interaction_fixtures import interaction
-from support.media_fixtures import media as media
-from support.delivery_fixtures import sending as sending
 from support.payloads import NOW, chat_payload
-from support.compat_fixtures import adapter as adapter
 
 from v2.media.types import MediaInput
 from v2.messaging.convert import convert_chat

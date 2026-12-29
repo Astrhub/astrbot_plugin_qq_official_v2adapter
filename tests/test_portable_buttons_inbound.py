@@ -9,8 +9,6 @@ from aiohttp import web
 from astrbot.core.message.components import ButtonInteraction
 from astrbot.core.platform.button_interaction import BUTTON_ACTION_EXPIRED_MESSAGE, encode_button_callback
 from support.interaction_fixtures import interaction
-from support.host_harness import plugin_module as plugin_module
-from support.delivery_fixtures import receiver as receiver
 from support.payloads import NOW
 from transport_assembly import MappedSession, upstream
 

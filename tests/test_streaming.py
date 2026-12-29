@@ -3,7 +3,7 @@ import pytest
 from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
 from qq_v2_sdk import V2Error
-from support.delivery_fixtures import chains, streaming
+from support.delivery_fixtures import chains
 
 from v2.messaging.store import robot_key
 

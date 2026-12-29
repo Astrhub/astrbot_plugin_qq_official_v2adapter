@@ -8,8 +8,6 @@ from pathlib import Path
 
 import pytest
 from support.host_harness import context
-from support.host_harness import plugin_module as plugin_module
-from support.onboarding_fixtures import owner as owner
 
 
 async def test_onebot_network_fields_are_ignored_and_stripped(owner, config):

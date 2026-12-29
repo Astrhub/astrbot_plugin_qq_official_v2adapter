@@ -6,10 +6,9 @@ import pytest
 from aiohttp import web
 from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
-from qq_v2_sdk import RawEnvelope, V2Error
+from qq_v2_sdk import RawEnvelope
 from qq_v2_sdk.transport.http import HTTPTransport
 from support.host_harness import context
-from support.host_harness import plugin_module as plugin_module
 from support.payloads import NOW, chat_payload
 from transport_assembly import MappedSession, upstream
 

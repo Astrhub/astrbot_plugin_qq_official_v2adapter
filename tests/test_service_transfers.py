@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 import pytest
 from qq_v2_sdk import RawEnvelope, V2Error
-from support.native_fixtures import native as native
 from support.payloads import chat_payload
 
 from v2.client import V2Client

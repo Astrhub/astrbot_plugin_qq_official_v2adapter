@@ -7,7 +7,6 @@ from aiohttp import web
 from qq_v2_sdk import RawEnvelope, V2Error
 from support.media_fixtures import PNG
 from support.media_fixtures import AssetSession
-from support.media_fixtures import media as media
 from support.payloads import NOW, chat_payload
 from transport_assembly import upstream
 

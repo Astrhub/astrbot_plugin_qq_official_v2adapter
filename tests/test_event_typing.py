@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock
 import pytest
 from astrbot.core.platform import PlatformMetadata
 from qq_v2_sdk import RawEnvelope, V2Error
-from support.delivery_fixtures import streaming as streaming
 
 from support.payloads import chat_payload
 from v2.client import V2Client

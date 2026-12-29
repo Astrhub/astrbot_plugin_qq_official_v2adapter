@@ -10,7 +10,7 @@ from astrbot.core.platform.register import (
     unregister_platform_adapters_by_module,
 )
 from host_display import display_service
-from support.host_harness import context, plugin_module
+from support.host_harness import context
 
 from v2 import PLATFORM_TYPE, PLUGIN_NAME
 from v2.connection_config import INTENT_BOOL_FIELDS

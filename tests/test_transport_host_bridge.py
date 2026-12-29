@@ -15,7 +15,6 @@ from qq_v2_sdk import RawEnvelope, V2Error
 from qq_v2_sdk.transport.http import HTTPTransport
 from qq_v2_sdk.transport.webhook import signing_key
 from support.host_harness import context
-from support.host_harness import plugin_module as plugin_module
 from transport_assembly import event
 
 from v2 import PLATFORM_TYPE, WEBHOOK_TYPE

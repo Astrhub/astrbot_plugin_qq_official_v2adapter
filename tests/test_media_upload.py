@@ -6,7 +6,7 @@ import pytest
 from aiohttp import web
 from qq_v2_sdk import RequestSpec, V2Error
 from qq_v2_sdk.transport.http import HTTPTransport
-from support.media_fixtures import PNG, media, sending_core
+from support.media_fixtures import PNG, sending_core
 from transport_assembly import MappedSession, upstream
 
 from v2.media.io import BlobPool

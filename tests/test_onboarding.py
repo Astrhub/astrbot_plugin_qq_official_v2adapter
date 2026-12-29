@@ -8,7 +8,6 @@ from aiohttp import web
 from qq_v2_sdk import V2Error
 from qq_v2_sdk.transport.http import HTTPTransport
 from support.onboarding_fixtures import Portal
-from support.onboarding_fixtures import owner as owner
 from transport_assembly import MappedSession, StepClock, upstream
 
 from v2.onboarding import Onboarding
