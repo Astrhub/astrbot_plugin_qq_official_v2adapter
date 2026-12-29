@@ -4,12 +4,12 @@ import sqlite3
 
 import pytest
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_messaging_help_panels import enable
-from test_messaging_help_panels import panel_env as panel_env
-from test_messaging_send import sending as sending
-from test_messaging_state import NOW, chat_payload
-from test_settings_commands import collect_catalog
+from support.panel_fixtures import enable
+from support.panel_fixtures import panel_env as panel_env
+from support.delivery_fixtures import sending as sending
+from support.payloads import NOW, chat_payload
 
+from v2.commands import collect_catalog
 from v2.messaging.convert import convert_chat
 from v2.models import InstanceKey
 from v2.panels import PanelService

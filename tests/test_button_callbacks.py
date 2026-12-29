@@ -21,14 +21,14 @@ from astrbot.core.star.star import star_map, star_registry
 from astrbot.core.star.star_handler import star_handlers_registry
 from astrbot.core.utils.plugin_scope import plugin_scope
 from qq_v2_sdk import V2Error
-from test_extension_dispatch import dispatch as dispatch
-from test_interactions import interaction
-from test_lifecycle import plugin_module as plugin_module
-from test_media_boundary import PNG
-from test_media_upload import media as media
-from test_messaging_delivery import accept
-from test_messaging_delivery import receiver as receiver
-from test_messaging_state import NOW
+from support.extension_fixtures import dispatch as dispatch
+from support.interaction_fixtures import interaction
+from support.host_harness import plugin_module as plugin_module
+from support.media_fixtures import PNG
+from support.media_fixtures import media as media
+from support.delivery_fixtures import accept
+from support.delivery_fixtures import receiver as receiver
+from support.payloads import NOW
 from transport_assembly import MappedSession, upstream
 
 

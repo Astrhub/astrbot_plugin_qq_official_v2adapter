@@ -10,19 +10,9 @@ from astrbot.core.star.filter.command import CommandFilter
 from astrbot.core.star.filter.command_group import CommandGroupFilter
 from astrbot.core.star.star import StarMetadata
 from astrbot.core.star.star_handler import StarHandlerRegistry
-from test_settings_commands import fixtures
+from support.settings_fixtures import fixtures, freeze
 
 from v2 import commands
-
-
-def freeze(value):
-    if isinstance(value, dict):
-        return tuple((key, freeze(item)) for key, item in value.items())
-    if isinstance(value, (list, tuple)):
-        return tuple(freeze(item) for item in value)
-    if isinstance(value, set):
-        return frozenset(freeze(item) for item in value)
-    return value
 
 
 @pytest.fixture

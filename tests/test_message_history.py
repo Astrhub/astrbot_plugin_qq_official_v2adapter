@@ -6,9 +6,10 @@ from types import SimpleNamespace
 import pytest
 from astrbot.core.message.components import Reply
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_messaging_delivery import accept
-from test_messaging_delivery import receiver as receiver
-from test_messaging_state import NOW, chat_payload, observed
+from support.delivery_fixtures import accept
+from support.delivery_fixtures import receiver as receiver
+from support.history_fixtures import history_store, owner_key, recorded
+from support.payloads import NOW, chat_payload, observed
 
 from v2.client import ClientState, V2Client
 from v2.messaging.convert import convert_chat
@@ -16,22 +17,6 @@ from v2.messaging.history import HistoryStore, apply_reply_time, resolve_reply_t
 from v2.messaging.store import MessageStore
 from v2.models import InstanceKey, RobotKey, SessionRoute
 from v2.web_api import ControlAPI
-
-
-def history_store(tmp_path, clock=None):
-    ticks = clock or [NOW]
-    store = HistoryStore(tmp_path / "history.sqlite3", clock=lambda: ticks[0])
-    return store, ticks
-
-
-def recorded(config, store, **kwargs):
-    chat = observed(config, **kwargs)
-    assert store.record(chat) is True
-    return chat
-
-
-def owner_key(chat):
-    return chat.identity.settings_key
 
 
 def reply_of(chat):
@@ -443,7 +428,7 @@ def test_control_history_api_requires_admin_and_isolates_ledger(config, tmp_path
 
 @pytest.mark.asyncio
 async def test_history_handle_requires_admin_session(monkeypatch):
-    from test_web_api import parse
+    from support.payloads import parse
 
     from v2 import web_api as web_api_mod
     owner = SimpleNamespace(stopping=False, config={"webui_enabled": True}, context=object(), history=None)

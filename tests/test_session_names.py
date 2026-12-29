@@ -8,9 +8,9 @@ from urllib.parse import urlsplit
 import pytest
 from astrbot.core.umo_alias import get_event_auto_name
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_lifecycle import context
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_state import NOW, chat_payload
+from support.host_harness import context
+from support.host_harness import plugin_module as plugin_module
+from support.payloads import NOW, chat_payload
 
 from v2.messaging.convert import convert_chat
 from v2.models import InstanceKey

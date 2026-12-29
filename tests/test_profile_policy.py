@@ -133,7 +133,7 @@ def test_control_profile_api_plugin_scoped(tmp_path):
 
 @pytest.mark.asyncio
 async def test_control_profile_api_requires_admin(monkeypatch, tmp_path):
-    from test_web_api import parse
+    from support.payloads import parse
 
     from v2 import web_api as web_api_mod
     store = ProfileStore(tmp_path / "profiles.sqlite3")

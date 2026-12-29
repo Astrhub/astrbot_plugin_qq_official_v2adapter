@@ -16,10 +16,10 @@ from v2.media.types import MediaInput
 from v2.models import SessionRoute
 from v2.settings import DEFAULTS, SettingsStore, merge_patch, validate_settings
 
-from media_fixtures import PNG
+from support.media_fixtures import PNG
 
-from test_media_upload import media as media  # noqa: E402
-from test_media_upload import sending_core  # noqa: E402
+from support.media_fixtures import media as media  # noqa: E402
+from support.media_fixtures import sending_core  # noqa: E402
 
 
 async def test_local_paths_symlinks_base64_bounds_and_md5_10m_prefix(tmp_path):

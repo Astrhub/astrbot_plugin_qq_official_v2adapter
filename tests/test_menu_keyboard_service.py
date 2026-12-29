@@ -11,12 +11,12 @@ import pytest
 from aiohttp import web
 from astrbot.core.star.star_handler import star_handlers_registry
 from qq_v2_sdk import V2Error
-from test_interactions import interaction
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_delivery import accept
-from test_messaging_delivery import receiver as receiver
-from test_messaging_state import NOW
-from test_service_runtime import bind, publish
+from support.interaction_fixtures import interaction
+from support.host_harness import plugin_module as plugin_module
+from support.delivery_fixtures import accept
+from support.delivery_fixtures import receiver as receiver
+from support.payloads import NOW
+from support.runtime_fixtures import bind, publish
 from transport_assembly import MappedSession, upstream
 
 from v2.messaging.store import robot_key

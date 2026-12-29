@@ -1,80 +1,12 @@
 import asyncio
-from types import SimpleNamespace
-
 import pytest
-from aiohttp import web
 from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
-from qq_v2_sdk import RawEnvelope, V2Error
-from qq_v2_sdk.transport.http import HTTPTransport
-from test_messaging_state import NOW, chat_payload
-from transport_assembly import MappedSession, upstream
+from qq_v2_sdk import V2Error
+from support.delivery_fixtures import chains, streaming
 
-from v2.extensions.state import ExtensionStore
-from v2.messaging.convert import convert_chat
-from v2.messaging.outbound import SendingCore
-from v2.messaging.store import MessageStore, robot_key
-from v2.messaging.streaming import StreamingCore
-from v2.models import InstanceKey
+from v2.messaging.store import robot_key
 
-
-@pytest.fixture
-async def streaming(config, tmp_path):
-    clock, modes, calls = [NOW], [], []
-    identity = InstanceKey.from_config(config)
-    store = MessageStore(tmp_path / "state", clock=lambda: clock[0])
-    state = ExtensionStore(store)
-    entered, release = asyncio.Event(), asyncio.Event()
-    async def handler(request):
-        data = await request.json()
-        if request.path == "/app/getAppAccessToken":
-            return web.json_response({"access_token": "stream-fixture", "expires_in": 7200})
-        assert request.headers["Authorization"] == "QQBot stream-fixture"
-        calls.append((request.path, data))
-        mode = modes.pop(0) if modes else "ok"
-        if isinstance(mode, tuple):
-            return web.json_response({"code": mode[1]}, status=mode[0])
-        if mode == "wait":
-            entered.set()
-            await release.wait()
-        if mode in {"401", "429"}:
-            return web.json_response({"code": 50002 if mode == "429" else 40011027}, status=int(mode), headers={"Retry-After": "0"})
-        if mode == "missing":
-            return web.json_response({"remain_msg_len": 0})
-        if mode == "no-ref":
-            return web.json_response({"id": "real-stream-id", "remain_msg_len": 0})
-        if mode == "ambiguous":
-            return web.json_response({"code": 50055001})
-        if mode == "event_expired":
-            return web.json_response({"code": 40034026})
-        if mode == "500":
-            return web.json_response({"code": 50001}, status=500)
-        return web.json_response({"id": "real-stream-id", "remain_msg_len": 0, "ext_info": {"ref_idx": "REFIDX_stream"}})
-    async def sleep(seconds):
-        clock[0] += seconds
-    async with upstream(handler) as base:
-        http = HTTPTransport(identity, config["secret"], session_factory=lambda: MappedSession(base))
-        sender = SendingCore(identity, http, store, is_online=lambda: True, ws_online=lambda: True)
-        core = StreamingCore(sender, state, sleep=sleep)
-        def observe(event="C2C_MESSAGE_CREATE"):
-            chat = convert_chat(identity, RawEnvelope(chat_payload(event), clock[0]))
-            store.observe(chat)
-            return chat
-        try:
-            yield SimpleNamespace(core=core, sender=sender, state=state, store=store, http=http, observe=observe,
-                                  clock=clock, calls=calls, modes=modes, entered=entered, release=release)
-        finally:
-            release.set()
-            await core.close()
-            await sender.close()
-            await state.close()
-            await http.close()
-            store.close()
-
-
-async def chains(*values, markdown=False):
-    for value in values:
-        yield MessageChain([Plain(value)]).use_markdown(markdown)
 
 
 @pytest.mark.parametrize("mode,values,wire", [("append", ["hello", " world"], ["hello", " world", ""]),

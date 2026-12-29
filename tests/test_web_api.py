@@ -3,14 +3,12 @@ import json
 import time
 from types import SimpleNamespace
 
+from support.payloads import parse
+
 from v2 import web_api as web_api_mod
 from v2.web_api import ControlAPI
 
 SENSITIVE = ("fixture-app-secret", "fixture-bearer-token", "secret-body-title")
-
-
-def parse(response):
-    return json.loads(bytes(response.body))
 
 
 def secret_body(csrf):

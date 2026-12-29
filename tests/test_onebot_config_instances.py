@@ -7,9 +7,9 @@ import threading
 from pathlib import Path
 
 import pytest
-from test_lifecycle import context
-from test_lifecycle import plugin_module as plugin_module
-from test_onboarding import owner as owner
+from support.host_harness import context
+from support.host_harness import plugin_module as plugin_module
+from support.onboarding_fixtures import owner as owner
 
 
 async def test_onebot_network_fields_are_ignored_and_stripped(owner, config):
@@ -91,7 +91,7 @@ async def test_layered_multi_instance_state_without_network_listener(plugin_modu
 
 
 async def test_unknown_ledger_survives_owner_restart_without_network(plugin_module, config, monkeypatch, tmp_path):
-    from test_onboarding import HostConfig
+    from support.host_harness import HostConfig
 
     monkeypatch.setattr(plugin_module.StarTools, "get_data_dir", lambda *args: tmp_path / "plugin-data")
     disk_path = tmp_path / "host.json"

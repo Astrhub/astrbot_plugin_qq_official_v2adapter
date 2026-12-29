@@ -6,7 +6,7 @@ import json
 import time
 
 from aiohttp import web
-from test_messaging_state import chat_payload
+from support.payloads import chat_payload
 from transport_assembly import MappedSession, signed, upstream
 
 from v2 import PLUGIN_NAME
@@ -194,7 +194,7 @@ async def messaging_roundtrip(lifecycle, client, headers, owner, instance, callb
 async def group_mention_roundtrip(client, owner, instance, callback, replies, completed, monkeypatch):
     from astrbot.builtin_stars.builtin_commands.commands.help import HelpCommand
     from astrbot.core.star.star_handler import EventType, star_handlers_registry
-    from test_messaging_wakeup import GROUP_BOT, GROUP_MEMBER, READY_ID
+    from support.compat_fixtures import GROUP_BOT, GROUP_MEMBER, READY_ID
 
     async def no_external_notice(self):
         return ""

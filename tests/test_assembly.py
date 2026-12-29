@@ -188,7 +188,7 @@ async def test_real_astrbot_assembly(config, monkeypatch, caplog, capture_astrbo
             assert catalog["panel_menu"]["command"] == "/v2menu"
             assert all(n["id"] for n in catalog["nodes"])
             from astrbot.core.star.star_handler import star_handlers_registry
-            from test_command_framework_reuse import freeze
+            from support.settings_fixtures import freeze
             sid_node = next(n for n in catalog["nodes"] if n["command"] == "/sid")
             sid_handler = star_handlers_registry.get_handler_by_full_name(sid_node["id"])
             assert sid_node["binding"]

@@ -11,7 +11,11 @@ import pytest
 sys.path.insert(0, os.path.dirname(__file__))
 
 
-pytest_plugins = ("test_management", "test_media_upload", "test_messaging_send")
+pytest_plugins = (
+    "support.management_fixtures",
+    "support.media_fixtures",
+    "support.delivery_fixtures",
+)
 if os.environ.get("V2_TEST_SANDBOX") != "1" or os.environ.get("ASTRBOT_ROOT") != "/work":
     raise RuntimeError("Use bash scripts/test-isolated.sh (isolated root and network namespace required).")
 
@@ -80,7 +84,7 @@ async def qq_reject_server():
 
 @pytest.fixture
 async def qq_portal_server():
-    from test_onboarding import Portal
+    from support.onboarding_fixtures import Portal
     from transport_assembly import upstream
     portal = Portal()
     async with upstream(portal.handle) as base:

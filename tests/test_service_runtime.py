@@ -4,17 +4,15 @@ import asyncio
 import json
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Protocol
 
 import pytest
-from astrbot.api.star import Star, service_contract
-from astrbot.core.star.plugin_service import PluginServiceRegistry
-from astrbot.core.star.star import StarMetadata
-from astrbot.core.utils.plugin_scope import current_plugin_id, plugin_scope
+from astrbot.core.utils.plugin_scope import plugin_scope
 from qq_v2_sdk import RequestSpec, V2Error
 from qq_v2_sdk.api.groups import GroupReads
 from qq_v2_sdk.transport.http import HTTPResult
-from test_messaging_send import sending as sending
+from support.delivery_fixtures import sending as sending
+from support.runtime_fixtures import Consumer, Instance, Receiver, bind, publish
+from support.runtime_fixtures import runtime as runtime
 
 from v2.client import V2Client
 from v2.extensions.events import EventReplySource
@@ -23,62 +21,10 @@ from v2.extensions.state import ExtensionStore
 from v2.messaging.convert import ReplySource
 from v2.messaging.store import MessageStore
 from v2.messaging.streaming import StreamingCore
-from v2.models import InstanceKey, RobotKey, SessionRoute
+from v2.models import InstanceKey, SessionRoute
 from v2.profiles.service import Profiles
 from v2.profiles.store import ProfileStore
-from v2.services.runtime import Runtime
 from v2.services.transfers import TransferService
-
-
-@service_contract("receiver")
-class Receiver(Protocol):
-    async def accept_binding(self, challenge: str, token: str) -> bool: ...
-
-
-class Consumer:
-    def __init__(self):
-        self.pending = set()
-        self.tokens = []
-        self.scope = None
-
-    async def accept_binding(self, challenge, token):
-        self.scope = current_plugin_id.get()
-        if challenge not in self.pending:
-            return False
-        self.pending.remove(challenge)
-        self.tokens.append(token)
-        return True
-
-
-class Instance:
-    def __init__(self, client):
-        self.client = client
-        self.identity = client.identity
-
-
-@pytest.fixture
-def runtime():
-    stars = []
-    context = SimpleNamespace(service=PluginServiceRegistry(), get_all_stars=lambda: stars)
-    instances = {Instance(V2Client(InstanceKey(name, RobotKey("app")))) for name in ("p", "q")}
-    return Runtime(SimpleNamespace(context=context, instances=instances, stopping=False))
-
-
-def publish(runtime, name="consumer", receiver=None):
-    context = runtime.owner.context
-    meta = StarMetadata(author="fixture", name=name, star_cls=Star(context))
-    consumer = receiver or Consumer()
-    with plugin_scope(meta.plugin_id), context.service._lifecycle(meta):
-        context.service.provide((Receiver, consumer))
-    meta.initialized = True
-    context.get_all_stars().append(meta)
-    return meta, consumer
-
-
-async def bind(runtime, meta, consumer, challenge):
-    consumer.pending.add(challenge)
-    assert await runtime.bind(meta.plugin_id, "receiver", challenge) is True
-    return consumer.tokens[-1]
 
 
 async def test_reverse_challenge_confirms_only_the_registered_initialized_star(runtime):

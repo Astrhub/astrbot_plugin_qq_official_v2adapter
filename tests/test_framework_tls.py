@@ -6,7 +6,7 @@ import aiohttp
 import pytest
 from astrbot.core.utils import http_ssl as host_tls
 from qq_v2_sdk.transport.http import HTTPTransport
-from test_media_put_network import local_tls
+from support.media_fixtures import local_tls
 
 from v2 import onboarding
 from v2.media import io as media_io

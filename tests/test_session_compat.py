@@ -1,7 +1,6 @@
 """Public native UMOs retain independently scoped QQ routes and send policy."""
 import base64
 from dataclasses import replace
-from types import SimpleNamespace
 
 import pytest
 from astrbot.core.message.components import Plain
@@ -11,10 +10,11 @@ from astrbot.core.platform.message_session import MessageSession
 from astrbot.core.platform.message_type import MessageType
 from astrbot.core.platform.platform_metadata import PlatformMetadata
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_interactions import interaction
-from test_interactions import tickets as tickets
-from test_messaging_send import sending as sending
-from test_messaging_state import NOW, chat_payload
+from support.compat_fixtures import adapter as adapter
+from support.interaction_fixtures import interaction
+from support.interaction_fixtures import tickets as tickets
+from support.delivery_fixtures import sending as sending
+from support.payloads import NOW, chat_payload
 
 from v2 import PLATFORM_TYPE
 from v2.adapter import V2Adapter
@@ -23,10 +23,8 @@ from v2.event import V2MessageEvent
 from v2.extensions.events import ExtensionEvent
 from v2.extensions.projection import CommandProjection
 from v2.messaging.convert import convert_chat
-from v2.messaging.session_sources import SessionSourceIndex
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore
 from v2.models import InstanceKey, RobotKey, SessionRoute
-from v2.services import PluginServices
 
 
 @pytest.mark.parametrize("name,target,sender,isolated,umo", [
@@ -49,19 +47,6 @@ def test_public_event_umo_is_native_and_source_route_remains_private(config, nam
     assert event.route.target == (sender if name == "C2C_MESSAGE_CREATE" else target)
     assert SessionRoute.decode(event.route.encode()) == event.route
     assert event.raw_data == payload and event.bot._source.generation == identity.generation
-
-
-@pytest.fixture
-def adapter(sending):
-    instance = object.__new__(V2Adapter)
-    instance.identity = sending.client.identity
-    instance.client = sending.client
-    instance.session_isolated = False
-    instance.owner = SimpleNamespace(messages=sending.store, instances={instance}, stopping=False)
-    instance.owner.plugin_services = PluginServices(instance.owner)
-    instance.client._state.runtime = instance.owner.plugin_services.runtime
-    instance.session_sources = SessionSourceIndex(sending.client.identity, capacity=sending.store.source_capacity)
-    return instance
 
 
 @pytest.mark.parametrize("name,target,sender,public_id,message_type,path", [

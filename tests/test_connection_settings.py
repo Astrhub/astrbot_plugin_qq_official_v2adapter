@@ -14,10 +14,10 @@ from astrbot.core.platform.register import (
 )
 from host_display import display_service
 from qq_v2_sdk import EVENT_FAMILIES, V2Error
-from test_lifecycle import context
-from test_lifecycle import plugin_module as plugin_module
-from test_onboarding import HostConfig
-from test_onboarding import owner as owner
+from support.host_harness import context
+from support.host_harness import plugin_module as plugin_module
+from support.host_harness import HostConfig
+from support.onboarding_fixtures import owner as owner
 from transport_assembly import MappedSession, StepClock
 
 from v2 import PLATFORM_TYPE, PLATFORM_TYPES, WEBHOOK_TYPE
@@ -556,7 +556,7 @@ async def test_legacy_host_form_merge_and_initialization_batch_atomicity(plugin_
         assert not f_owner.instances and f_owner.messages.closed and f_owner.inbox.closed
 
 
-from test_gateway_shards import group_env as group_env  # noqa: E402
+from support.gateway_fixtures import group_env as group_env  # noqa: E402
 
 
 async def test_healthy_shard_keeps_delivering_and_replying_during_peer_recovery(
@@ -568,7 +568,7 @@ async def test_healthy_shard_keeps_delivering_and_replying_during_peer_recovery(
     from astrbot.core.message.components import Plain
     from astrbot.core.message.message_event_result import MessageChain
     from astrbot.core.platform.manager import PlatformManager
-    from test_messaging_state import chat_payload
+    from support.payloads import chat_payload
 
     e = group_env
     e.suggestion[0] = 2

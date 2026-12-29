@@ -5,17 +5,14 @@ import pytest
 from astrbot.core.event_bus import EventBus
 from astrbot.core.message.components import At, AtAll, Image, Plain, Reply
 from astrbot.core.platform.astr_message_event import AstrMessageEvent
-from astrbot.core.platform.platform_metadata import PlatformMetadata
 from qq_v2_sdk import RawEnvelope
-from test_lifecycle import context as host_context
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_send import sending as sending
-from test_messaging_state import NOW, chat_payload
-from test_messaging_wakeup import GROUP_BOT, READY_ID
+from support.compat_fixtures import GROUP_BOT, READY_ID, make_event
+from support.host_harness import context as host_context
+from support.host_harness import plugin_module as plugin_module
+from support.delivery_fixtures import sending as sending
+from support.payloads import NOW, chat_payload
 
 from v2 import PLATFORM_TYPE, WEBHOOK_TYPE
-from v2.client import V2Client
-from v2.event import V2MessageEvent
 from v2.messaging.convert import convert_chat
 from v2.models import InstanceKey
 
@@ -25,11 +22,6 @@ def make_chat(config, *, own=GROUP_BOT, bot_id=READY_ID, text="hello", sender="u
     payload = chat_payload("GROUP_MESSAGE_CREATE", text=text, sender=sender)
     payload["d"]["mentions"] = [{"id": own, "is_you": True}] if own else []
     return convert_chat(identity, RawEnvelope(payload, NOW), bot_id=bot_id)
-
-
-def make_event(chat, client=None, platform=PLATFORM_TYPE):
-    return V2MessageEvent(chat.message, PlatformMetadata(platform, "QQ V2", id=chat.identity.platform_id),
-                          client or V2Client(chat.identity), chat.route)
 
 
 @pytest.mark.parametrize("platform", [PLATFORM_TYPE, WEBHOOK_TYPE])

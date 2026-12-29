@@ -7,12 +7,10 @@ from types import SimpleNamespace
 import pytest
 from aiohttp import web
 from qq_v2_sdk import EventBus, EventContext, NativeEvent, RawEnvelope
-from test_messaging_state import NOW, chat_payload
+from support.payloads import NOW, chat_payload
 from transport_assembly import MappedSession, upstream
 
 from v2.sdk.ingress import CoreConsumer
-
-pytest_plugins = ("test_lifecycle", "test_messaging_delivery")
 
 
 @pytest.fixture

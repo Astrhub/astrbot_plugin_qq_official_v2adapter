@@ -3,9 +3,9 @@ import sqlite3
 
 import pytest
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_delivery import receiver as receiver
-from test_messaging_state import NOW, chat_payload
+from support.host_harness import plugin_module as plugin_module
+from support.delivery_fixtures import receiver as receiver
+from support.payloads import NOW, chat_payload
 
 from v2.transport.inbox import RawInbox
 
@@ -141,10 +141,6 @@ def test_per_owner_limit_still_counts_all_unprocessed_dispositions(tmp_path):
 def test_tombstone_capacity_must_be_a_positive_integer(tmp_path, limit):
     with pytest.raises(ValueError):
         RawInbox(tmp_path / "raw.sqlite3", max_tombstones=limit)
-
-
-
-pytest_plugins = ("test_lifecycle", "test_messaging_delivery")
 
 
 def _retain_item(inbox, owner, number, invalid=False):

@@ -8,11 +8,11 @@ from astrbot.core.message.components import Plain
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.platform.manager import PlatformManager
 from astrbot.core.utils.metrics import Metric
-from test_gateway_shards import group_env as group_env
-from test_lifecycle import context
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_state import chat_payload
-from test_onboarding import HostConfig
+from support.gateway_fixtures import group_env as group_env
+from support.host_harness import context
+from support.host_harness import plugin_module as plugin_module
+from support.payloads import chat_payload
+from support.host_harness import HostConfig
 
 
 class FaultSocket:

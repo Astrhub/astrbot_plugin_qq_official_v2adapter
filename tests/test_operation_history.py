@@ -3,8 +3,8 @@ import sqlite3
 
 import pytest
 from qq_v2_sdk import V2Error, digest
-from test_messaging_send import sending as sending
-from test_messaging_state import NOW, observed
+from support.delivery_fixtures import sending as sending
+from support.payloads import NOW, observed
 
 from v2.extensions.state import ExtensionStore
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS, MessageStore, robot_key

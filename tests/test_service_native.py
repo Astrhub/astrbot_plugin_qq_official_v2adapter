@@ -15,7 +15,7 @@ from astrbot.core.utils.plugin_scope import plugin_scope
 from qq_v2_sdk import RequestSpec, V2Error
 from qq_v2_sdk.api.groups import GroupReads
 from qq_v2_sdk.transport.http import HTTPResult
-from test_media_upload import sending_core
+from support.media_fixtures import sending_core
 
 from v2.client import NativeView, V2Client
 from v2.extensions.management import NATIVE_ACTIONS
@@ -37,8 +37,6 @@ update_schedule delete_schedule put_reaction delete_reaction get_reaction_users
 put_pin delete_pin get_pins get_threads get_thread_detail post_thread delete_thread
 post_group_message post_c2c_message post_group_file post_c2c_file
 """.split()
-
-pytest_plugins = ("test_management", "test_media_upload", "test_messaging_send")
 
 
 class Runtime:

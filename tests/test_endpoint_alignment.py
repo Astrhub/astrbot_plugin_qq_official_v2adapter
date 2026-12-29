@@ -2,9 +2,9 @@
 import asyncio
 
 import pytest
-from test_lifecycle import context
-from test_lifecycle import plugin_module as plugin_module
-from test_onboarding import owner as owner
+from support.host_harness import context
+from support.host_harness import plugin_module as plugin_module
+from support.onboarding_fixtures import owner as owner
 
 from v2.models import InstanceKey
 

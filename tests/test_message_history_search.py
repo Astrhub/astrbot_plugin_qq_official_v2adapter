@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_message_history import history_store, owner_key, recorded
-from test_messaging_state import NOW, chat_payload, observed
+from support.history_fixtures import history_store, owner_key, recorded
+from support.payloads import NOW, chat_payload, observed
 
 from v2.messaging.convert import convert_chat
 from v2.messaging.history import FTS_TABLE, HistoryStore

@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 from qq_v2_sdk import RawEnvelope, V2Error
-from test_messaging_state import NOW, chat_payload
-from test_streaming import chains
-from test_streaming import streaming as streaming
+from support.payloads import NOW, chat_payload
+from support.delivery_fixtures import chains
+from support.delivery_fixtures import streaming as streaming
 
 from v2.commands import binding_fingerprint
 from v2.extensions.state import ExtensionStore

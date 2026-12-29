@@ -1,8 +1,8 @@
 """Active fallback requires observed sources and a definite passive rejection."""
 import pytest
-from test_messaging_send import sending as sending
-from test_streaming import chains
-from test_streaming import streaming as streaming
+from support.delivery_fixtures import sending as sending
+from support.delivery_fixtures import chains
+from support.delivery_fixtures import streaming as streaming
 
 from v2.messaging.store import MESSAGE_POLICY_DEFAULTS
 
@@ -186,7 +186,7 @@ async def test_concurrent_same_operation_and_unrelated_charge_survive_fallback(s
 @pytest.mark.parametrize("wire_started,expected", [(False, "not_sent"), (True, "unknown")])
 def test_restart_during_mode_conversion_preserves_fence_and_diagnostics(config, tmp_path, wire_started, expected):
     from qq_v2_sdk import RawEnvelope, V2Error
-    from test_messaging_state import NOW, chat_payload
+    from support.payloads import NOW, chat_payload
 
     from v2.messaging.convert import convert_chat
     from v2.messaging.reply import ReplyDelivery
@@ -533,13 +533,9 @@ async def test_live_pin_does_not_forget_invalid_source_when_history_expires(send
     assert exc.value.code == "reply_source_unavailable" and len(s.calls) == 1
 
 
-
-pytest_plugins = ("test_media_upload",)
-
-
 def _observed_media_sender(m, event, message_id="msg-one"):
     from qq_v2_sdk import RawEnvelope
-    from test_messaging_state import chat_payload
+    from support.payloads import chat_payload
 
     from v2.messaging.convert import convert_chat
     from v2.messaging.outbound import SendingCore
@@ -556,7 +552,7 @@ async def test_media_conversion_reuses_receipt_and_reference_with_fresh_body(med
     import base64
 
     from astrbot.core.message.components import Plain, Reply
-    from test_media_boundary import PNG
+    from support.media_fixtures import PNG
 
     from v2.media.types import MediaInput
 
@@ -581,7 +577,7 @@ async def test_media_fallback_expiry_unknown_upload_and_expired_receipt_boundari
     import base64
 
     from qq_v2_sdk import V2Error
-    from test_media_boundary import PNG
+    from support.media_fixtures import PNG
 
     from v2.media.types import MediaInput
 

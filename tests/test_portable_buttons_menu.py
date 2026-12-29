@@ -9,12 +9,12 @@ from astrbot.core.platform.button_interaction import (
     encode_button_callback,
 )
 from qq_v2_sdk import V2Error
-from test_extension_dispatch import dispatch as dispatch
-from test_interactions import interaction
-from test_lifecycle import plugin_module as plugin_module
-from test_messaging_delivery import accept
-from test_messaging_delivery import receiver as receiver
-from test_messaging_state import NOW
+from support.extension_fixtures import dispatch as dispatch
+from support.interaction_fixtures import interaction
+from support.host_harness import plugin_module as plugin_module
+from support.delivery_fixtures import accept
+from support.delivery_fixtures import receiver as receiver
+from support.payloads import NOW
 
 from v2.commands import panel_menu_identity
 from v2.extensions.interactions import OWNED_CLICK_REJECTED

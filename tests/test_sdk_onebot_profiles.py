@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 from qq_v2_sdk import V2Error
+from support.native_fixtures import native as native
 
 from v2.client import (
     ACTION_PARAMS,
@@ -166,16 +167,12 @@ async def test_onebot_new_actions_are_scoped_and_writes_classified(history):
         await h.client.call_action("set_group_kick_members", group_id="g", user_ids=["001"])
 
 
-
-pytest_plugins = ("test_management", "test_sdk_native_writes")
-
-
 def test_scoped_sender_at_and_known_reply_names_do_not_change_original_payload(tmp_path):
     import copy
 
     from astrbot.core.message.components import At, Reply
     from qq_v2_sdk import RawEnvelope
-    from test_messaging_state import NOW, chat_payload
+    from support.payloads import NOW, chat_payload
 
     from v2.messaging.convert import convert_chat
     from v2.models import InstanceKey, RobotKey

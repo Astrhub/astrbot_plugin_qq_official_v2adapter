@@ -9,13 +9,11 @@ from types import SimpleNamespace
 import pytest
 from astrbot.core.message.components import Reply
 from qq_v2_sdk import EventBus, RawEnvelope
-from test_messaging_state import NOW, chat_payload
+from support.payloads import NOW, chat_payload
 
 from v2.client import ClientState
 from v2.messaging.convert import convert_chat
 from v2.transport.inbox import INBOX_SCHEMA_VERSION, RawInbox
-
-pytest_plugins = ("test_lifecycle", "test_messaging_delivery")
 
 
 async def test_member_state_and_observer_progress_while_host_queue_full(receiver):

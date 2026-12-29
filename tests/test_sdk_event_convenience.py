@@ -1,35 +1,13 @@
 """AstrBot event helpers share native media, send and source-bound lifecycle rules."""
 
 import base64
-from types import SimpleNamespace
 
 import pytest
-from astrbot.core.platform.platform_metadata import PlatformMetadata
-from qq_v2_sdk import RawEnvelope, V2Error
-from test_media_boundary import PNG
-from test_messaging_state import NOW, chat_payload
+from qq_v2_sdk import V2Error
+from support.compat_fixtures import event_media as event_media
+from support.media_fixtures import PNG
 
-from v2.client import ClientState, V2Client
-from v2.event import V2MediaReceipt, V2MessageEvent
-from v2.messaging.convert import convert_chat
-from v2.messaging.outbound import SendingCore
-
-pytest_plugins = ("test_media_upload",)
-
-
-@pytest.fixture
-async def event_media(media):
-    m = media
-    state = ClientState(m.identity)
-    sender = SendingCore(m.identity, m.http, m.store, is_online=lambda: True, ws_online=lambda: True, media=m.service)
-    state.sender, state.http, state.extension_state = sender, m.http, m.state
-    client = V2Client(m.identity, state=state)
-    chat = convert_chat(m.identity, RawEnvelope(chat_payload("GROUP_MESSAGE_CREATE", target="group-one", timestamp=NOW), NOW))
-    event = V2MessageEvent(chat.message, PlatformMetadata("qq_official_v2", "fixture", m.identity.platform_id), client, chat.route)
-    try:
-        yield SimpleNamespace(event=event, media=m, state=state, sender=sender)
-    finally:
-        await sender.close()
+from v2.event import V2MediaReceipt
 
 
 async def test_event_media_upload_urls_are_transferred_by_qq_then_sent_once(event_media):
