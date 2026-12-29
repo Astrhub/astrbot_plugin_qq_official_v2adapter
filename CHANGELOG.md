@@ -4,6 +4,11 @@
 
 - 将最低 `qq-v2-sdk` 版本提高到 `1.1.0`，跟随上游移除旧的一次性重试码和已下线的频道日程接口。
 
+## v1.3.0
+
+- 重组测试套件：共享 fixture 迁入 `tests/support/`，归并存储迁移、管理、资料库、菜单和输入状态覆盖，删除一次性测试与重复装配矩阵。
+- 增加会话级插件 fixture 单次导入模型，保留实例级生命周期清理；CI 固定运行 Ruff、Pyright、隔离测试与 CodeQL。
+
 ## v1.2.0
 
 - 协议与接口层迁移至 `qq-v2-sdk`：新增运行时依赖 `qq-v2-sdk>=1.0.1,<2`（在 `requirements.txt` 声明并由宿主安装依赖时自动拉取，插件 ZIP 不捆绑 SDK 源码）；官方 OpenAPI HTTP、WebSocket 网关分片（自动/手动、心跳、Resume/Identify 恢复）、Webhook 验签传输、原生接口请求构造与事件类型目录切换到 SDK 实现，移除本地重复传输模块（`v2/transport/{http,shards,websocket,webhook}.py`）、`v2/sdk/` 转发模块以及 `v2/errors.py`、`v2/protocol.py`。第三方插件继续只通过 `ctx.service` 调用，无需安装或导入 `qq_v2_sdk`。
