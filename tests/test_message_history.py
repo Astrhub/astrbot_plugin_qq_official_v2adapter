@@ -353,10 +353,10 @@ async def test_inbound_history_write_and_client_lookup(receiver):
 
 
 @pytest.mark.asyncio
-async def test_terminate_closes_history(receiver):
+async def test_terminate_closes_history(plugin_module, receiver):
     owner, instance = receiver
     assert owner.history is not None and not owner.history.closed
-    await owner.terminate()
+    await plugin_module.terminate_owner(owner)
     assert owner.history.closed
 
 

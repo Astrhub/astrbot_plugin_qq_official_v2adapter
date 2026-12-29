@@ -142,13 +142,13 @@ async def receiver(plugin_module, config, monkeypatch, tmp_path):
     ctx = context()
     ctx.get_config()["platform"].append(copy.deepcopy(config))
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     owner.messages.clock = lambda: NOW
     instance = owner.adapter_class(ctx.get_config()["platform"][0], {"unique_session": True}, asyncio.Queue())
     try:
         yield owner, instance
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 def accept(owner, instance, **kwargs):

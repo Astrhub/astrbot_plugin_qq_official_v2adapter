@@ -165,7 +165,7 @@ async def test_native_switch_save_applies_known_bits_and_keeps_custom(plugin_mod
     ctx = context()
     ctx.get_config = lambda: host
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         migrated = host["platform"][0]
         assert_intent_projection(migrated, custom)
@@ -182,7 +182,7 @@ async def test_native_switch_save_applies_known_bits_and_keeps_custom(plugin_mod
         assert view["fields"]["intent_group_and_c2c_event"] is False
         assert view["fields"]["intent_public_guild_messages"] is True
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 async def test_both_registered_forms_leave_shared_host_management_metadata_unchanged(plugin_module):
@@ -190,7 +190,7 @@ async def test_both_registered_forms_leave_shared_host_management_metadata_uncha
     before = (await service.get_astrbot_config())["metadata"]["platform_group"]["metadata"]["platform"]["items"]
     before = copy.deepcopy(before)
     owner = plugin_module.QQOfficialV2(context(), {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         data = await service.get_astrbot_config()
         form = data["metadata"]["platform_group"]["metadata"]["platform"]
@@ -232,11 +232,11 @@ async def test_both_registered_forms_leave_shared_host_management_metadata_uncha
             assert plugin_module.V2Addressed().filter(event, {})
         other = plugin_module.QQOfficialV2(context(), {})
         with pytest.raises(RuntimeError) as exc:
-            await other.initialize()
+            await plugin_module.start_owner(other)
         assert exc.value.code == "message_state_in_use"
         assert all(platform_cls_map[k] is owner.adapter_classes[k] for k in PLATFORM_TYPES)
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
     assert not any(k in platform_cls_map for k in PLATFORM_TYPES)
 
 
@@ -257,7 +257,7 @@ async def test_second_registration_collision_rolls_back_only_owned_class(plugin_
     owner = plugin_module.QQOfficialV2(context(), {})
     try:
         with pytest.raises(ValueError):
-            await owner.initialize()
+            await plugin_module.start_owner(owner)
         assert PLATFORM_TYPE not in platform_cls_map and platform_cls_map[WEBHOOK_TYPE] is Other
         assert owner.store.closed and owner.inbox.closed and owner.messages.closed
     finally:
@@ -302,7 +302,7 @@ async def test_save_and_runtime_enforce_same_receiver_exclusion(plugin_module, c
     ctx = context()
     ctx.get_config = lambda *args: host
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         one = owner.adapter_classes[host["platform"][0]["type"]](host["platform"][0], {}, asyncio.Queue())
         view = owner.connections.view("second")
@@ -325,7 +325,7 @@ async def test_save_and_runtime_enforce_same_receiver_exclusion(plugin_module, c
             assert one.gateway.ingress.owner != two.gateway.ingress.owner
         assert all(i.http.session is None for i in owner.instances)
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 async def test_new_webhook_first_load_persists_uuid_without_legacy_switch(plugin_module, config, tmp_path):
@@ -333,7 +333,7 @@ async def test_new_webhook_first_load_persists_uuid_without_legacy_switch(plugin
     ctx = context()
     ctx.get_config = lambda *args: host
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         first = host["platform"][0]["webhook_uuid"]
         candidate = {**config, "id": "new-after-plugin-start", "appid": "other", "type": WEBHOOK_TYPE}
@@ -349,7 +349,7 @@ async def test_new_webhook_first_load_persists_uuid_without_legacy_switch(plugin
         service.platform_manager = SimpleNamespace(platform_insts=[instance])
         assert service.find_platform_by_uuid(candidate["webhook_uuid"]) is instance
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 async def test_unbound_bot_can_reload_with_manual_credentials(plugin_module, qq_portal_server, monkeypatch):
@@ -357,7 +357,7 @@ async def test_unbound_bot_can_reload_with_manual_credentials(plugin_module, qq_
 
     ctx = context()
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         monkeypatch.setattr(HTTPTransport, "_make_session", lambda self: MappedSession(qq_portal_server[0]))
         host = ctx.get_config()
@@ -380,14 +380,14 @@ async def test_unbound_bot_can_reload_with_manual_credentials(plugin_module, qq_
         assert not owner.pending_logins and bound.unified_webhook()
         assert bound.get_client() and bound.identity.robot.appid == config["appid"]
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 @pytest.mark.parametrize("outcome", ["disable", "expired", "edited", "scan_off"])
 async def test_native_scan_cannot_write_after_stop_expiry_or_edit(plugin_module, qq_portal_server, outcome):
     ctx = context()
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         clock = StepClock()
         owner.onboarding.clock = lambda: clock.now
@@ -425,7 +425,7 @@ async def test_native_scan_cannot_write_after_stop_expiry_or_edit(plugin_module,
         saved = json.loads(Path(ctx.get_config().config_path).read_text())["platform"][0]
         assert saved == config and not saved["secret"] and not saved["appid"]
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 
@@ -437,7 +437,7 @@ async def test_native_scan_setup_failure_closes_resources_and_preserves_binding(
     adapter = importlib.import_module(plugin_module.__package__ + ".v2.adapter")
     ctx = context()
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         clock = StepClock()
         owner.onboarding.clock = lambda: clock.now
@@ -475,7 +475,7 @@ async def test_native_scan_setup_failure_closes_resources_and_preserves_binding(
         await instance.terminate()
         assert not owner.pending_logins
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 async def test_legacy_host_form_merge_and_initialization_batch_atomicity(plugin_module, config, tmp_path):
@@ -491,7 +491,7 @@ async def test_legacy_host_form_merge_and_initialization_batch_atomicity(plugin_
         ctx = context()
         ctx.get_config = lambda *args, _h=host: _h
         owner_inst = plugin_module.QQOfficialV2(ctx, {})
-        await owner_inst.initialize()
+        await plugin_module.start_owner(owner_inst)
         try:
             saved = host["platform"][0]
             metadata = next(item for item in platform_registry if item.name == saved["type"])
@@ -501,7 +501,7 @@ async def test_legacy_host_form_merge_and_initialization_batch_atomicity(plugin_
             assert identity.shard_mode == "manual" and identity.shard == tuple(shard)
             assert identity.robot.environment == "production" and identity.transport == transport
         finally:
-            await owner_inst.terminate()
+            await plugin_module.terminate_owner(owner_inst)
 
     foreign = {**config, "type": "qq_official", "id": "native", "environment": "untouched", "logo_token": "native-logo", "secret": "native-fixture"}
     legacy_ws = {**config, "id": "legacy-manual", "environment": "production", "transport": "websocket",
@@ -515,7 +515,7 @@ async def test_legacy_host_form_merge_and_initialization_batch_atomicity(plugin_
     ctx = context()
     ctx.get_config = lambda *args: host
     first = plugin_module.QQOfficialV2(ctx, {})
-    await first.initialize()
+    await plugin_module.start_owner(first)
     try:
         assert host.saves == saves + 1 and not first.instances
         ws, wh, other = host["platform"]
@@ -523,7 +523,7 @@ async def test_legacy_host_form_merge_and_initialization_batch_atomicity(plugin_
         assert ws["type"] == "qq_official_v2" and ws["use_markdown"] is True and ws["shard_mode"] == "manual"
         assert wh["type"] == "qq_official_v2_webhook" and wh["webhook_uuid"] == hook["webhook_uuid"]
     finally:
-        await first.terminate()
+        await plugin_module.terminate_owner(first)
 
     for failure, expected_code in (
         ("save", "config_save_failed"),
@@ -550,7 +550,7 @@ async def test_legacy_host_form_merge_and_initialization_batch_atomicity(plugin_
         f_ctx.get_config = lambda *args, _fh=f_host: _fh
         f_owner = plugin_module.QQOfficialV2(f_ctx, {})
         with pytest.raises(RuntimeError) as exc:
-            await f_owner.initialize()
+            await plugin_module.start_owner(f_owner)
         assert exc.value.code == expected_code
         assert dict(f_host) == before and Path(f_host.config_path).read_bytes() == disk and f_host.saves == f_saves
         assert not f_owner.instances and f_owner.messages.closed and f_owner.inbox.closed
@@ -603,7 +603,7 @@ async def test_healthy_shard_keeps_delivering_and_replying_during_peer_recovery(
 
     monkeypatch.setattr(ws_module.Gateway, "__init__", gateway_init)
     owner_inst = plugin_module.QQOfficialV2(ctx, {})
-    await owner_inst.initialize()
+    await plugin_module.start_owner(owner_inst)
     try:
         await ctx.platform_manager.reload(host["platform"][0])
         instance = next(iter(owner_inst.instances))
@@ -633,7 +633,7 @@ async def test_healthy_shard_keeps_delivering_and_replying_during_peer_recovery(
         assert instance.runtime_status()["online"] and instance.runtime_status()["state"] == "online"
     finally:
         release.set()
-        await owner_inst.terminate()
+        await plugin_module.terminate_owner(owner_inst)
 
 
 async def test_connection_markdown_switches_are_editable_and_returned(owner, config):

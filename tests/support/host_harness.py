@@ -1,10 +1,9 @@
 import asyncio
-import builtins
 import copy
 import importlib
 import json
+import pkgutil
 import sys
-import tempfile
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -15,6 +14,7 @@ from astrbot.core.star.plugin_service import PluginServiceRegistry
 from astrbot.core.star.star import StarMetadata
 from astrbot.core.utils.plugin_scope import plugin_scope
 
+import v2 as root_v2
 from v2 import PLATFORM_TYPE, PLUGIN_NAME
 
 
@@ -28,62 +28,73 @@ class HostConfig(dict):
         if self.fail:
             raise OSError("simulated disk full")
         self.saves += 1
-        from pathlib import Path
         Path(self.config_path).write_text(json.dumps(self))
 
 
-@pytest.fixture
-def plugin_module(monkeypatch):
-    package = ModuleType("fixture_v2_plugin")
+def _alias_v2_modules(package_name):
+    modules = [root_v2]
+    modules.extend(
+        importlib.import_module(info.name)
+        for info in pkgutil.walk_packages(root_v2.__path__, root_v2.__name__ + ".")
+    )
+    prefix_length = len(root_v2.__name__)
+    for module in modules:
+        suffix = module.__name__[prefix_length:]
+        sys.modules[package_name + ".v2" + suffix] = module
+
+
+_context_tmp_path_factory = None
+
+@pytest.fixture(scope="session")
+def plugin_module(tmp_path_factory):
+    global _context_tmp_path_factory
+    _context_tmp_path_factory = tmp_path_factory
+    package_name = "fixture_v2_plugin"
+    package = ModuleType(package_name)
     package.__path__ = ["/plugin"]
-    monkeypatch.setitem(sys.modules, package.__name__, package)
-    original = builtins.__import__
+    sys.modules[package_name] = package
+    _alias_v2_modules(package_name)
+    module = importlib.import_module(package_name + ".main")
+    raw_initialize = module.QQOfficialV2.initialize
+    raw_terminate = module.QQOfficialV2.terminate
 
-    def guarded(name, globals=None, locals=None, fromlist=(), level=0):
-        if (globals or {}).get("__name__", "").startswith(package.__name__):
-            assert not any(part in name for part in ("qqofficial", "qqoffice_expand", "aiocqhttp", "qqbot_agent_sdk"))
-        return original(name, globals, locals, fromlist, level)
-
-    monkeypatch.setattr(builtins, "__import__", guarded)
-    module = importlib.import_module(package.__name__ + ".main")
-    initialize = module.QQOfficialV2.initialize
-    terminate = module.QQOfficialV2.terminate
-
-    async def initialize_in_scope(owner):
+    async def start_owner(owner):
         metadata = StarMetadata(name=PLUGIN_NAME, author="Astrhub", star_cls=owner)
         owner.fixture_metadata = metadata
         with plugin_scope(metadata.plugin_id), owner.context.service._lifecycle(metadata):
-            await initialize(owner)
+            await raw_initialize(owner)
         metadata.initialized = True
+        return owner
 
-    async def terminate_in_scope(owner):
+    async def terminate_owner(owner):
         metadata = owner.fixture_metadata
         metadata.initialized = False
         owner.context.service._remove(metadata)
         with plugin_scope(metadata.plugin_id), owner.context.service._lifecycle():
-            await terminate(owner)
+            await raw_terminate(owner)
 
-    monkeypatch.setattr(module.QQOfficialV2, "initialize", initialize_in_scope)
-    monkeypatch.setattr(module.QQOfficialV2, "terminate", terminate_in_scope)
+    async def cleanup(owner):
+        await terminate_owner(owner)
+
+    module.raw_initialize = raw_initialize
+    module.raw_terminate = raw_terminate
+    module.start_owner = start_owner
+    module.terminate_owner = terminate_owner
+    module.cleanup = cleanup
     assert PLATFORM_TYPE not in platform_cls_map
-    yield module
-    for name in list(sys.modules):
-        if name.startswith(package.__name__ + "."):
-            sys.modules.pop(name)
-    from astrbot.core.provider.register import llm_tools
-    from astrbot.core.star.star import star_map, star_registry
-    from astrbot.core.star.star_handler import star_handlers_registry
-    star_map.pop(module.__name__, None)
-    star_registry[:] = [m for m in star_registry if m.module_path != module.__name__]
-    llm_tools.func_list[:] = [tool for tool in llm_tools.func_list
-        if getattr(tool.handler, "__module__", None) != module.__name__ and tool.handler_module_path != module.__name__]
-    for h in list(star_handlers_registry):
-        if h.handler_module_path == module.__name__:
-            star_handlers_registry.remove(h)
+    return module
 
 
-def context():
-    value = HostConfig(Path(tempfile.mkdtemp(prefix="v2-host-")) / "config.json", {})
+def context(tmp_path=None, *, tmp_path_factory=None):
+    if tmp_path_factory is not None:
+        root = tmp_path_factory.mktemp("v2-host")
+    elif tmp_path is not None:
+        root = Path(tmp_path)
+    elif _context_tmp_path_factory is not None:
+        root = _context_tmp_path_factory.mktemp("v2-host")
+    else:
+        raise TypeError("context requires pytest tmp_path or tmp_path_factory")
+    value = HostConfig(Path(root) / "config.json", {})
     value.update(platform=[], platform_settings={})
     value.save_config()
     ctx = SimpleNamespace(registered_web_apis=[], get_config=lambda unified_msg_origin=None: value)

@@ -391,7 +391,7 @@ async def test_default_unique_session_passes_through_real_platform_manager(plugi
     http = importlib.import_module("qq_v2_sdk.transport.http")
     monkeypatch.setattr(http.HTTPTransport, "_make_session", lambda self: sending.http._factory())
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     platform = {**config, "id": "default-isolation", "type": WEBHOOK_TYPE, "shard_mode": "auto"}
     platform.pop("shard", None)
     saved["platform"].append(platform)
@@ -415,5 +415,5 @@ async def test_default_unique_session_passes_through_real_platform_manager(plugi
         assert event.route.user == ("user-one" if isolated else None)
         event.cleanup_temporary_local_files()
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
     assert not owner.instances and not ctx.platform_manager._platform_tasks

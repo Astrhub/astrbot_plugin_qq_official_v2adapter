@@ -23,12 +23,12 @@ async def test_import_activation_and_init_failure_ownership(plugin_module):
     ctx.registered_web_apis.append((f"/{PLUGIN_NAME}/config", sentinel, ["GET"], "another owner"))
     owner = plugin_module.QQOfficialV2(ctx, {})
     with pytest.raises(RuntimeError) as exc:
-        await owner.initialize()
+        await plugin_module.start_owner(owner)
     assert exc.value.code == "route_conflict"
     assert owner.stopping and owner.store.closed and not owner.instances
     assert PLATFORM_TYPE not in platform_cls_map
     assert ctx.registered_web_apis == [(f"/{PLUGIN_NAME}/config", sentinel, ["GET"], "another owner")]
-    await owner.terminate()
+    await plugin_module.terminate_owner(owner)
 
 
 async def test_initialization_failure_discards_staged_services(plugin_module, monkeypatch):
@@ -42,7 +42,7 @@ async def test_initialization_failure_discards_staged_services(plugin_module, mo
 
     monkeypatch.setattr(ctx.service, "provide", fail_after_provide)
     with pytest.raises(RuntimeError, match="fixture registration failed"):
-        await owner.initialize()
+        await plugin_module.start_owner(owner)
     assert not ctx.service.probe(owner.fixture_metadata.plugin_id, "qq-native")
     assert owner.stopping and owner.store.closed and PLATFORM_TYPE not in platform_cls_map
 
@@ -51,7 +51,7 @@ async def test_platform_form_uses_chinese_labels_without_changing_config(plugin_
     baseline = await display_service(SimpleNamespace(astrbot_config={})).get_astrbot_config()
     sandbox_metadata = dict(baseline["metadata"]["platform_group"]["metadata"]["platform"]["items"]["is_sandbox"])
     owner = plugin_module.QQOfficialV2(context(), {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         data = await display_service(SimpleNamespace(astrbot_config={})).get_astrbot_config()
         platform_meta = data["metadata"]["platform_group"]["metadata"]["platform"]
@@ -78,7 +78,7 @@ async def test_platform_form_uses_chinese_labels_without_changing_config(plugin_
         assert platform_meta["config_template"][PLATFORM_TYPE]["shard_mode"] == "auto"
         assert "shard" not in platform_meta["config_template"][PLATFORM_TYPE]
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 async def test_registration_collision_does_not_unregister_other_owner(plugin_module):
@@ -88,7 +88,7 @@ async def test_registration_collision_does_not_unregister_other_owner(plugin_mod
     owner = plugin_module.QQOfficialV2(context(), {})
     try:
         with pytest.raises(ValueError):
-            await owner.initialize()
+            await plugin_module.start_owner(owner)
         assert platform_cls_map[PLATFORM_TYPE] is Other and owner.store.closed
     finally:
         unregister_platform_adapters_by_module(Other.__module__)
@@ -98,7 +98,7 @@ async def test_startup_hooks_leave_platform_loading_to_host(plugin_module, confi
     ctx = context()
     ctx.get_config()["platform"].append(config)
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         ctx.get_registered_star = lambda name: owner.fixture_metadata
         manager = ctx.platform_manager
@@ -135,14 +135,14 @@ async def test_startup_hooks_leave_platform_loading_to_host(plugin_module, confi
         assert any(config["id"] in message and "RuntimeError" in message for message in messages)
         assert config["secret"] not in caplog.text
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 async def test_plugin_loaded_after_host_start_restores_without_start_hook(plugin_module, config):
     ctx = context()
     ctx.get_config()["platform"].append(config)
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         ctx.get_registered_star = lambda name: owner.fixture_metadata
         manager = ctx.platform_manager
@@ -156,13 +156,13 @@ async def test_plugin_loaded_after_host_start_restores_without_start_hook(plugin
         await owner.catalog_loaded(owner.fixture_metadata)
         assert not owner.catalog_ready and attempts == [config["id"]]
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 async def test_constructor_ignores_unknown_settings_fields(plugin_module, config):
     config["id"] = "unknown-settings-fields"
     owner = plugin_module.QQOfficialV2(context(), {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         models = importlib.import_module(plugin_module.__package__ + ".v2.models")
         key = models.InstanceKey.from_config(config).settings_key
@@ -199,13 +199,13 @@ async def test_constructor_ignores_unknown_settings_fields(plugin_module, config
         assert all(json.loads(body)["extensions"]["future_option"] == {"ignored": True} for body in raw)
         assert all(json.loads(body)["future_top_level"] for body in raw)
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 async def test_constructor_failure_has_no_owned_instance(plugin_module, config):
     config["id"] = "constructor-failure-fixture"
     owner = plugin_module.QQOfficialV2(context(), {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         with pytest.raises(RuntimeError):
             owner.adapter_class({**config, "secret": ""}, {}, asyncio.Queue())
@@ -219,7 +219,7 @@ async def test_constructor_failure_has_no_owned_instance(plugin_module, config):
             owner.adapter_class(config, {}, asyncio.Queue())
         assert exc.value.code == "settings_corrupt" and not owner.instances
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 @pytest.mark.parametrize("count", [1, 2, 10, 50, 100])
@@ -230,7 +230,7 @@ async def test_multi_instance_and_event_cleanup(plugin_module, config, count, mo
     from astrbot.core.platform.message_type import MessageType
     ctx = context()
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         from transport_assembly import MappedSession
         http_module = importlib.import_module("qq_v2_sdk.transport.http")
@@ -282,20 +282,20 @@ async def test_multi_instance_and_event_cleanup(plugin_module, config, count, mo
         with pytest.raises(RuntimeError) as exc:
             await instance.send_by_session(other_session, message_chain)
         assert exc.value.code == "identity_mismatch"
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
         assert not owner.instances and owner.store.closed and not ctx.registered_web_apis
         with pytest.raises(RuntimeError) as exc:
             await event.bot.get_status()
         assert exc.value.code == "stale_generation"
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 async def test_plugin_shutdown_survives_management_cancellation(plugin_module):
     ctx = context()
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     entered, release = asyncio.Event(), asyncio.Event()
     async def slow_close():
         entered.set()
@@ -309,19 +309,19 @@ async def test_plugin_shutdown_survives_management_cancellation(plugin_module):
             await caller
         assert owner.stopping and not ctx.registered_web_apis
         release.set()
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
         assert owner.store.closed and owner.inbox.closed and not owner.instances
         assert PLATFORM_TYPE not in platform_cls_map and owner._termination.done()
     finally:
         release.set()
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 async def test_instance_shutdown_survives_reload_cancellation(plugin_module, config):
     ctx = context()
     ctx.get_config()["platform"].append(dict(config))
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     instance = owner.adapter_class(ctx.get_config()["platform"][0], {}, asyncio.Queue())
     entered, release = asyncio.Event(), asyncio.Event()
     class Session:
@@ -349,4 +349,4 @@ async def test_instance_shutdown_survives_reload_cancellation(plugin_module, con
         assert exc.value.code == "stale_generation"
     finally:
         release.set()
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)

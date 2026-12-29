@@ -2,9 +2,7 @@
 
 import asyncio
 import hashlib
-import importlib
 import json
-import sys
 from types import SimpleNamespace
 
 import pytest
@@ -19,7 +17,13 @@ from support.payloads import NOW
 from support.runtime_fixtures import bind, publish
 from transport_assembly import MappedSession, upstream
 
+from v2 import help as help_module
+from v2.client import V2Client
+from v2.extensions import keyboard as keyboard_module
+from v2.extensions.events import EventReplySource
+from v2.extensions.keyboard import KEYBOARD_TICKET_CAPACITY
 from v2.messaging.store import robot_key
+from v2.services.extension import ExtensionService
 
 
 def split_source(ref):
@@ -85,13 +89,11 @@ async def keyboard_api(receiver):
         assert instance.consumer.step()
         event = instance._event_queue.get_nowait()
         runtime = owner.plugin_services.runtime
-        pkg = runtime.__class__.__module__.rsplit(".", 2)[0]
-        modules = sys.modules
-        service_cls = modules[pkg + ".services.extension"].ExtensionService
+        service_cls = ExtensionService
         error_cls = V2Error
-        event_source_cls = modules[pkg + ".extensions.events"].EventReplySource
-        client_cls = modules[pkg + ".client"].V2Client
-        help_mod = modules[pkg + ".help"]
+        event_source_cls = EventReplySource
+        client_cls = V2Client
+        help_mod = help_module
         meta, consumer = publish(runtime, "keyboard-consumer")
         token = await bind(runtime, meta, consumer, "keyboard")
         ref = {**event.get_extra("qq_v2_reply_ref"), "owner_token": token}
@@ -262,8 +264,7 @@ async def test_definite_markdown_or_keyboard_rejection_falls_back_once(keyboard_
 
 async def test_ticket_capacity_falls_back_without_new_tickets(keyboard_api, monkeypatch):
     api = keyboard_api
-    keyboard_module = importlib.import_module(type(api.instance.extensions.tickets).__module__)
-    assert keyboard_module.KEYBOARD_TICKET_CAPACITY == 4096
+    assert KEYBOARD_TICKET_CAPACITY == 4096
     monkeypatch.setattr(keyboard_module, "KEYBOARD_TICKET_CAPACITY", 3)
     expires = NOW + 10000
     key = robot_key(api.instance.identity.robot)

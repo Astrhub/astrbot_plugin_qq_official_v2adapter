@@ -27,7 +27,7 @@ async def test_legacy_sandbox_configuration_loads_as_production_without_sandbox_
            "webhook_uuid": "4c4eb5e4c98340118deec38fed41bd75", "enable": False}
     ctx.get_config()["platform"].append(cfg)
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         instance = owner.adapter_class(ctx.get_config()["platform"][0], {}, asyncio.Queue())
         assert instance.identity.robot.environment == "production"
@@ -36,4 +36,4 @@ async def test_legacy_sandbox_configuration_loads_as_production_without_sandbox_
         if mode == "webhook":
             assert instance.unified_webhook()
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)

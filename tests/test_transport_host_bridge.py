@@ -27,11 +27,11 @@ from v2.transport.inbox import Ingress, RawInbox
 async def plugin_owner(plugin_module):
     ctx = context()
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         yield owner, ctx
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 def webhook_config(config, platform_id, appid, secret="fixture-secret"):

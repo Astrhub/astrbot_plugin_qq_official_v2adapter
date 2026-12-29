@@ -49,7 +49,7 @@ async def test_leftover_onebot_config_does_not_start_a_listener(plugin_module, c
     cfg = {**config, "onebot": {"enable": True, "host": "127.0.0.1", "port": port, "token": "x" * 16, "writes": True}}
     ctx.get_config()["platform"] = [copy.deepcopy(cfg)]
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         instance = owner.adapter_class(cfg, {}, asyncio.Queue())
         assert not hasattr(instance, "network")
@@ -60,7 +60,7 @@ async def test_leftover_onebot_config_does_not_start_a_listener(plugin_module, c
         probe.close()
         await instance.terminate()
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 @pytest.mark.parametrize("count", [1, 2, 10, 50])
@@ -71,7 +71,7 @@ async def test_layered_multi_instance_state_without_network_listener(plugin_modu
                 "onebot": {"enable": True, "port": 18765, "token": "x" * 16}} for i in range(count)]
     ctx.get_config()["platform"] = copy.deepcopy(configs)
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     baseline = set(asyncio.all_tasks())
     descriptors = len(list(Path("/proc/self/fd").iterdir()))
     threads = threading.active_count()
@@ -87,7 +87,7 @@ async def test_layered_multi_instance_state_without_network_listener(plugin_modu
         assert not (set(asyncio.all_tasks()) - baseline)
         assert len(list(Path("/proc/self/fd").iterdir())) <= descriptors and threading.active_count() == threads
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
 
 
 async def test_unknown_ledger_survives_owner_restart_without_network(plugin_module, config, monkeypatch, tmp_path):
@@ -99,7 +99,7 @@ async def test_unknown_ledger_survives_owner_restart_without_network(plugin_modu
     ctx = context()
     ctx.get_config = lambda: saved
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         instance = owner.adapter_class(saved["platform"][0], {}, asyncio.Queue())
         old_generation = instance.identity.generation
@@ -109,12 +109,12 @@ async def test_unknown_ledger_survives_owner_restart_without_network(plugin_modu
                                      error={"code": "synthetic_result_unknown"})
         await instance.terminate()
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
     restored = json.loads(disk_path.read_text())
     fresh_context = context()
     fresh_context.get_config = lambda: restored
     replacement = plugin_module.QQOfficialV2(fresh_context, {})
-    await replacement.initialize()
+    await plugin_module.start_owner(replacement)
     try:
         instance = replacement.adapter_class(restored["platform"][0], {}, asyncio.Queue())
         assert instance.identity.generation != old_generation
@@ -122,4 +122,4 @@ async def test_unknown_ledger_survives_owner_restart_without_network(plugin_modu
         result = await instance.client.call_action("_qq_get_extension_status", operation_id="keep-network-unknown")
         assert result["state"] == "unknown" and result["error"]["code"] == "synthetic_result_unknown"
     finally:
-        await replacement.terminate()
+        await plugin_module.terminate_owner(replacement)

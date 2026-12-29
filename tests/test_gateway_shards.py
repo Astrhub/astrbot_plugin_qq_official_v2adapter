@@ -40,7 +40,7 @@ async def test_host_reload_group_retains_raw_owner_and_leaves_no_children(group_
     ctx.get_config = lambda *args: host
     ctx.platform_manager = PlatformManager(host, queue)
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     module = importlib.import_module("qq_v2_sdk.transport.http")
     monkeypatch.setattr(module.HTTPTransport, "_make_session", lambda self: e.http._factory())
     instances = []
@@ -70,7 +70,7 @@ async def test_host_reload_group_retains_raw_owner_and_leaves_no_children(group_
         assert e.requests.count(("GET", "/gateway/bot")) == 1
         assert instances[-1].gateway.budget.remaining == 91
     finally:
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
     assert not owner.instances and not owner.delivery_slots.events and not ctx.platform_manager.get_insts()
     assert all(i.gateway.session.closed and not i.gateway.tasks and i.ingress.worker.done() for i in instances)
 
@@ -82,7 +82,7 @@ async def test_fresh_identify_survives_optional_sqlite_write_failure_without_res
                                  "intents": config["intents"] | (1 << 24)}) for name in ("a", "b")]
     ctx.get_config()["platform"].extend(configs)
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     task = None
     try:
         a, b = [owner.adapter_class(copy.deepcopy(cfg), {}, asyncio.Queue()) for cfg in configs]
@@ -148,4 +148,4 @@ async def test_fresh_identify_survives_optional_sqlite_write_failure_without_res
         if task:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)

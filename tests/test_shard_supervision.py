@@ -60,7 +60,7 @@ async def test_retrying_shard_preserves_host_delivery_and_recovers_without_reloa
             self.ws_session = socket
     monkeypatch.setattr(ws_module.Gateway, "__init__", init)
     owner = plugin_module.QQOfficialV2(ctx, {})
-    await owner.initialize()
+    await plugin_module.start_owner(owner)
     try:
         await ctx.platform_manager.reload(host["platform"][0])
         instance = next(iter(owner.instances))
@@ -97,7 +97,7 @@ async def test_retrying_shard_preserves_host_delivery_and_recovers_without_reloa
     finally:
         gate.set()
         release.set()
-        await owner.terminate()
+        await plugin_module.terminate_owner(owner)
     assert not owner.instances and not ctx.platform_manager.get_insts() and not owner.delivery_slots.events
     assert instance._run_task.done() and instance.gateway.session.closed and instance.ingress.worker.done()
     assert all(not g.tasks and g.ws is None for g in instance.gateway.gateways)
