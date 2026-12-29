@@ -64,6 +64,8 @@ jobs:
         run: uv sync --group dev --no-install-project --python /usr/bin/python3.12
       - name: Install plugin dependencies
         run: uv pip install --python .host-source/.venv/bin/python -r requirements.txt
+      - name: Ruff check
+        run: uvx --from ruff==0.15.20 ruff check .
       - name: Network-isolated prototype and host assembly tests
         env:
           ASTRBOT_SOURCE: ${{ github.workspace }}/.host-source
