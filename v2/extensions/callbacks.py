@@ -54,7 +54,7 @@ class CallbackEvent(V2MessageEvent):
     def __init__(self, adapter, interaction):
         route = interaction.route(adapter.identity, isolated=adapter.session_isolated)
         source = EventReplySource(route, adapter.identity.generation, interaction.event_id, interaction.interaction_id,
-                                  interaction.sent_at, interaction.received_at)
+                                  interaction.sent_at, interaction.received_at, trusted=True)
         message = AstrBotMessage()
         message.type = MessageType.GROUP_MESSAGE if route.scene == "group" else MessageType.FRIEND_MESSAGE
         message.session_id = route.public_session(adapter.identity.platform_id, sender=interaction.actor).session_id
@@ -83,7 +83,7 @@ class PortableButtonEvent(V2MessageEvent):
     def __init__(self, adapter, interaction, click):
         route = interaction.route(adapter.identity, isolated=adapter.session_isolated)
         source = EventReplySource(route, adapter.identity.generation, interaction.event_id, interaction.interaction_id,
-                                  interaction.sent_at, interaction.received_at)
+                                  interaction.sent_at, interaction.received_at, trusted=True)
         message = AstrBotMessage()
         message.type = MessageType.GROUP_MESSAGE if route.scene == "group" else MessageType.FRIEND_MESSAGE
         message.session_id = route.public_session(adapter.identity.platform_id, sender=interaction.actor).session_id

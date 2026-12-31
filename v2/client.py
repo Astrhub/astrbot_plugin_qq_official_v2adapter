@@ -308,8 +308,8 @@ class NativeView(NativeHostPolicy, NativeMenuMixin, NativeGuildAdminMixin, Nativ
         group_openid = text_id(group_openid)
         route = self._client._route
         source = self._client._source
-        if (route is None or source is None or source.route != route
-                or route.scene != "group" or route.target != group_openid):
+        if (route is None or source is None or getattr(source, "trusted", False) is not True
+                or source.route != route or route.scene != "group" or route.target != group_openid):
             raise V2Error("route_mismatch", "Message history requires the current signed group route.", status=409)
 
         if type(query) is not str or len(query) > 512:

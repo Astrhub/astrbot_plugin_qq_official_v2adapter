@@ -39,6 +39,7 @@ class ReplySource:
     sent_at: float
     received_at: float
 
+    trusted: bool = False
     @property
     def window(self):
         # Group and C2C sources follow the documented 60-minute passive window; QQ stays
@@ -383,7 +384,8 @@ def convert_chat(identity, envelope, *, isolated=False, bot_id="", store=None):
         # Empty/structured chat remains a real chat, not fabricated card prompt text.
         parts.append(Unknown(text="[结构化聊天；见原始信封]"))
     source = ReplySource(route, identity.generation, message_id, envelope.event_id, None,
-                         indices.get("msg_idx") if scene in {"group", "c2c"} else None, sent_at, envelope.received_at)
+                         indices.get("msg_idx") if scene in {"group", "c2c"} else None, sent_at, envelope.received_at,
+                         trusted=True)
     message = AstrBotMessage()
     message.type = MessageType.GROUP_MESSAGE if scene in {"group", "channel"} else MessageType.FRIEND_MESSAGE
     message.session_id, message.self_id, message.message_id = route.public_session(identity.platform_id, sender=sender).session_id, group_self_id or bot_id, message_id

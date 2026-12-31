@@ -170,10 +170,11 @@ class Runtime:
         claims = json.loads(payload)
         route = SessionRoute(identity.robot, *claims.pop("route"))
         actor = claims.pop("actor")
+        claims.pop("trusted", None)
         if "message_id" in claims:
-            source = ReplySource(route, identity.generation, interaction_id=None, **claims)
+            source = ReplySource(route, identity.generation, interaction_id=None, trusted=True, **claims)
         else:
-            source = EventReplySource(route, identity.generation, **claims)
+            source = EventReplySource(route, identity.generation, trusted=True, **claims)
         return route, source, actor
 
     def client(self, ref: dict) -> V2Client:

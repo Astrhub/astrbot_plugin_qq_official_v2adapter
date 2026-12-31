@@ -20,6 +20,7 @@ class EventReplySource:
     received_at: float
     message_id: None = None
     ref_idx: None = None
+    trusted: bool = False
 
     @property
     def window(self):

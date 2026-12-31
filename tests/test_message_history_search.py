@@ -1,5 +1,7 @@
 """Message history full-text search uses FTS5 and falls back to LIKE."""
+
 import sqlite3
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -93,10 +95,11 @@ def test_fts_backfill_and_pending_are_scoped_to_the_requested_group(config, tmp_
     first = recorded(config, store, text="请帮我查询订单状态")
     recorded(config, store, message_id="other-group", target="other-group", text="请帮我查询订单状态")
     with store.transaction():
-        store.db.execute(
-            f"DELETE FROM {FTS_TABLE} WHERE rowid IN (SELECT rowid FROM messages WHERE target=?)",
+        row = store.db.execute(
+            "SELECT rowid, event_json FROM messages WHERE target=?",
             ("other-group",),
-        )
+        ).fetchone()
+        store._delete_fts_row(row["rowid"], json.loads(row["event_json"]))
 
     owner = owner_key(first)
     assert ids(store.query(owner, q="订单", scene="group", target="group-one")) == ["msg-one"]
