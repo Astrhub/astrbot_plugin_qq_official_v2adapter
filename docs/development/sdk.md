@@ -154,7 +154,7 @@ class Demo(Star):
 
 `send_menu_keyboard(ref, scene, query, options)` 只接受带 `owner_token` 的 `qq_v2_reply_ref`，`source` 必须是真实聊天 `ReplySource`。`query` 只能是 `kb` 或 `kb` 开头的菜单查询。`options` 只接受 `unified_msg_origin`，不能代替 `source`。服务持有键盘票据，经现有发送账本发出；扩展不接触票据、`OwnedKeyboard` 或客户端。场景不是 group/c2c，或键盘开关关闭时，发送说明性 Markdown，不签发票据。QQ 明确拒绝 Markdown/键盘，或本地 `ticket_capacity`、`keyboard_limit`、`keyboard_disabled`，先撤销未使用票据，再用同一来源发送纯文本。超时、5xx、unknown、partial、权限、内容和来源错误直接抛出，不补发，也不撤销 unknown 或 partial。返回 `sent`、`fallback`、`markdown`、`keyboard` 和 `operation_id`。键盘按钮的后续翻页与确认卡由本体在互动点击管线内直接处理，执行类确认票据仍经 `CommandProjection` 走宿主管线。
 
-13 个 `qq_v2_*` 群工具与 `v2menu`（普通文本、Markdown 与 `kb`）聊天菜单入口已全部迁移至可选扩展插件，本体不再注册 `v2menu` 命令或群工具，继续保留 `qq-native`、`qq-extension`、键盘票据与点击分发、平台账本及托管面板。
+15 个 `qq_v2_*` 群工具与 `v2menu`（普通文本、Markdown 与 `kb`）聊天菜单入口已全部迁移至可选扩展插件，本体不再注册 `v2menu` 命令或群工具，继续保留 `qq-native`、`qq-extension`、键盘票据与点击分发、平台账本及托管面板。
 
 `qq-extension.routed_catalogs(ref, scene)` 返回该实例在当前场景下的主目录 `primary` 与按 `version` 去重后的宿主路由配置变体 `variants`（仅传普通目录 JSON，不暴露底层配置映射）。`qq-extension.observed_targets(ref, scene, targets)` 核对最多 20 个不重复目标 OpenID 是否存在本机器人未过期的实聊观测，分别返回 `observed` 与 `missing` 列表，不暴露原始会话或消息元数据。
 

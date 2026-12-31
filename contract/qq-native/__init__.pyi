@@ -117,6 +117,12 @@ class QQNative(Protocol):
         """Read one channel message using the SDK 1.2.1 compatible endpoint."""
         ...
 
+    async def search_message_history(
+        self, ref: dict, group_openid: str, query: str = "", limit: int = 20,
+    ) -> dict:
+        """Search retained local messages in the current signed group route."""
+        ...
+
     async def get_group_bot_state(self, ref: dict, group_openid: str) -> dict:
         """Fetch the bot's present role inside a group."""
         ...

@@ -300,6 +300,44 @@ class NativeView(NativeHostPolicy, NativeMenuMixin, NativeGuildAdminMixin, Nativ
                               status=502)
         return data
 
+    async def search_message_history(
+        self, group_openid: str, query: str = "", limit: int = 20,
+    ) -> dict:
+        """Search retained local messages in the current signed group route."""
+        self._check()
+        group_openid = text_id(group_openid)
+        route = self._client._route
+        if route is None or route.scene != "group" or route.target != group_openid:
+            raise V2Error("route_mismatch", "Message history must use the current signed group route.", status=409)
+        if type(query) is not str or len(query) > 512:
+            raise V2Error("invalid_query", "Message history query must be at most 512 characters.")
+        if type(limit) is not int or not 1 <= limit <= 50:
+            raise V2Error("invalid_limit", "Message history limit must be 1 to 50.")
+        history = self._client._state.history
+        if history is None or history.closed:
+            raise V2Error("history_not_ready", "Local message history is not attached.", status=503)
+        rows = history.query(
+            self._client.identity.settings_key,
+            scene="group", target=group_openid, q=query or None, limit=limit, max_limit=50,
+        )
+        messages = []
+        for row in rows:
+            event = row.get("event") if isinstance(row.get("event"), dict) else {}
+            text = event.get("raw_message", "")
+            if not isinstance(text, str):
+                text = ""
+            messages.append({
+                "message_id": row["message_id"],
+                "sender_openid": row["sender"],
+                "sent_at": row["sent_at"],
+                "text": text[:512],
+            })
+        return {
+            "messages": messages,
+            "search_mode": history.last_query_mode(),
+            "search_pending": history.search_pending(self._client.identity.settings_key),
+        }
+
     def avatar_url(self, openid, size=100):
         self._check()
         return avatar_url(self._client.identity.robot, openid, size)

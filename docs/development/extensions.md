@@ -23,6 +23,6 @@ Pages 会从 AstrBot 当前命令注册表生成预览，检查命令绑定指�
 
 ## 群工具
 
-13 个 `qq_v2_*` LLM 群工具已迁移至可选扩展插件 `astrbot_plugin_qq_official_v2extensions`，本体不再注册群工具入口。
+15 个 `qq_v2_*` LLM 群工具已迁移至可选扩展插件 `astrbot_plugin_qq_official_v2extensions`，本体不再注册群工具入口。
 
 本体通过 `qq-native` 向所有消费插件保留具名群管理读写方法、已签名的 `qq_v2_reply_ref`、平台 `extension_ops` 写账本与既有记录，具体见 [QQ V2 群工具与平台边界](../GROUP_TOOLS.md)。
