@@ -9,6 +9,7 @@ from qq_v2_sdk import V2Error
 from ..event import V2MessageEvent
 from .events import EventReplySource
 
+from ..messaging.source import mark_trusted
 
 class CommandProjection(V2MessageEvent):
     def __init__(self, adapter, event, ticket, tickets):
@@ -16,7 +17,8 @@ class CommandProjection(V2MessageEvent):
         self.command_admitted = False
         self.projection_error = None
         route = event.route(adapter.identity, isolated=adapter.session_isolated)
-        source = EventReplySource(route, adapter.identity.generation, event.event_id, event.interaction_id, event.sent_at, event.received_at)
+        source = mark_trusted(EventReplySource(
+            route, adapter.identity.generation, event.event_id, event.interaction_id, event.sent_at, event.received_at))
         message = AstrBotMessage()
         message.type = MessageType.GROUP_MESSAGE if route.scene == "group" else MessageType.FRIEND_MESSAGE
         message.session_id, message.self_id, message.message_id = route.public_session(adapter.identity.platform_id, sender=event.actor).session_id, adapter.bot_id, ""

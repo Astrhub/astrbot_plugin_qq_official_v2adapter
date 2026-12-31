@@ -17,6 +17,7 @@ from v2.extensions.events import EventReplySource
 from v2.extensions.management import Management
 from v2.extensions.state import ExtensionStore
 from v2.messaging.convert import ReplySource
+from v2.messaging.source import mark_trusted
 from v2.messaging.store import MessageStore
 from v2.messaging.streaming import StreamingCore
 from v2.models import InstanceKey, SessionRoute
@@ -118,9 +119,9 @@ async def test_private_origins_survive_json_but_not_owner_or_generation_substitu
     identity = runtime.client(plain).identity
     route = SessionRoute(identity.robot, "group", "001", "002")
     if interaction:
-        source = EventReplySource(route, identity.generation, "dispatch", "click", 100, 101)
+        source = mark_trusted(EventReplySource(route, identity.generation, "dispatch", "click", 100, 101))
     else:
-        source = ReplySource(route, identity.generation, "message", "dispatch", None, "index", 100, 101)
+        source = mark_trusted(ReplySource(route, identity.generation, "message", "dispatch", None, "index", 100, 101))
     private = json.loads(json.dumps(runtime.reference(identity, route, source, "002",
         binding=runtime.binding({"owner_token": token}))))
     view = runtime.client(private)
@@ -183,7 +184,7 @@ async def test_other_instance_fanout_cannot_evict_an_open_stream_source(runtime,
     try:
         stream = await transfers.begin_stream(ref, chat.route.scene, chat.route.target, use_fallback=True, markdown=False)
         await transfers.append_stream(ref, stream["task_id"], "still open")
-        peer_source = replace(chat.source, generation=peer.generation, route=route, message_id="peer-source")
+        peer_source = mark_trusted(replace(chat.source, generation=peer.generation, route=route, message_id="peer-source"))
         peer_ref = runtime.reference(peer, route, peer_source, "busy-user", binding=binding)
         with pytest.raises(V2Error) as foreign:
             sending.store.check_source(chat.route, runtime.client(peer_ref)._source)

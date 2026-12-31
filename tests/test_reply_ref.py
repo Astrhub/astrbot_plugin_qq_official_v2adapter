@@ -17,6 +17,7 @@ from v2.client import V2Client
 from v2.event import V2MessageEvent
 from v2.extensions.events import EventReplySource
 from v2.messaging.convert import ReplySource, convert_chat
+from v2.messaging.source import mark_trusted
 from v2.models import InstanceKey
 from v2.services.runtime import Runtime
 
@@ -119,8 +120,8 @@ def test_missing_or_untyped_source_does_not_create_reply_ref(config):
 def test_event_reply_source_is_not_signed_as_chat_reply(config):
     host = hosted(config)
     message = copy.copy(host.chat.message)
-    message.v2_source = EventReplySource(host.chat.route, host.identity.generation, "dispatch", "click",
-                                         host.chat.source.sent_at, host.chat.source.received_at)
+    message.v2_source = mark_trusted(EventReplySource(host.chat.route, host.identity.generation, "dispatch", "click",
+                                         host.chat.source.sent_at, host.chat.source.received_at))
     event = host.event_for(message)
     assert event.get_extra("qq_v2_reply_ref") is None
     ref = event.get_extra("qq_v2_ref")

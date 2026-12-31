@@ -16,6 +16,7 @@ from ..client import V2Client
 from ..extensions.events import EventReplySource
 from ..messaging.convert import ReplySource
 from ..models import InstanceKey, SessionRoute, text_id
+from ..messaging.source import is_trusted, mark_trusted
 
 
 @dataclass(frozen=True, eq=False)
@@ -146,7 +147,8 @@ class Runtime:
         if route is None and source is None and actor is None:
             return ref
         if (not isinstance(route, SessionRoute) or not isinstance(source, (ReplySource, EventReplySource))
-                or source.route != route or route.robot != identity.robot or source.generation != identity.generation):
+                or not is_trusted(source) or source.route != route
+                or route.robot != identity.robot or source.generation != identity.generation):
             raise V2Error("stale_source", "The event source does not belong to this instance.", status=409)
         claims = {"route": [route.scene, route.target, route.user], "actor": text_id(actor),
                   "sent_at": source.sent_at, "received_at": source.received_at, "event_id": source.event_id}
@@ -170,10 +172,11 @@ class Runtime:
         claims = json.loads(payload)
         route = SessionRoute(identity.robot, *claims.pop("route"))
         actor = claims.pop("actor")
+
         if "message_id" in claims:
-            source = ReplySource(route, identity.generation, interaction_id=None, **claims)
+            source = mark_trusted(ReplySource(route, identity.generation, interaction_id=None, **claims))
         else:
-            source = EventReplySource(route, identity.generation, **claims)
+            source = mark_trusted(EventReplySource(route, identity.generation, **claims))
         return route, source, actor
 
     def client(self, ref: dict) -> V2Client:

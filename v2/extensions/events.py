@@ -6,6 +6,7 @@ from qq_v2_sdk import V2Error
 
 from ..messaging.convert import bounded_structure
 from ..models import SessionRoute, text_id
+
 from .management import timestamp
 from .state import digest
 
@@ -20,6 +21,7 @@ class EventReplySource:
     received_at: float
     message_id: None = None
     ref_idx: None = None
+
 
     @property
     def window(self):

@@ -19,6 +19,7 @@ from v2 import help as help_module
 from v2.client import V2Client
 from v2.extensions import keyboard as keyboard_module
 from v2.extensions.events import EventReplySource
+from v2.messaging.source import mark_trusted
 from v2.extensions.keyboard import KEYBOARD_TICKET_CAPACITY
 from v2.messaging.store import robot_key
 from v2.services.extension import ExtensionService
@@ -176,8 +177,8 @@ async def test_send_menu_keyboard_rejects_unsigned_interaction_and_tampered_refs
         await service.send_menu_keyboard(plain, "group", "kb", {"unified_msg_origin": api.origin})
     assert replaced.value.code == "reply_source_required"
 
-    interaction = api.event_source(
-        api.route, api.instance.identity.generation, "dispatch", "click", api.source.sent_at, api.source.received_at)
+    interaction = mark_trusted(api.event_source(
+        api.route, api.instance.identity.generation, "dispatch", "click", api.source.sent_at, api.source.received_at))
     signed = api.runtime.reference(
         api.instance.identity, api.route, interaction, api.actor,
         binding=api.runtime.binding({"owner_token": api.token}))

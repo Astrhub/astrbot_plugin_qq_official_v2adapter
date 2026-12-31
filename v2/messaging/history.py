@@ -1041,6 +1041,9 @@ class HistoryStore:
         if type(limit) is not int or not 1 <= limit <= max_limit:
             failure("invalid_request", f"Query limit must be 1 to {max_limit}.")
         key = history_owner(owner)
+        filters, params = self._filter_sql(
+            key, message_id=message_id, scene=scene, target=target, since=since, until=until,
+        )
         q = query_text(q)
         if q and self._fts_available:
             self.backfill_search(owner=key, scene=scene, target=target)
@@ -1049,9 +1052,7 @@ class HistoryStore:
             )
             if rows is not None:
                 return [self._public_row(row) for row in rows]
-        filters, params = self._filter_sql(
-            key, message_id=message_id, scene=scene, target=target, since=since, until=until,
-        )
+
         with self.transaction():
             rows = self._like_query(filters, params, q, limit)
         self._query_mode = "like" if q else self.search_mode()

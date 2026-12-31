@@ -11,6 +11,7 @@ from support.settings_fixtures import fixtures
 
 from v2 import PLUGIN_NAME
 from v2.messaging.convert import ReplySource
+from v2.messaging.source import mark_trusted
 from v2.models import SessionRoute
 from v2.services.extension import ExtensionService
 from v2.commands import PANEL_MENU_ID, collect_catalog
@@ -524,7 +525,7 @@ async def test_menu_page_admin_comes_from_the_verified_source(monkeypatch):
     assert plain == _expected(handlers, plugins, DEFAULTS, "system", admin=False)
     assert seen == {"umo": origin, "key": client.identity.settings_key}
     route = SessionRoute(client.identity.robot, "group", "group-one", "user-one")
-    source = ReplySource(route, client.identity.generation, "message", "dispatch", None, "index", 100, 101)
+    source = mark_trusted(ReplySource(route, client.identity.generation, "message", "dispatch", None, "index", 100, 101))
     binding = host.binding({"owner_token": token})
     admin_ref = host.reference(client.identity, route, source, "user-one", binding=binding)
     other_ref = host.reference(client.identity, route, source, "other-user", binding=binding)
@@ -576,7 +577,7 @@ async def test_menu_page_rejects_keyboard_unbound_stale_and_self_reported_admin(
         await service.menu_page(ref, "group", None)
     assert query.value.code == "invalid_params"
     route = SessionRoute(client.identity.robot, "group", "group-one", "user-one")
-    source = ReplySource(route, client.identity.generation, "message", "dispatch", None, "index", 100, 101)
+    source = mark_trusted(ReplySource(route, client.identity.generation, "message", "dispatch", None, "index", 100, 101))
     signed = host.reference(client.identity, route, source, "user-one", binding=host.binding({"owner_token": token}))
     with pytest.raises(V2Error) as scene:
         await service.menu_page(signed, "c2c", "system")

@@ -9,6 +9,7 @@ from support.service_fixtures import bind, publish, runtime
 
 from v2.commands import collect_catalog
 from v2.messaging.convert import ReplySource
+from v2.messaging.source import mark_trusted
 from v2.messaging.store import robot_key
 from v2.models import InstanceKey, RobotKey, SessionRoute
 from v2.panels import PanelService, export_panel_snapshot
@@ -72,7 +73,7 @@ async def test_command_catalog_rejects_unbound_stale_and_mismatched_callers():
         await service.command_catalog(ref, "c2c", {"unified_msg_origin": "p:GroupMessage:group-one"})
     assert private.value.code == "identity_mismatch"
     route = SessionRoute(client.identity.robot, "group", "group-one", "user-one")
-    source = ReplySource(route, client.identity.generation, "message", "dispatch", None, "index", 100, 101)
+    source = mark_trusted(ReplySource(route, client.identity.generation, "message", "dispatch", None, "index", 100, 101))
     signed = host.reference(client.identity, route, source, "user-one", binding=host.binding({"owner_token": token}))
     with pytest.raises(V2Error) as scene:
         await service.command_catalog(signed, "c2c")
@@ -412,7 +413,7 @@ async def test_panel_status_rejects_unbound_stale_and_invalid_callers(panel_stat
     assert invalid.value.code == "invalid_params"
     # A signed source fixes the scene; the matching read below proves the reference itself is accepted.
     route = SessionRoute(env.client.identity.robot, "group", "group-one", "user-one")
-    source = ReplySource(route, env.client.identity.generation, "message", "dispatch", None, "index", 100, 101)
+    source = mark_trusted(ReplySource(route, env.client.identity.generation, "message", "dispatch", None, "index", 100, 101))
     signed = env.host.reference(env.client.identity, route, source, "user-one", binding=env.host.binding({"owner_token": env.ref["owner_token"]}))
     with pytest.raises(V2Error) as mismatch:
         await env.service.panel_status(signed, "c2c")
