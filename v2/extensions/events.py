@@ -1,11 +1,12 @@
 """Typed non-chat sources keep transport, interaction and message identifiers distinct."""
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from qq_v2_sdk import V2Error
 
 from ..messaging.convert import bounded_structure
 from ..models import SessionRoute, text_id
+from ..messaging.source import mark_trusted
 from .management import timestamp
 from .state import digest
 
@@ -20,7 +21,7 @@ class EventReplySource:
     received_at: float
     message_id: None = None
     ref_idx: None = None
-    trusted: bool = field(default=False, compare=False, repr=False)
+
 
     @property
     def window(self):

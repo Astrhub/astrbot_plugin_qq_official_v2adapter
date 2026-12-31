@@ -27,6 +27,7 @@ from .extensions.management import (
     NATIVE_ACTIONS,
     NATIVE_READ_ACTIONS,
 )
+from .messaging.source import is_trusted
 from .messaging.reply import ACTIVE_FALLBACK_CODES
 from .models import SessionRoute, text_id
 from .native_policy import NativeHostPolicy
@@ -308,7 +309,7 @@ class NativeView(NativeHostPolicy, NativeMenuMixin, NativeGuildAdminMixin, Nativ
         group_openid = text_id(group_openid)
         route = self._client._route
         source = self._client._source
-        if (route is None or source is None or getattr(source, "trusted", False) is not True
+        if (route is None or source is None or not is_trusted(source)
                 or source.route != route or route.scene != "group" or route.target != group_openid):
             raise V2Error("route_mismatch", "Message history requires the current signed group route.", status=409)
 

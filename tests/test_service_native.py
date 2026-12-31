@@ -209,7 +209,7 @@ async def test_native_search_message_history_returns_real_ids_and_binds_group_ro
                 Runtime(unbound).ref, "group-one")
         assert missing_source.value.code == "route_mismatch"
         forged = V2Client(client.identity, state=client._state).bind(
-            chat.route, source=replace(chat.source, trusted=False))
+            chat.route, source=replace(chat.source))
         with pytest.raises(V2Error) as forged_source:
             await NativeService(Runtime(forged)).search_message_history(
                 Runtime(forged).ref, "group-one")

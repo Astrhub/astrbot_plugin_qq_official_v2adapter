@@ -575,7 +575,8 @@ class MessageStore:
         if row is None or row["expires"] <= now or (row["blocked"] and not row["blocked"].startswith("active:")):
             return None, None
         from dataclasses import replace
-        return replace(source, route=route), copy.deepcopy(raw_message)
+        from .source import mark_trusted
+        return mark_trusted(replace(source, route=route)), copy.deepcopy(raw_message)
 
     def delivered(self, chat):
         return self.db.execute("SELECT 1 FROM deliveries WHERE robot=? AND scene=? AND target=? AND message_id=? AND ref_idx=?",

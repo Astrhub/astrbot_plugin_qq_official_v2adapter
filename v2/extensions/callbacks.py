@@ -23,6 +23,7 @@ from qq_v2_sdk import V2Error, unsupported
 from ..commands import binding_fingerprint
 from ..event import V2MessageEvent
 from ..messaging.store import robot_key
+from ..messaging.source import mark_trusted
 from ..models import SessionRoute, text_id
 from .events import EventReplySource
 
@@ -53,8 +54,9 @@ def _plugin_enabled(config, plugin):
 class CallbackEvent(V2MessageEvent):
     def __init__(self, adapter, interaction):
         route = interaction.route(adapter.identity, isolated=adapter.session_isolated)
-        source = EventReplySource(route, adapter.identity.generation, interaction.event_id, interaction.interaction_id,
-                                  interaction.sent_at, interaction.received_at, trusted=True)
+        source = mark_trusted(EventReplySource(
+            route, adapter.identity.generation, interaction.event_id, interaction.interaction_id,
+            interaction.sent_at, interaction.received_at))
         message = AstrBotMessage()
         message.type = MessageType.GROUP_MESSAGE if route.scene == "group" else MessageType.FRIEND_MESSAGE
         message.session_id = route.public_session(adapter.identity.platform_id, sender=interaction.actor).session_id
@@ -82,8 +84,9 @@ class PortableButtonEvent(V2MessageEvent):
 
     def __init__(self, adapter, interaction, click):
         route = interaction.route(adapter.identity, isolated=adapter.session_isolated)
-        source = EventReplySource(route, adapter.identity.generation, interaction.event_id, interaction.interaction_id,
-                                  interaction.sent_at, interaction.received_at, trusted=True)
+        source = mark_trusted(EventReplySource(
+            route, adapter.identity.generation, interaction.event_id, interaction.interaction_id,
+            interaction.sent_at, interaction.received_at))
         message = AstrBotMessage()
         message.type = MessageType.GROUP_MESSAGE if route.scene == "group" else MessageType.FRIEND_MESSAGE
         message.session_id = route.public_session(adapter.identity.platform_id, sender=interaction.actor).session_id
