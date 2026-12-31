@@ -178,12 +178,21 @@ async def test_native_search_message_history_returns_real_ids_and_binds_group_ro
     history = HistoryStore(tmp_path / "history.sqlite3", clock=lambda: chat.source.received_at)
     assert history.record(chat) is True
     client._state.history = history
+    calls = []
+    original_backfill = history.backfill_search
+
+    def backfill(**kwargs):
+        calls.append(kwargs)
+        return original_backfill(**kwargs)
+
+    history.backfill_search = backfill
     try:
         runtime = Runtime(client, source=chat.source.message_id)
         service = NativeService(runtime)
 
         result = await service.search_message_history(runtime.ref, "group-one", query="/v2menu")
 
+        assert calls == [{"owner": client.identity.settings_key, "scene": "group", "target": "group-one"}]
         assert result["messages"] == [{
             "message_id": "msg-one",
             "sender_openid": "user-one",
@@ -193,6 +202,11 @@ async def test_native_search_message_history_returns_real_ids_and_binds_group_ro
         with pytest.raises(V2Error) as mismatch:
             await service.search_message_history(runtime.ref, "other-group")
         assert mismatch.value.code == "route_mismatch"
+        unbound = V2Client(client.identity, state=client._state, route=chat.route)
+        with pytest.raises(V2Error) as missing_source:
+            await NativeService(Runtime(unbound)).search_message_history(
+                Runtime(unbound).ref, "group-one")
+        assert missing_source.value.code == "route_mismatch"
     finally:
         history.close()
 

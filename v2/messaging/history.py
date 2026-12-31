@@ -694,16 +694,17 @@ class HistoryStore:
                 self._search_error, type(exc).__name__,
             )
 
-    def backfill_search(self, *, owner=None, limit=BACKFILL_LIMIT):
+    def backfill_search(self, *, owner=None, scene=None, target=None, limit=BACKFILL_LIMIT):
         if not self._fts_available or search_tokenizer() is None:
             return {"indexed": 0, "pending": 0, "done": True}
         if type(limit) is not int or limit < 1:
             limit = BACKFILL_LIMIT
         sql = f"SELECT rowid, event_json FROM messages WHERE NOT EXISTS (SELECT 1 FROM {FTS_TABLE} f WHERE f.rowid = messages.rowid)"
         params = []
-        if owner is not None:
-            sql += " AND owner=?"
-            params.append(owner)
+        for column, value in (("owner", owner), ("scene", scene), ("target", target)):
+            if value is not None:
+                sql += f" AND {column}=?"
+                params.append(value)
         sql += " ORDER BY rowid LIMIT ?"
         params.append(limit)
         indexed = 0
@@ -724,17 +725,19 @@ class HistoryStore:
                         self._search_error, type(exc).__name__,
                     )
                     break
-        pending = self.search_pending(owner)
+        pending = self.search_pending(owner, scene=scene, target=target)
         return {"indexed": indexed, "pending": pending, "done": pending == 0}
 
-    def search_pending(self, owner=None):
+
+    def search_pending(self, owner=None, *, scene=None, target=None):
         if not self._fts_available:
             return 0
         sql = f"SELECT count(*) FROM messages WHERE NOT EXISTS (SELECT 1 FROM {FTS_TABLE} f WHERE f.rowid = messages.rowid)"
         params = []
-        if owner is not None:
-            sql += " AND owner=?"
-            params.append(owner)
+        for column, value in (("owner", owner), ("scene", scene), ("target", target)):
+            if value is not None:
+                sql += f" AND {column}=?"
+                params.append(value)
         return self.db.execute(sql, params).fetchone()[0]
 
     def search_indexed(self, owner=None):
@@ -1040,7 +1043,7 @@ class HistoryStore:
         key = history_owner(owner)
         q = query_text(q)
         if q and self._fts_available:
-            self.backfill_search(owner=key)
+            self.backfill_search(owner=key, scene=scene, target=target)
             rows = self._fts_query(
                 key, q, message_id=message_id, scene=scene, target=target, since=since, until=until, limit=limit,
             )

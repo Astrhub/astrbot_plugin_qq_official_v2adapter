@@ -307,8 +307,11 @@ class NativeView(NativeHostPolicy, NativeMenuMixin, NativeGuildAdminMixin, Nativ
         self._check()
         group_openid = text_id(group_openid)
         route = self._client._route
-        if route is None or route.scene != "group" or route.target != group_openid:
-            raise V2Error("route_mismatch", "Message history must use the current signed group route.", status=409)
+        source = self._client._source
+        if (route is None or source is None or source.route != route
+                or route.scene != "group" or route.target != group_openid):
+            raise V2Error("route_mismatch", "Message history requires the current signed group route.", status=409)
+
         if type(query) is not str or len(query) > 512:
             raise V2Error("invalid_query", "Message history query must be at most 512 characters.")
         if type(limit) is not int or not 1 <= limit <= 50:
@@ -335,7 +338,7 @@ class NativeView(NativeHostPolicy, NativeMenuMixin, NativeGuildAdminMixin, Nativ
         return {
             "messages": messages,
             "search_mode": history.last_query_mode(),
-            "search_pending": history.search_pending(self._client.identity.settings_key),
+            "search_pending": history.search_pending(self._client.identity.settings_key, scene="group", target=group_openid),
         }
 
     def avatar_url(self, openid, size=100):

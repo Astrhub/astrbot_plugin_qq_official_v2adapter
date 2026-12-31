@@ -88,6 +88,26 @@ def test_search_is_isolated_by_instance_group_and_environment(config, tmp_path):
     store.close()
 
 
+def test_fts_backfill_and_pending_are_scoped_to_the_requested_group(config, tmp_path):
+    store, _ = history_store(tmp_path)
+    first = recorded(config, store, text="请帮我查询订单状态")
+    recorded(config, store, message_id="other-group", target="other-group", text="请帮我查询订单状态")
+    with store.transaction():
+        store.db.execute(
+            f"DELETE FROM {FTS_TABLE} WHERE rowid IN (SELECT rowid FROM messages WHERE target=?)",
+            ("other-group",),
+        )
+
+    owner = owner_key(first)
+    assert ids(store.query(owner, q="订单", scene="group", target="group-one")) == ["msg-one"]
+    assert store.search_pending(owner, scene="group", target="group-one") == 0
+    assert store.search_pending(owner, scene="group", target="other-group") == 1
+    store.close()
+
+
+
+
+
 def test_delete_range_and_single_row_remove_index(config, tmp_path):
     store, _ = history_store(tmp_path)
     first = recorded(config, store, message_id="keep", text="请帮我查询订单状态")
