@@ -20,6 +20,7 @@ from support.media_fixtures import sending_core
 from v2.client import NativeView, V2Client
 from v2.extensions.management import NATIVE_ACTIONS
 from v2.extensions.state import ExtensionStore
+from v2.messaging.history import HistoryStore
 from v2.messaging.store import MessageStore
 from v2.models import InstanceKey, RobotKey
 from v2.services.native import NativeService, OneBotService, QQNative, QQOneBot
@@ -37,7 +38,7 @@ cancel_mute_multi_member create_announce create_recommend_announce delete_announ
 get_permissions post_permission_demand get_schedules get_schedule create_schedule
 update_schedule delete_schedule put_reaction delete_reaction get_reaction_users
 put_pin delete_pin get_pins get_threads get_thread_detail post_thread delete_thread
-post_group_message post_c2c_message post_group_file post_c2c_file
+post_group_message post_c2c_message post_group_file post_c2c_file search_message_history
 """.split()
 
 
@@ -170,6 +171,30 @@ async def test_onebot_rejects_unknown_methods_and_parameters_before_dispatch(act
         await OneBotService(runtime).call_action(runtime.ref, action, params)
     assert error.value.code == code
     client.call_action.assert_not_called()
+
+
+async def test_native_search_message_history_returns_real_ids_and_binds_group_route(sending, tmp_path):
+    chat, client = sending.observe()
+    history = HistoryStore(tmp_path / "history.sqlite3", clock=lambda: chat.source.received_at)
+    assert history.record(chat) is True
+    client._state.history = history
+    try:
+        runtime = Runtime(client, source=chat.source.message_id)
+        service = NativeService(runtime)
+
+        result = await service.search_message_history(runtime.ref, "group-one", query="/v2menu")
+
+        assert result["messages"] == [{
+            "message_id": "msg-one",
+            "sender_openid": "user-one",
+            "sent_at": chat.source.sent_at,
+            "text": "/v2menu",
+        }]
+        with pytest.raises(V2Error) as mismatch:
+            await service.search_message_history(runtime.ref, "other-group")
+        assert mismatch.value.code == "route_mismatch"
+    finally:
+        history.close()
 
 
 async def test_source_and_unknown_outcomes_use_the_shared_delivery_ledger(sending):
