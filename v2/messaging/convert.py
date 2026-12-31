@@ -5,7 +5,7 @@ import html
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import NoReturn
 from urllib.parse import urlsplit
@@ -39,7 +39,7 @@ class ReplySource:
     sent_at: float
     received_at: float
 
-    trusted: bool = False
+    trusted: bool = field(default=False, compare=False, repr=False)
     @property
     def window(self):
         # Group and C2C sources follow the documented 60-minute passive window; QQ stays
