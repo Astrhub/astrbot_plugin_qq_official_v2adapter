@@ -6,7 +6,7 @@ from qq_v2_sdk import V2Error
 
 from ..messaging.convert import bounded_structure
 from ..models import SessionRoute, text_id
-from ..messaging.source import mark_trusted
+
 from .management import timestamp
 from .state import digest
 
